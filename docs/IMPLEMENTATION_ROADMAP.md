@@ -46,9 +46,13 @@ Status as of 2026-12-05. "Verified" means exercised by an automated test or an o
   4. Renderer bundle split (xterm lazy-loaded; current renderer bundle ~1.1 MB).
   5. Long-session context management (Anthropic compaction beta / trimming old tool output).
 
-## Phase 8 — Installer and release 🔶 prepared
+## Stabilization (Gates 1–4B) ✅
+- Audit, 95 tests (incl. real REA runtime), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
+
+## Phase 8 — Installer and release 🔶 installer built, installed app not yet tested
 - `electron-builder.yml` NSIS config, icons, license page, notices — ready.
-- Next: run `npm run dist:win`, install on a clean Windows 11 VM, verify REA starts from the installed copy, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
+- Done: `npm run dist:win` produced `KingAgent-Setup-0.1.0.exe` (199 MB, unsigned).
+- Next: install on a clean Windows 11 VM, verify REA starts from the installed copy, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
 
 ## Recommended next development phase
 Phase 7 items 1–3 (live provider and REA smoke tests), then the installer build on a clean machine. After that: auto-update channel, per-project permission profiles, an "allow this command for this session" option, image/screenshot input for the agent, and an Arabic (RTL) UI translation.

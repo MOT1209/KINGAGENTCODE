@@ -1,4 +1,22 @@
-# KingAgent — Test Results (Gate 2 baseline)
+# KingAgent — Test Results
+
+## Current status (re-measured in Gate 4B, revision `db3c5f9` + docs)
+
+| Suite | Tests | Result |
+|---|---|---|
+| `core.test.ts` | 26 | PASS |
+| `agent.e2e.test.ts` | 4 | PASS |
+| `providers.test.ts` | 20 | PASS |
+| `stability.test.ts` | 31 | PASS |
+| `fixes.test.ts` | 11 | PASS |
+| `rea.runtime.test.ts` (opt-in, `KINGAGENT_REA_TEST=1`, real REA) | 3 | PASS (last run in Gate 3) |
+| **Total** | **95** | `npm test`: **92 passed, 3 skipped**; with the REA flag: 95 passed |
+
+The "84 tests" figure in sections 1–5 below is the **Gate 2 baseline** (before `fixes.test.ts` added 11 tests in Gate 3). The commit message "95 tests passing" counts the 92 default tests plus the 3 opt-in REA runtime tests.
+
+---
+
+# Gate 2 baseline
 
 Run on 2026-12-05, Windows 11 Pro (10.0.26200), commit `90c730d` plus the new test files listed below. System Node 24.19.0; Electron 45.6.1 (embedded Node 24.23.0). Every result here was actually executed; nothing is inferred.
 

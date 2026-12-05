@@ -1,0 +1,242 @@
+// Types shared by the main process, the preload bridge and the renderer.
+
+export type ProviderKind = "anthropic" | "openai-compatible" | "claude-cli" | "acp-agent";
+export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+/** How the API key is sent. */
+export type AuthStyle = "bearer" | "x-api-key" | "api-key" | "none";
+/** OpenAI-compatible wire protocol. */
+export type OpenAIWire = "chat-completions" | "responses";
+
+/** Anthropic Messages features that third-party Anthropic-compatible endpoints may reject. */
+export interface AnthropicFeatures {
+  adaptiveThinking: boolean;
+  effort: boolean;
+  promptCaching: boolean;
+  toolSearch: boolean;
+  eagerToolStreaming: boolean;
+}
+
+export interface ProviderConfig {
+  id: string;
+  kind: ProviderKind;
+  /** Catalog preset this provider was created from (see providerCatalog.ts). */
+  presetId?: string;
+  label: string;
+  model: string;
+  /** API root. OpenAI-compatible: the /v1 root. Anthropic: omit for api.anthropic.com. */
+  baseUrl?: string;
+  authStyle?: AuthStyle;
+  wire?: OpenAIWire;
+  /** Extra static request headers (e.g. OpenRouter attribution, AWS workspace id). */
+  headers?: Record<string, string>;
+  /** JSON merged into every request body (e.g. OpenRouter provider routing). */
+  extraBody?: Record<string, unknown>;
+  /** Anthropic only; missing means "all on" for api.anthropic.com. */
+  anthropicFeatures?: AnthropicFeatures;
+  /** ACP agent: executable and arguments that start it in ACP (stdio) mode. */
+  command?: string;
+  args?: string[];
+  maxTokens: number;
+  /** Advisory context budget, shown in the UI and used to trim tool output. */
+  contextLimit: number;
+  effort?: Effort;
+  /** Anthropic: omit `thinking` (needed for models without adaptive thinking). */
+  disableAdaptiveThinking?: boolean;
+  /** Anthropic: server-side refusal fallback (beta). */
+  refusalFallback?: boolean;
+  /** Claude Code CLI: executable name or path. */
+  cliPath?: string;
+  /** Claude Code CLI: permission mode passed to `--permission-mode`. */
+  cliPermissionMode?: "default" | "acceptEdits" | "plan";
+  /** Filled in by the main process: whether a credential is stored. Never the secret itself. */
+  hasSecret?: boolean;
+}
+
+export type PermissionMode = "ask" | "allow" | "deny";
+
+export interface ToolPermissions {
+  readFiles: PermissionMode;
+  writeFiles: PermissionMode;
+  runCommands: PermissionMode;
+  mcpTools: PermissionMode;
+  git: PermissionMode;
+}
+
+export interface McpServerConfig {
+  id: string;
+  name: string;
+  command: string;
+  args: string[];
+  env?: Record<string, string>;
+  enabled: boolean;
+  builtin?: boolean;
+  disabledTools: string[];
+  /** Per-tool override of the global `mcpTools` permission. */
+  toolPermissions: Record<string, PermissionMode>;
+  startupTimeoutMs: number;
+}
+
+export interface Settings {
+  theme: "dark" | "light";
+  activeProviderId: string;
+  providers: ProviderConfig[];
+  permissions: ToolPermissions;
+  mcpServers: McpServerConfig[];
+  recentProjects: string[];
+}
+
+export interface DirEntry {
+  name: string;
+  path: string;
+  type: "file" | "dir";
+}
+
+export interface FileContent {
+  path: string;
+  content: string;
+  binary: boolean;
+  truncated: boolean;
+  size: number;
+}
+
+export interface ProjectSummary {
+  root: string;
+  name: string;
+  fileCount: number;
+  truncated: boolean;
+  topExtensions: Array<{ ext: string; count: number }>;
+  manifests: string[];
+  readmeExcerpt: string;
+  isGitRepo: boolean;
+  branch: string | null;
+}
+
+export interface GitFileStatus {
+  path: string;
+  index: string;
+  worktree: string;
+}
+
+export interface GitStatus {
+  isRepo: boolean;
+  branch: string | null;
+  ahead: number;
+  behind: number;
+  files: GitFileStatus[];
+}
+
+export interface GitCommit {
+  hash: string;
+  author: string;
+  date: string;
+  subject: string;
+}
+
+export type ApprovalKind = "write" | "command" | "mcp" | "git";
+
+export interface ApprovalRequest {
+  id: string;
+  kind: ApprovalKind;
+  title: string;
+  detail: string;
+  /** Unified diff for file changes. */
+  diff?: string;
+  command?: string;
+  cwd?: string;
+  tool?: string;
+  args?: unknown;
+}
+
+export interface ApprovalResponse {
+  id: string;
+  approved: boolean;
+  /** Optional note returned to the agent with a denial. */
+  feedback?: string;
+}
+
+export type SessionMode = "plan" | "build";
+
+export type TranscriptItem =
+  | { kind: "user"; text: string; at: string }
+  | { kind: "assistant"; text: string; at: string }
+  | { kind: "thinking"; text: string; at: string }
+  | {
+      kind: "tool";
+      id: string;
+      name: string;
+      input: unknown;
+      status: "running" | "ok" | "error" | "denied";
+      output?: string;
+      at: string;
+    }
+  | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string };
+
+export interface SessionMeta {
+  id: string;
+  title: string;
+  projectPath: string;
+  providerId: string;
+  mode: SessionMode;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionRecord extends SessionMeta {
+  transcript: TranscriptItem[];
+  /** Provider-native conversation state, opaque to the renderer. */
+  native: { kind: ProviderKind; state: unknown } | null;
+}
+
+export type AgentStatus = "idle" | "thinking" | "running-tool" | "awaiting-approval" | "error";
+
+export type AgentEvent =
+  | { type: "status"; sessionId: string; status: AgentStatus }
+  | { type: "transcript"; sessionId: string; item: TranscriptItem; index: number }
+  | { type: "delta"; sessionId: string; index: number; text: string }
+  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number }
+  | { type: "done"; sessionId: string; reason: string };
+
+export interface ToolLogEntry {
+  id: string;
+  time: string;
+  source: "builtin" | "mcp" | "claude-cli";
+  server?: string;
+  tool: string;
+  input: unknown;
+  ok: boolean;
+  approved: boolean | null;
+  output: string;
+  durationMs: number;
+}
+
+export type McpServerState = "disabled" | "connecting" | "connected" | "error";
+
+export interface McpToolInfo {
+  name: string;
+  description: string;
+  inputSchema: unknown;
+  enabled: boolean;
+  permission: PermissionMode;
+}
+
+export interface McpServerStatus {
+  id: string;
+  name: string;
+  state: McpServerState;
+  error?: string;
+  tools: McpToolInfo[];
+  stderrTail: string[];
+}
+
+export interface AppInfo {
+  name: string;
+  version: string;
+  company: string;
+  developer: string;
+  electron: string;
+  node: string;
+  chrome: string;
+  platform: string;
+  encryptionAvailable: boolean;
+  userDataPath: string;
+}

@@ -1,0 +1,37 @@
+appId: ai.alking.kingagent
+productName: KingAgent
+copyright: Copyright © 2026 Alking.ai — Developed by Rashid
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**
+  - package.json
+  - "!**/*.map"
+extraResources:
+  - from: ../../rea/LICENSE
+    to: licenses/REA-LICENSE.txt
+  - from: ../../rea/THIRD_PARTY_NOTICES.md
+    to: licenses/REA-THIRD_PARTY_NOTICES.md
+  - from: ../../docs/THIRD_PARTY_LICENSES.md
+    to: licenses/KINGAGENT-THIRD_PARTY_LICENSES.md
+# REA starts Python/Java/Swift bridges and worker scripts from its own package
+# directory, which cannot run from inside an asar archive.
+asar: false
+win:
+  icon: build/icon.ico
+  target:
+    - target: nsis
+      arch: [x64]
+  artifactName: KingAgent-Setup-${version}.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: KingAgent
+  uninstallDisplayName: KingAgent (Alking.ai)
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  license: build/installer-license.txt

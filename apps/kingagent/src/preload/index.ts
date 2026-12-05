@@ -1,0 +1,104 @@
+import { contextBridge, ipcRenderer } from "electron";
+import type {
+  AgentEvent,
+  ApprovalRequest,
+  ApprovalResponse,
+  AppInfo,
+  DirEntry,
+  FileContent,
+  GitCommit,
+  GitStatus,
+  McpServerStatus,
+  ProjectSummary,
+  ProviderConfig,
+  SessionMeta,
+  SessionMode,
+  SessionRecord,
+  Settings,
+  ToolLogEntry,
+} from "../shared/types";
+
+const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
+
+interface EventMap {
+  "agent:event": [AgentEvent];
+  "approval:request": [ApprovalRequest];
+  "mcp:status": [McpServerStatus[]];
+  "log:entry": [ToolLogEntry];
+  "terminal:data": [number, string];
+  "terminal:exit": [number, number];
+  "menu:command": [string];
+}
+
+const api = {
+  app: {
+    info: () => invoke<AppInfo>("app:info"),
+    openExternal: (url: string) => invoke<void>("app:openExternal", url),
+    openPath: (which: "logs" | "userData" | "licenses") => invoke<void>("app:openPath", which),
+  },
+  settings: {
+    get: () => invoke<Settings>("settings:get"),
+    update: (s: Settings) => invoke<Settings>("settings:update", s),
+    setSecret: (providerId: string, secret: string | null) => invoke<Settings>("settings:setSecret", providerId, secret),
+  },
+  providers: {
+    listModels: (cfg: ProviderConfig) => invoke<string[]>("providers:listModels", cfg),
+    detectLocal: () =>
+      invoke<Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>>("providers:detectLocal"),
+  },
+  project: {
+    open: () => invoke<{ root: string; summary: ProjectSummary } | null>("project:open"),
+    openRecent: (dir: string) => invoke<{ root: string; summary: ProjectSummary }>("project:openRecent", dir),
+    summary: () => invoke<ProjectSummary>("project:summary"),
+    pickTarget: (kind: "file" | "folder") => invoke<string | null>("project:pickTarget", kind),
+  },
+  fs: {
+    listDir: (rel: string) => invoke<DirEntry[]>("fs:listDir", rel),
+    readFile: (rel: string) => invoke<FileContent>("fs:readFile", rel),
+    search: (pattern: string, glob?: string) =>
+      invoke<{ hits: Array<{ path: string; line: number; text: string }>; truncated: boolean }>("fs:search", pattern, glob),
+  },
+  git: {
+    status: () => invoke<GitStatus>("git:status"),
+    diff: (rel?: string) => invoke<string>("git:diff", rel),
+    log: () => invoke<GitCommit[]>("git:log"),
+    commit: (message: string) => invoke<string>("git:commit", message),
+    discard: (rel: string) => invoke<void>("git:discard", rel),
+  },
+  sessions: {
+    list: () => invoke<SessionMeta[]>("sessions:list"),
+    create: (mode: SessionMode) => invoke<SessionRecord>("sessions:create", mode),
+    load: (id: string) => invoke<{ record: SessionRecord; running: boolean }>("sessions:load", id),
+    delete: (id: string) => invoke<void>("sessions:delete", id),
+    setMode: (id: string, mode: SessionMode) => invoke<SessionRecord>("sessions:setMode", id, mode),
+    send: (id: string, text: string) => invoke<void>("sessions:send", id, text),
+    cancel: (id: string) => invoke<void>("sessions:cancel", id),
+  },
+  approvals: {
+    respond: (res: ApprovalResponse) => invoke<boolean>("approval:respond", res),
+  },
+  mcp: {
+    status: () => invoke<McpServerStatus[]>("mcp:status"),
+    restart: (id: string) => invoke<void>("mcp:restart", id),
+    callTool: (serverId: string, tool: string, args: Record<string, unknown>) =>
+      invoke<{ text: string; isError: boolean }>("mcp:callTool", serverId, tool, args),
+  },
+  logs: {
+    recent: () => invoke<ToolLogEntry[]>("logs:recent"),
+  },
+  terminal: {
+    create: (cols: number, rows: number) => invoke<number>("terminal:create", cols, rows),
+    write: (id: number, data: string) => invoke<void>("terminal:write", id, data),
+    resize: (id: number, cols: number, rows: number) => invoke<void>("terminal:resize", id, cols, rows),
+    kill: (id: number) => invoke<void>("terminal:kill", id),
+  },
+  on<K extends keyof EventMap>(channel: K, listener: (...args: EventMap[K]) => void): () => void {
+    const wrapped = (_e: Electron.IpcRendererEvent, ...args: unknown[]) => listener(...(args as EventMap[K]));
+    ipcRenderer.on(channel, wrapped);
+    return () => ipcRenderer.removeListener(channel, wrapped);
+  },
+};
+
+export type KingApi = typeof api;
+
+contextBridge.exposeInMainWorld("king", api);

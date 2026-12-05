@@ -1,0 +1,90 @@
+import { spawn, execFile } from "node:child_process";
+
+export interface CommandResult {
+  exitCode: number | null;
+  output: string;
+  timedOut: boolean;
+  cancelled: boolean;
+  truncated: boolean;
+}
+
+const OUTPUT_CAP = 256 * 1024;
+export const DEFAULT_TIMEOUT_MS = 120_000;
+export const MAX_TIMEOUT_MS = 600_000;
+
+function killTree(pid: number | undefined): void {
+  if (!pid) return;
+  if (process.platform === "win32") {
+    execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
+  } else {
+    try {
+      process.kill(-pid, "SIGKILL");
+    } catch {
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {
+        /* already gone */
+      }
+    }
+  }
+}
+
+/** Run one shell command in `cwd`, capturing combined output. Approval happens before this is called. */
+export function runShellCommand(
+  command: string,
+  cwd: string,
+  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void } = {},
+): Promise<CommandResult> {
+  const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
+  const isWin = process.platform === "win32";
+  const child = isWin
+    ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], {
+        cwd,
+        windowsHide: true,
+        env: process.env,
+      })
+    : spawn("/bin/sh", ["-c", command], { cwd, env: process.env, detached: true });
+
+  return new Promise((resolve) => {
+    let output = "";
+    let truncated = false;
+    let timedOut = false;
+    let cancelled = false;
+    let settled = false;
+    const append = (data: Buffer) => {
+      const text = data.toString("utf8");
+      opts.onOutput?.(text);
+      if (output.length < OUTPUT_CAP) {
+        output += text;
+        if (output.length > OUTPUT_CAP) {
+          output = output.slice(0, OUTPUT_CAP);
+          truncated = true;
+        }
+      } else truncated = true;
+    };
+    child.stdout?.on("data", append);
+    child.stderr?.on("data", append);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      killTree(child.pid);
+    }, timeoutMs);
+    const onAbort = () => {
+      cancelled = true;
+      killTree(child.pid);
+    };
+    if (opts.signal?.aborted) onAbort();
+    else opts.signal?.addEventListener("abort", onAbort, { once: true });
+    const finish = (exitCode: number | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      opts.signal?.removeEventListener("abort", onAbort);
+      resolve({ exitCode, output, timedOut, cancelled, truncated });
+    };
+    child.on("error", (err) => {
+      output += `\n[failed to start: ${err.message}]`;
+      finish(null);
+    });
+    child.on("close", (code) => finish(code));
+  });
+}

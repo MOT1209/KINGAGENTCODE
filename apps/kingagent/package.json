@@ -1,0 +1,45 @@
+{
+  "name": "kingagent",
+  "productName": "KingAgent",
+  "version": "0.1.0",
+  "description": "KingAgent — AI coding desktop by Alking.ai, with REA reverse-engineering built in.",
+  "author": "Rashid (Alking.ai)",
+  "license": "MIT",
+  "private": true,
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "icons": "node scripts/make-icons.mjs",
+    "dist:win": "npm run build && electron-builder --win --config electron-builder.yml",
+    "dist:dir": "npm run build && electron-builder --win --dir --config electron-builder.yml"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.17.0",
+    "@lydell/node-pty": "1.1.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "cross-spawn": "7.1.2",
+    "diff": "^9.0.0",
+    "rea-agents": "7.0.0",
+    "zod": "^4.1.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/xterm": "^6.0.0",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^6.0.0",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,211 @@
+import path from "node:path";
+import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
+import type { AppInfo } from "../shared/types";
+import { resolveLaunch } from "../rea/main/reaLauncher";
+import { AgentManager } from "./agent/manager";
+import { ApprovalBroker } from "./approvals";
+import { registerIpc } from "./ipc";
+import { McpManager } from "./mcp/manager";
+import { SessionStore } from "./sessions";
+import { SettingsStore } from "./settings";
+import { TerminalManager } from "./terminal";
+import { ToolLog } from "./toolLog";
+
+export const BRAND = { name: "KingAgent", company: "Alking.ai", developer: "Rashid" } as const;
+
+let mainWindow: BrowserWindow | null = null;
+let splash: BrowserWindow | null = null;
+
+const send = (channel: string, ...args: unknown[]) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+};
+
+function load(win: BrowserWindow, page: "index" | "splash"): void {
+  const dev = process.env.ELECTRON_RENDERER_URL;
+  if (!app.isPackaged && dev) void win.loadURL(`${dev}/${page}.html`);
+  else void win.loadFile(path.join(__dirname, `../renderer/${page}.html`));
+}
+
+function windowIcon(): string | undefined {
+  return app.isPackaged ? undefined : path.join(app.getAppPath(), "build", "icon.ico");
+}
+
+function hardenContents(win: BrowserWindow): void {
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//i.test(url)) void shell.openExternal(url);
+    return { action: "deny" };
+  });
+  win.webContents.on("will-navigate", (event, url) => {
+    const dev = process.env.ELECTRON_RENDERER_URL;
+    if (!(dev && url.startsWith(dev))) event.preventDefault();
+  });
+}
+
+function createSplash(): void {
+  splash = new BrowserWindow({
+    width: 460,
+    height: 300,
+    frame: false,
+    resizable: false,
+    center: true,
+    show: true,
+    backgroundColor: "#0A0D14",
+    icon: windowIcon(),
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
+  });
+  hardenContents(splash);
+  load(splash, "splash");
+}
+
+function createMainWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1480,
+    height: 920,
+    minWidth: 1040,
+    minHeight: 640,
+    show: false,
+    title: `${BRAND.name} — ${BRAND.company}`,
+    backgroundColor: "#0A0D14",
+    autoHideMenuBar: true,
+    icon: windowIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, "../preload/index.js"),
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      spellcheck: false,
+    },
+  });
+  hardenContents(win);
+  const createdAt = Date.now();
+  win.once("ready-to-show", () => {
+    // Keep the splash up briefly so it does not just flash.
+    setTimeout(
+      () => {
+        win.show();
+        splash?.destroy();
+        splash = null;
+      },
+      Math.max(0, 900 - (Date.now() - createdAt)),
+    );
+  });
+  win.on("page-title-updated", (e) => e.preventDefault());
+  load(win, "index");
+  return win;
+}
+
+function buildMenu(): void {
+  const menuCommand = (command: string) => () => send("menu:command", command);
+  const template: Electron.MenuItemConstructorOptions[] = [
+    {
+      label: "File",
+      submenu: [
+        { label: "Open Folder…", accelerator: "CmdOrCtrl+O", click: menuCommand("open-folder") },
+        { label: "New Session", accelerator: "CmdOrCtrl+N", click: menuCommand("new-session") },
+        { type: "separator" },
+        { label: "Settings", accelerator: "CmdOrCtrl+,", click: menuCommand("settings") },
+        { type: "separator" },
+        { role: "quit" },
+      ],
+    },
+    {
+      label: "View",
+      submenu: [
+        { label: "Toggle Terminal", accelerator: "CmdOrCtrl+`", click: menuCommand("toggle-terminal") },
+        { type: "separator" },
+        { role: "reload" },
+        { role: "toggleDevTools" },
+        { type: "separator" },
+        { role: "resetZoom" },
+        { role: "zoomIn" },
+        { role: "zoomOut" },
+        { role: "togglefullscreen" },
+      ],
+    },
+    {
+      label: "Help",
+      submenu: [
+        { label: `About ${BRAND.name}`, click: menuCommand("about") },
+        { label: "Third-party licenses", click: menuCommand("licenses") },
+      ],
+    },
+  ];
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template));
+}
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.setName(BRAND.name);
+  app.setAppUserModelId("ai.alking.kingagent");
+
+  app.on("second-instance", () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  void app.whenReady().then(() => {
+    // The renderer never needs camera, microphone, notifications or similar.
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+
+    const userData = app.getPath("userData");
+    const settings = new SettingsStore(userData, {
+      available: () => safeStorage.isEncryptionAvailable(),
+      encrypt: (s) => safeStorage.encryptString(s),
+      decrypt: (b) => safeStorage.decryptString(b),
+    });
+    const sessions = new SessionStore(path.join(userData, "sessions"));
+    const log = new ToolLog(path.join(userData, "logs"), (entry) => send("log:entry", entry));
+    const approvals = new ApprovalBroker((req) => {
+      send("approval:request", req);
+      if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+    });
+    const mcp = new McpManager((status) => send("mcp:status", status), app.getVersion(), resolveLaunch);
+    const agent = new AgentManager({
+      sessions,
+      approvals,
+      log,
+      mcp,
+      getSettings: () => settings.get(),
+      getSecret: (id) => settings.getSecret(id),
+      emit: (event) => send("agent:event", event),
+    });
+    const terminals = new TerminalManager(
+      (id, data) => send("terminal:data", id, data),
+      (id, code) => send("terminal:exit", id, code),
+    );
+    const info = (): AppInfo => ({
+      name: BRAND.name,
+      version: app.getVersion(),
+      company: BRAND.company,
+      developer: BRAND.developer,
+      electron: process.versions.electron,
+      node: process.versions.node,
+      chrome: process.versions.chrome,
+      platform: `${process.platform} ${process.arch}`,
+      encryptionAvailable: safeStorage.isEncryptionAvailable(),
+      userDataPath: userData,
+    });
+
+    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, info });
+    buildMenu();
+    createSplash();
+    mainWindow = createMainWindow();
+    mainWindow.on("closed", () => {
+      mainWindow = null;
+    });
+
+    // Start MCP servers (including REA) in the background; the UI shows their status.
+    void mcp.reconcile(settings.get(), app.getPath("home"));
+
+    app.on("before-quit", () => {
+      agent.cancelAll();
+      terminals.killAll();
+      void mcp.closeAll();
+    });
+  });
+
+  app.on("window-all-closed", () => app.quit());
+}

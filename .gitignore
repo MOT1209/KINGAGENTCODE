@@ -1,0 +1,5 @@
+# Generated and third-party content stays out of git
+node_modules/
+apps/kingagent/out/
+apps/kingagent/release/
+*.stackdump

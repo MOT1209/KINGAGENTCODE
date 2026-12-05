@@ -1,0 +1,34 @@
+KingAgent — Alking.ai
+Developed by Rashid
+
+KingAgent is an independent AI coding desktop application by Alking.ai.
+It is not affiliated with, endorsed by, or sponsored by Anthropic or any
+other AI provider. Product names are the property of their owners.
+
+Use of AI providers
+KingAgent connects to the AI services you configure (for example the
+Anthropic API, OpenAI-compatible APIs, local model servers or the Claude
+Code CLI). Your use of those services is governed by their own terms, and
+any API keys you enter are stored on this computer, encrypted with Windows
+DPAPI. KingAgent never publishes, uploads or deploys your projects.
+
+Reverse engineering (REA)
+KingAgent includes REA (Reverse Engineer Anything), Copyright (c) 2026
+morluto, licensed under the MIT License. REA is intended for lawful
+research, education, interoperability, preservation, and analysis of
+software you own or are authorized to examine. You are responsible for
+complying with the laws and license terms that apply to the software you
+analyze. Commercial tools such as IDA Pro, Hopper or JEB are not included
+and must be licensed separately.
+
+Third-party software
+KingAgent bundles open-source components (including Electron, React, the
+Model Context Protocol SDK, the Anthropic SDK, xterm.js and node-pty) under
+their own licenses. Their notices are installed in the "licenses" folder
+inside the KingAgent installation directory.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.

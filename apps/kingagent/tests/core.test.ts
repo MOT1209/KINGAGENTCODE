@@ -1,0 +1,258 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { ApprovalBroker } from "../src/main/approvals";
+import { applyEdit, executeTool, numberLines, toolSpecsFor, truncate, type ToolContext } from "../src/main/agent/tools";
+import { buildSystemPrompt } from "../src/main/agent/systemPrompt";
+import { ChunkAccumulator, parseToolArguments, splitSse } from "../src/main/agent/providers/openaiCompatible";
+import { handleCliEvent } from "../src/main/agent/providers/claudeCli";
+import { parseStatus } from "../src/main/git";
+import { qualifyToolName, renderToolResult, type McpManager } from "../src/main/mcp/manager";
+import { resolveInWorkspace, WorkspaceViolation } from "../src/main/pathGuard";
+import { normalizeSettings, SettingsStore, type SecretCipher } from "../src/main/settings";
+import { ToolLog } from "../src/main/toolLog";
+import { globToRegExp, summarizeProject } from "../src/main/workspace";
+import { REA_BUNDLED_COMMAND, REA_SERVER_ID } from "../src/rea/shared/reaConfig";
+import { resolveLaunch } from "../src/rea/main/reaLauncher";
+import type { ApprovalRequest, ToolPermissions } from "../src/shared/types";
+
+let dir: string;
+beforeEach(() => {
+  dir = fs.mkdtempSync(path.join(os.tmpdir(), "kingagent-test-"));
+});
+afterEach(() => {
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe("workspace path guard", () => {
+  it("resolves paths inside the root and rejects escapes", () => {
+    fs.mkdirSync(path.join(dir, "src"));
+    expect(resolveInWorkspace(dir, "src/a.ts")).toBe(path.join(fs.realpathSync.native(dir), "src", "a.ts"));
+    expect(() => resolveInWorkspace(dir, "../outside.txt")).toThrow(WorkspaceViolation);
+    expect(() => resolveInWorkspace(dir, path.parse(dir).root + "Windows")).toThrow(WorkspaceViolation);
+    expect(() => resolveInWorkspace(dir, "")).toThrow(WorkspaceViolation);
+  });
+});
+
+describe("edit helpers", () => {
+  it("replaces a unique string and refuses ambiguous or missing ones", () => {
+    expect(applyEdit("a b a", "b", "c", false)).toEqual({ ok: true, content: "a c a", count: 1 });
+    expect(applyEdit("a b a", "a", "x", false).ok).toBe(false);
+    expect(applyEdit("a b a", "a", "x", true)).toEqual({ ok: true, content: "x b x", count: 2 });
+    expect(applyEdit("abc", "zzz", "x", false).ok).toBe(false);
+  });
+  it("matches LF edits against CRLF files", () => {
+    const r = applyEdit("one\r\ntwo\r\n", "one\ntwo", "1\n2", false);
+    expect(r).toEqual({ ok: true, content: "1\r\n2\r\n", count: 1 });
+  });
+  it("does not interpret $ patterns in the replacement", () => {
+    expect(applyEdit("x", "x", "$&$1", false)).toMatchObject({ content: "$&$1" });
+  });
+  it("numbers lines and truncates long output", () => {
+    expect(numberLines("a\nb\nc", 2, 1)).toEqual({ text: "2| b", total: 3 });
+    const long = "x".repeat(50_000);
+    expect(truncate(long).length).toBeLessThan(31_000);
+  });
+});
+
+describe("tool specs", () => {
+  it("plan mode exposes no write or command tools", () => {
+    const plan = toolSpecsFor("plan", []).map((t) => t.name);
+    expect(plan).not.toContain("write_file");
+    expect(plan).not.toContain("run_command");
+    expect(toolSpecsFor("build", []).map((t) => t.name)).toContain("edit_file");
+  });
+  it("qualifies MCP tool names within 64 safe characters", () => {
+    expect(qualifyToolName("rea", "open_binary")).toBe("mcp__rea__open_binary");
+    const long = qualifyToolName("server.with spaces", "x".repeat(80));
+    expect(long.length).toBeLessThanOrEqual(64);
+    expect(long).toMatch(/^[a-zA-Z0-9_-]+$/);
+  });
+});
+
+function ctx(overrides: Partial<ToolPermissions>, responder: (r: ApprovalRequest) => boolean, mode: "plan" | "build" = "build"): ToolContext & { asked: ApprovalRequest[] } {
+  const asked: ApprovalRequest[] = [];
+  const broker: ApprovalBroker = new ApprovalBroker((req) => {
+    asked.push(req);
+    queueMicrotask(() => broker.respond({ id: req.id, approved: responder(req), feedback: "not now" }));
+  });
+  return {
+    asked,
+    root: dir,
+    mode,
+    permissions: { readFiles: "allow", writeFiles: "ask", runCommands: "ask", mcpTools: "ask", git: "ask", ...overrides },
+    approvals: broker,
+    log: new ToolLog(path.join(dir, ".logs")),
+    mcp: { callTool: async () => ({ text: "", isError: false }) } as unknown as McpManager,
+    signal: new AbortController().signal,
+  };
+}
+
+describe("tool execution with approvals", () => {
+  it("writes only after approval and shows a diff", async () => {
+    const c = ctx({}, () => true);
+    const res = await executeTool({ id: "1", name: "write_file", input: { path: "a.txt", content: "hello" } }, c, []);
+    expect(res.status).toBe("ok");
+    expect(fs.readFileSync(path.join(dir, "a.txt"), "utf8")).toBe("hello");
+    expect(c.asked[0]?.kind).toBe("write");
+    expect(c.asked[0]?.diff).toContain("+hello");
+  });
+  it("leaves the file untouched when the user declines", async () => {
+    fs.writeFileSync(path.join(dir, "a.txt"), "old");
+    const c = ctx({}, () => false);
+    const res = await executeTool({ id: "1", name: "edit_file", input: { path: "a.txt", old_string: "old", new_string: "new" } }, c, []);
+    expect(res.status).toBe("denied");
+    expect(res.content).toContain("not now");
+    expect(fs.readFileSync(path.join(dir, "a.txt"), "utf8")).toBe("old");
+  });
+  it("refuses writes outside the workspace and into .git", async () => {
+    const c = ctx({ writeFiles: "allow" }, () => true);
+    expect((await executeTool({ id: "1", name: "write_file", input: { path: "../evil.txt", content: "x" } }, c, [])).status).toBe("error");
+    expect((await executeTool({ id: "2", name: "write_file", input: { path: ".git/config", content: "x" } }, c, [])).status).toBe("error");
+    expect(c.asked).toHaveLength(0);
+  });
+  it("blocks edits in plan mode without asking", async () => {
+    const c = ctx({ writeFiles: "allow" }, () => true, "plan");
+    const res = await executeTool({ id: "1", name: "write_file", input: { path: "a.txt", content: "x" } }, c, []);
+    expect(res.status).toBe("denied");
+    expect(fs.existsSync(path.join(dir, "a.txt"))).toBe(false);
+  });
+  it("runs an approved command and reports the exit code", async () => {
+    const c = ctx({}, () => true);
+    const res = await executeTool({ id: "1", name: "run_command", input: { command: "echo kingagent-ok" } }, c, []);
+    expect(res.content).toContain("Exit code: 0");
+    expect(res.content).toContain("kingagent-ok");
+    expect(c.asked[0]?.command).toBe("echo kingagent-ok");
+  });
+  it("never runs a command set to deny", async () => {
+    const c = ctx({ runCommands: "deny" }, () => true);
+    const res = await executeTool({ id: "1", name: "run_command", input: { command: "echo nope" } }, c, []);
+    expect(res.status).toBe("denied");
+    expect(c.asked).toHaveLength(0);
+  });
+  it("rejects invalid input before running anything", async () => {
+    const c = ctx({}, () => true);
+    const res = await executeTool({ id: "1", name: "write_file", input: { path: 5 } }, c, []);
+    expect(res.status).toBe("error");
+    expect(res.content).toMatch(/Invalid input/);
+  });
+});
+
+describe("approval broker", () => {
+  it("denies pending approvals when the task is cancelled", async () => {
+    const broker = new ApprovalBroker(() => {});
+    const ac = new AbortController();
+    const p = broker.request({ kind: "command", title: "t", detail: "d" }, ac.signal);
+    ac.abort();
+    await expect(p).resolves.toMatchObject({ approved: false });
+    expect(broker.pendingIds()).toHaveLength(0);
+  });
+});
+
+describe("settings and secrets", () => {
+  const cipher: SecretCipher = {
+    available: () => true,
+    encrypt: (s) => Buffer.from(s.split("").reverse().join("")),
+    decrypt: (b) => b.toString().split("").reverse().join(""),
+  };
+  it("always contains the built-in REA server and valid defaults", () => {
+    const s = normalizeSettings({ mcpServers: [], activeProviderId: "gone" });
+    expect(s.mcpServers.find((m) => m.id === REA_SERVER_ID)?.command).toBe(REA_BUNDLED_COMMAND);
+    expect(s.providers.some((p) => p.id === s.activeProviderId)).toBe(true);
+  });
+  it("stores secrets encrypted and never returns them in settings", () => {
+    const store = new SettingsStore(dir, cipher);
+    store.setSecret("anthropic", "sk-test-123");
+    expect(fs.readFileSync(path.join(dir, "secrets.json"), "utf8")).not.toContain("sk-test-123");
+    expect(JSON.stringify(store.get())).not.toContain("sk-test-123");
+    expect(store.get().providers.find((p) => p.id === "anthropic")?.hasSecret).toBe(true);
+    expect(new SettingsStore(dir, cipher).getSecret("anthropic")).toBe("sk-test-123");
+  });
+  it("refuses to store a secret without OS encryption", () => {
+    const store = new SettingsStore(dir, { ...cipher, available: () => false });
+    expect(() => store.setSecret("anthropic", "x")).toThrow(/encryption/);
+  });
+});
+
+describe("parsers", () => {
+  it("parses git porcelain status", () => {
+    const s = parseStatus("## main...origin/main [ahead 2, behind 1]\n M src/a.ts\n?? new.txt\nR  old.ts -> new.ts\n");
+    expect(s).toMatchObject({ branch: "main", ahead: 2, behind: 1 });
+    expect(s.files.map((f) => f.path)).toEqual(["src/a.ts", "new.txt", "new.ts"]);
+  });
+  it("matches globs", () => {
+    expect(globToRegExp("*.ts").test("src/deep/a.ts")).toBe(true);
+    expect(globToRegExp("src/**/*.ts").test("src/a.ts")).toBe(true);
+    expect(globToRegExp("src/**/*.ts").test("lib/a.ts")).toBe(false);
+    expect(globToRegExp("*.{js,ts}").test("a.js")).toBe(true);
+  });
+  it("accumulates streamed OpenAI-style tool calls", () => {
+    const acc = new ChunkAccumulator();
+    const { events, rest } = splitSse(
+      'data: {"choices":[{"delta":{"content":"Hi"}}]}\n' +
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c1","function":{"name":"read_","arguments":"{\\"pa"}}]}}]}\n' +
+        'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"file","arguments":"th\\":\\"a\\"}"}}]},"finish_reason":"tool_calls"}]}\n' +
+        "data: [DONE]\npartial",
+    );
+    expect(rest).toBe("partial");
+    let text = "";
+    for (const e of events) if (e !== "[DONE]") acc.push(JSON.parse(e), (d) => (text += d), () => {});
+    expect(text).toBe("Hi");
+    expect(acc.toolCalls()).toEqual([{ id: "c1", type: "function", function: { name: "read_file", arguments: '{"path":"a"}' } }]);
+    expect(parseToolArguments("{bad")).toEqual({ __invalid_json: "{bad" });
+  });
+  it("maps Claude Code stream-json events", () => {
+    const seen: string[] = [];
+    const cb = {
+      onText: (d: string) => seen.push(`text:${d.trim()}`),
+      onThinking: () => {},
+      onUsage: (i: number, o: number) => seen.push(`usage:${i}/${o}`),
+      onNotice: () => {},
+      onExternalTool: (e: { phase: string; name: string }) => seen.push(`${e.phase}:${e.name}`),
+    };
+    expect(handleCliEvent('{"type":"system","subtype":"init","session_id":"abc"}', cb).sessionId).toBe("abc");
+    handleCliEvent('{"type":"assistant","message":{"content":[{"type":"text","text":"ok"},{"type":"tool_use","id":"t1","name":"Read","input":{}}]}}', cb);
+    handleCliEvent('{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"x"}]}}', cb);
+    const r = handleCliEvent('{"type":"result","is_error":false,"result":"done","usage":{"input_tokens":5,"output_tokens":7}}', cb);
+    expect(r.result).toEqual({ isError: false, text: "done" });
+    expect(seen).toEqual(["text:ok", "start:Read", "end:", "usage:5/7"]);
+  });
+  it("renders MCP results", () => {
+    expect(renderToolResult({ content: [{ type: "text", text: "a" }, { type: "image", mimeType: "image/png" }] })).toEqual({
+      text: "a\n[image image/png omitted]",
+      isError: false,
+    });
+    expect(renderToolResult({ content: [], structuredContent: { k: 1 }, isError: true }).isError).toBe(true);
+  });
+});
+
+describe("REA integration", () => {
+  it("launches the bundled REA package on Electron's runtime", () => {
+    const launch = resolveLaunch({
+      id: "rea",
+      name: "REA",
+      command: REA_BUNDLED_COMMAND,
+      args: ["mcp"],
+      enabled: true,
+      disabledTools: [],
+      toolPermissions: {},
+      startupTimeoutMs: 1000,
+    });
+    expect(launch.command).toBe(process.execPath);
+    expect(launch.args[0]).toMatch(/rea-agents[\\/]scripts[\\/]rea\.mjs$/);
+    expect(launch.args[1]).toBe("mcp");
+    expect(launch.env.ELECTRON_RUN_AS_NODE).toBe("1");
+  });
+  it("passes other servers through unchanged", () => {
+    const launch = resolveLaunch({ id: "x", name: "x", command: "npx", args: ["-y", "pkg"], enabled: true, disabledTools: [], toolPermissions: {}, startupTimeoutMs: 1 });
+    expect(launch).toEqual({ command: "npx", args: ["-y", "pkg"], env: {} });
+  });
+  it("mentions REA in the system prompt only when its tools are available", async () => {
+    const summary = await summarizeProject(dir);
+    const base = { summary, mode: "build" as const, runsOwnTools: false, platform: "win32" as const };
+    expect(buildSystemPrompt({ ...base, reaAvailable: true })).toContain("mcp__rea__");
+    expect(buildSystemPrompt({ ...base, reaAvailable: false })).not.toContain("mcp__rea__");
+    expect(buildSystemPrompt({ ...base, mode: "plan", reaAvailable: false })).toContain("Plan mode");
+  });
+});

@@ -1,0 +1,113 @@
+# KingAgent — Architecture
+
+KingAgent is an Electron desktop application (Windows 11 first) that runs an AI coding agent inside a local repository and integrates REA for reverse engineering. It is an independent product of Alking.ai; it contains no Claude Code source code and uses only documented APIs.
+
+## Repository layout
+
+```
+KINGAGENTCODE/
+├── rea/                    Upstream REA, unmodified (own git history, remote "upstream")
+├── apps/kingagent/         The KingAgent desktop app
+│   ├── src/main/           Electron main process (Node)
+│   │   ├── index.ts        App lifecycle, windows, splash, menu, wiring
+│   │   ├── ipc.ts          The only renderer↔system bridge; paths confined to the workspace
+│   │   ├── agent/          Agent loop, tools, system prompt, providers/
+│   │   ├── mcp/manager.ts  MCP client connections (stdio) for every server
+│   │   ├── settings.ts     Settings + DPAPI-encrypted secrets
+│   │   ├── approvals.ts    Approval broker (main waits for the user)
+│   │   ├── pathGuard.ts    Workspace confinement (realpath-based)
+│   │   ├── workspace.ts    Listing, reading, search, project summary
+│   │   ├── git.ts          Status, diff, log, discard, local commit
+│   │   ├── commandRunner.ts PowerShell command execution with timeout/cancel
+│   │   ├── terminal.ts     Interactive terminals (node-pty / ConPTY)
+│   │   ├── sessions.ts     Session history (JSON per session)
+│   │   └── toolLog.ts      Tool execution log (JSONL)
+│   ├── src/preload/        contextBridge API exposed as window.king
+│   ├── src/renderer/       React UI (welcome, explorer, chat, activity, git, MCP, logs, dialogs)
+│   ├── src/rea/            Everything REA-specific, in one folder
+│   │   ├── shared/reaConfig.ts   Server definition, core tool set, guided-analysis prompts
+│   │   ├── main/reaLauncher.ts   Starts bundled REA on Electron's Node runtime
+│   │   └── renderer/ReaPanel.tsx REA workspace panel
+│   ├── src/shared/types.ts Types shared by all three processes
+│   ├── tests/              Vitest unit + end-to-end agent tests
+│   └── build/              Icons and installer license page
+└── docs/                   This documentation
+```
+
+## Process model and security boundaries
+
+- **Renderer** runs with `sandbox: true`, `contextIsolation: true`, `nodeIntegration: false` and a strict CSP. It can only call the functions in `src/preload/index.ts`.
+- **Main** holds the open workspace root. Every path from the renderer or the model goes through `resolveInWorkspace`, which canonicalizes the deepest existing ancestor (resolving symlinks/junctions) and rejects anything outside the root. Writes into `.git/` are refused.
+- Navigation and new windows are blocked; only `https://` links open, in the system browser. All web permission requests (camera, notifications, …) are denied.
+
+## Agent loop
+
+`AgentManager.send()` (src/main/agent/manager.ts):
+
+1. Builds the system prompt (`systemPrompt.ts`): fixed workflow (understand → plan → implement → validate → fix → report), rules, plan-mode block, REA block when REA tools are available, then workspace facts — stable text first so prompt caching works.
+2. Asks the provider for a turn, streaming text and reasoning deltas to the UI.
+3. Executes requested tools **sequentially** (so approvals arrive one at a time) via `executeTool()`.
+4. Feeds results back and repeats until the model ends the turn, refuses, hits the output limit, the user cancels, or 80 turns pass.
+5. Persists the transcript and the provider-native history after every task.
+
+### Modes
+
+- **Plan** — read-only tools only (list, read, search, overview, git status/diff). Write tools are not even offered; MCP tools needing approval are refused.
+- **Build** — adds `write_file`, `edit_file`, `run_command`. Each still goes through the permission gate.
+
+### Permission gate
+
+Per category (`readFiles`, `writeFiles`, `runCommands`, `mcpTools`, `git`) the user chooses **ask / allow / deny**; MCP tools can be overridden per tool. "Ask" sends an `ApprovalRequest` (with a unified diff for file changes, the exact command and cwd for commands, the arguments for MCP tools) and blocks until the user answers. A declined action returns the user's feedback to the model. Cancelling a task resolves every pending approval as declined and kills running commands (process tree).
+
+## Providers
+
+`ProviderSession` (src/main/agent/providers/types.ts) keeps history in each provider's native format, so nothing is lost in translation. Five transports cover every provider:
+
+| Transport | File | Used for |
+|---|---|---|
+| Anthropic Messages | `providers/anthropic.ts` (official SDK) | api.anthropic.com, and any Anthropic-compatible endpoint via base URL + auth style: Foundry, Bedrock mantle, Claude Platform on AWS, DeepSeek, Z.ai and Alibaba coding plans, MiniMax, Ollama, LM Studio. Per-provider feature switches (adaptive thinking, effort, prompt caching, tool search, eager tool streaming) because third-party endpoints reject some. A third-party URL never receives `ANTHROPIC_API_KEY`. |
+| OpenAI Chat Completions | `providers/openaiCompatible.ts` | Gemini, Mistral, Cohere, OpenRouter, Groq, Together, Fireworks, Cerebras, DeepInfra, Hugging Face, Chinese vendors, all local servers. Auth style (Bearer / api-key / x-api-key / none), extra headers, extra JSON body. |
+| OpenAI Responses | `providers/openaiResponses.ts` | OpenAI GPT-6.x (tool calls require Responses), xAI, Azure OpenAI v1, Perplexity. Stateless (`store: false`) with encrypted reasoning carried between turns. |
+| Claude Code CLI | `providers/claudeCli.ts` | `claude -p --output-format stream-json --verbose`; the user's own signed-in Claude Code. |
+| Agent Client Protocol | `providers/acp.ts` | Subscription agents run as the vendor's own binary: Gemini CLI, Copilot CLI, Codex (codex-acp), Claude agent adapter, Grok, Kimi, opencode, Qwen Code, or any custom ACP agent. JSON-RPC over stdio; the agent's `session/request_permission` goes through KingAgent's permissions, plan mode and approval dialog (with diffs). KingAgent never reads an agent's saved login. |
+
+The **provider catalog** (`src/shared/providerCatalog.ts`) holds ~50 researched presets in seven categories (model labs, inference platforms, enterprise cloud, China & Asia, subscriptions, local, custom) with base URL, auth, headers, extra body, suggested models, docs/key links, install/login hints and terms warnings. Research and sources: `reports/AI providers for KingAgent.md`. `providerTools.ts` lists a provider's models (`GET /models` or the Anthropic Models API) and detects running local servers by probing their default ports.
+
+## MCP and REA
+
+`McpManager` owns all MCP client connections (official SDK, stdio transport). It reconciles with settings (connect new/changed, close removed/disabled), keeps tool lists, stderr tails and state, and exposes enabled tools to the agent as `mcp__<server>__<tool>` (≤ 64 chars).
+
+REA is a built-in server whose command is the sentinel `kingagent:bundled-rea`. `reaLauncher.resolveLaunch` turns it into `process.execPath scripts/rea.mjs mcp` with `ELECTRON_RUN_AS_NODE=1`, i.e. REA runs on Electron's embedded Node 24.23 — which satisfies REA's engine requirement even when the system Node is older. Users can point the server at `npx -y rea-agents@latest mcp` instead.
+
+Because REA has ~270 tools:
+
+- **Anthropic:** MCP tools are sent with `defer_loading: true` plus the `tool_search_tool_bm25` server tool; the model loads only the tools it searches for.
+- **Other providers:** if more than 40 MCP tools would be sent, REA is reduced to `REA_CORE_TOOLS` (guidance + main analyzers).
+
+The REA panel offers guided analyses (application overview, Electron/JS app, feature trace, website, reimplementation plan) that hand a prepared, evidence-focused prompt to the agent, and a console to run any REA tool once with JSON arguments (logged like agent calls).
+
+## Persistence (userData = `%APPDATA%\KingAgent`)
+
+| File | Content |
+|---|---|
+| `settings.json` | Providers (no secrets), permissions, MCP servers, theme, recent projects |
+| `secrets.json` | `{ providerId: base64(DPAPI ciphertext) }` — refuses to store when OS encryption is unavailable |
+| `sessions/<uuid>.json` | Session metadata, transcript, provider-native history |
+| `logs/tool-log.jsonl` | One line per tool execution: time, source, server, tool, input, ok, approved, output (≤ 4 KB), duration |
+
+## Build and packaging
+
+- `electron-vite` builds main (CJS), preload (CJS, sandbox-compatible) and renderer (React).
+- `electron-builder` produces an NSIS installer (`asar: false`, see audit §5) with KingAgent icons, Start-menu/desktop shortcuts, a branded license page, and REA/third-party notices under `resources/licenses/`.
+- Icons are generated by `scripts/make-icons.mjs` (pure Node) from the crown mark.
+
+## Decision: Electron over Tauri
+
+| Criterion | Electron | Tauri |
+|---|---|---|
+| Running REA (Node package with native addons, worker scripts) | Built-in Node runtime runs it directly | Would need a separately shipped Node runtime (sidecar) |
+| MCP SDK, Anthropic SDK, node-pty | Native fit (all Node) | Rewrite in Rust or a Node sidecar anyway |
+| Footprint | Larger (~100 MB+) | Smaller |
+| Team skills / maintainability | One language (TypeScript) end to end | TypeScript + Rust |
+
+Since KingAgent must run REA, a Node runtime is required either way; Electron provides it with less moving parts.

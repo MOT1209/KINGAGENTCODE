@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+
+export const BRAND = {
+  name: "KingAgent",
+  company: "Alking.ai",
+  developer: "Rashid",
+  tagline: "AI coding desktop with built-in reverse engineering",
+};
+
+export function LogoMark({ size = 28 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-label="KingAgent">
+      <defs>
+        <linearGradient id="ka-gold" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#FFD98A" />
+          <stop offset="1" stopColor="#D9942B" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="15" fill="var(--logo-bg)" stroke="url(#ka-gold)" strokeWidth="2.5" />
+      <path d="M14 42 L17 21 L26 31 L32 16 L38 31 L47 21 L50 42 Z" fill="url(#ka-gold)" />
+      <rect x="14" y="45" width="36" height="5" rx="2.5" fill="url(#ka-gold)" />
+    </svg>
+  );
+}
+
+export function Wordmark() {
+  return (
+    <span className="wordmark">
+      King<span>Agent</span>
+    </span>
+  );
+}
+
+/** Minimal line icons (24px grid, stroke-based) so the app ships no icon font. */
+const paths: Record<string, ReactNode> = {
+  files: <path d="M4 5a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />,
+  chat: <path d="M4 5h16v11H9l-5 4z" />,
+  history: (
+    <>
+      <path d="M3 12a9 9 0 1 0 3-6.7" />
+      <path d="M3 4v5h5M12 7v5l3 2" />
+    </>
+  ),
+  git: (
+    <>
+      <circle cx="6" cy="6" r="2" />
+      <circle cx="6" cy="18" r="2" />
+      <circle cx="18" cy="9" r="2" />
+      <path d="M6 8v8M18 11c0 4-6 3-11 5" />
+    </>
+  ),
+  rea: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M20 20l-4.5-4.5M8.5 11h5M11 8.5v5" />
+    </>
+  ),
+  plug: <path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0zM12 17v4" />,
+  logs: <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />,
+  settings: (
+    <>
+      <path d="M4 7h9M17 7h3M4 17h3M11 17h9" />
+      <circle cx="15" cy="7" r="2" />
+      <circle cx="9" cy="17" r="2" />
+    </>
+  ),
+  terminal: <path d="M4 5h16v14H4zM7 9l3 3-3 3M12 15h5" />,
+  folder: <path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />,
+  file: <path d="M6 3h8l4 4v14H6zM14 3v4h4" />,
+  send: <path d="M4 12l16-8-6 16-2-6z" />,
+  stop: <rect x="6" y="6" width="12" height="12" rx="2" />,
+  close: <path d="M6 6l12 12M18 6 6 18" />,
+  refresh: <path d="M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.5l2-2.5M20 20v-5h-5" />,
+  check: <path d="M5 12l5 5 9-10" />,
+  plus: <path d="M12 5v14M5 12h14" />,
+  trash: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
+  chevron: <path d="M9 6l6 6-6 6" />,
+  search: (
+    <>
+      <circle cx="11" cy="11" r="6" />
+      <path d="M20 20l-4.5-4.5" />
+    </>
+  ),
+  sun: (
+    <>
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5" />
+    </>
+  ),
+  moon: <path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" />,
+  diff: <path d="M7 4v10M2 9h10M14 15h8M18 4l-6 16" />,
+  play: <path d="M7 5l12 7-12 7z" />,
+  shield: <path d="M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z" />,
+};
+
+export function Icon({ name, size = 18, className }: { name: keyof typeof paths | string; size?: number; className?: string }) {
+  return (
+    <svg
+      className={className}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.7}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {paths[name] ?? null}
+    </svg>
+  );
+}

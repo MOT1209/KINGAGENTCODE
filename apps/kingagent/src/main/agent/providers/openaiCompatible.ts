@@ -1,0 +1,212 @@
+import type { ProviderConfig } from "../../../shared/types";
+import { ProviderError, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+
+interface OaiToolCall {
+  id: string;
+  type: "function";
+  function: { name: string; arguments: string };
+}
+
+type OaiMessage =
+  | { role: "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: OaiToolCall[] }
+  | { role: "tool"; tool_call_id: string; content: string };
+
+interface StreamChunk {
+  choices?: Array<{
+    delta?: {
+      content?: string | null;
+      reasoning_content?: string | null;
+      reasoning?: string | null;
+      tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>;
+    };
+    finish_reason?: string | null;
+  }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
+}
+
+/** Parse one SSE buffer; returns complete `data:` payloads and the unconsumed remainder. */
+export function splitSse(buffer: string): { events: string[]; rest: string } {
+  const events: string[] = [];
+  const lines = buffer.split(/\r?\n/);
+  const rest = lines.pop() ?? "";
+  for (const line of lines) {
+    if (line.startsWith("data:")) events.push(line.slice(5).trim());
+  }
+  return { events, rest };
+}
+
+/** Accumulates streamed chat-completion chunks into text and tool calls. */
+export class ChunkAccumulator {
+  text = "";
+  finishReason: string | null = null;
+  inputTokens = 0;
+  outputTokens = 0;
+  private readonly calls = new Map<number, { id: string; name: string; args: string }>();
+
+  push(chunk: StreamChunk, onText: (d: string) => void, onThinking: (d: string) => void): void {
+    if (chunk.usage) {
+      this.inputTokens = chunk.usage.prompt_tokens ?? this.inputTokens;
+      this.outputTokens = chunk.usage.completion_tokens ?? this.outputTokens;
+    }
+    for (const choice of chunk.choices ?? []) {
+      const d = choice.delta;
+      if (d?.content) {
+        this.text += d.content;
+        onText(d.content);
+      }
+      const reasoning = d?.reasoning_content ?? d?.reasoning;
+      if (reasoning) onThinking(reasoning);
+      for (const tc of d?.tool_calls ?? []) {
+        const entry = this.calls.get(tc.index) ?? { id: "", name: "", args: "" };
+        if (tc.id) entry.id = tc.id;
+        if (tc.function?.name) entry.name += tc.function.name;
+        if (tc.function?.arguments) entry.args += tc.function.arguments;
+        this.calls.set(tc.index, entry);
+      }
+      if (choice.finish_reason) this.finishReason = choice.finish_reason;
+    }
+  }
+
+  toolCalls(): OaiToolCall[] {
+    return [...this.calls.entries()]
+      .sort((a, b) => a[0] - b[0])
+      .map(([i, c]) => ({
+        id: c.id || `call_${i}_${Date.now()}`,
+        type: "function" as const,
+        function: { name: c.name, arguments: c.args || "{}" },
+      }));
+  }
+}
+
+/** Request headers for an OpenAI-compatible endpoint, honoring the provider's auth style. */
+export function requestHeaders(cfg: ProviderConfig, apiKey: string | undefined): Record<string, string> {
+  const headers: Record<string, string> = { "content-type": "application/json", ...(cfg.headers ?? {}) };
+  const style = cfg.authStyle ?? "bearer";
+  // Local servers often require *some* key; send a placeholder rather than nothing.
+  const key = apiKey || (style === "bearer" ? "kingagent-no-key" : undefined);
+  if (key && style === "bearer") headers.authorization = `Bearer ${key}`;
+  else if (key && style === "api-key") headers["api-key"] = key;
+  else if (key && style === "x-api-key") headers["x-api-key"] = key;
+  return headers;
+}
+
+export function parseToolArguments(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return { __invalid_json: raw };
+  }
+}
+
+/** Any server that implements the OpenAI chat-completions API: OpenAI, OpenRouter, Ollama, LM Studio, vLLM… */
+export class OpenAICompatibleSession implements ProviderSession {
+  readonly kind = "openai-compatible" as const;
+  readonly runsOwnTools = false;
+  private messages: OaiMessage[];
+
+  constructor(
+    private readonly cfg: ProviderConfig,
+    private readonly apiKey: string | undefined,
+    state?: unknown,
+  ) {
+    const s = state as { messages?: OaiMessage[] } | undefined;
+    this.messages = Array.isArray(s?.messages) ? s.messages : [];
+  }
+
+  serialize(): unknown {
+    return { messages: this.messages };
+  }
+
+  addUserMessage(text: string): void {
+    const last = this.messages[this.messages.length - 1];
+    if (last?.role === "assistant" && last.tool_calls?.length) {
+      for (const tc of last.tool_calls) {
+        this.messages.push({ role: "tool", tool_call_id: tc.id, content: "Cancelled before this tool ran." });
+      }
+    }
+    this.messages.push({ role: "user", content: text });
+  }
+
+  addToolResults(results: ToolResult[]): void {
+    for (const r of results) {
+      this.messages.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `ERROR: ${r.content}` : r.content });
+    }
+  }
+
+  async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
+    if (!this.cfg.model) throw new ProviderError(`Set a model name for "${this.cfg.label}" in Settings → Providers.`);
+    const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
+    const body: Record<string, unknown> = {
+      model: this.cfg.model,
+      stream: true,
+      stream_options: { include_usage: true },
+      messages: [{ role: "system", content: system }, ...this.messages],
+    };
+    if (this.cfg.maxTokens > 0) body.max_tokens = this.cfg.maxTokens;
+    if (tools.length) {
+      body.tools = tools.map((t) => ({
+        type: "function",
+        function: { name: t.name, description: t.description, parameters: t.inputSchema },
+      }));
+    }
+    Object.assign(body, this.cfg.extraBody ?? {});
+    const headers = requestHeaders(this.cfg, this.apiKey);
+
+    let res: Response;
+    try {
+      res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal });
+    } catch (err) {
+      if (signal.aborted) throw err;
+      throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
+    }
+    if (!res.ok || !res.body) {
+      const detail = (await res.text().catch(() => "")).slice(0, 600);
+      if (res.status === 401 || res.status === 403) {
+        throw new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${res.status}). ${detail}`);
+      }
+      throw new ProviderError(`${this.cfg.label} returned HTTP ${res.status}: ${detail}`);
+    }
+
+    const acc = new ChunkAccumulator();
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const { events, rest } = splitSse(buffer);
+      buffer = rest;
+      for (const ev of events) {
+        if (ev === "[DONE]") continue;
+        try {
+          acc.push(JSON.parse(ev) as StreamChunk, cb.onText, cb.onThinking);
+        } catch {
+          /* ignore keep-alive or malformed lines */
+        }
+      }
+    }
+    cb.onUsage(acc.inputTokens, acc.outputTokens);
+
+    const calls = acc.toolCalls();
+    this.messages.push({ role: "assistant", content: acc.text || null, ...(calls.length ? { tool_calls: calls } : {}) });
+
+    if (acc.finishReason === "length") {
+      if (calls.length) {
+        this.addToolResults(calls.map((c) => ({ id: c.id, content: "Not run: output limit reached mid tool call.", isError: true })));
+      }
+      return { stop: "max_tokens", toolCalls: [] };
+    }
+    if (calls.length) {
+      const toolCalls: ToolCall[] = calls.map((c) => ({
+        id: c.id,
+        name: c.function.name,
+        input: parseToolArguments(c.function.arguments),
+      }));
+      return { stop: "tool_use", toolCalls };
+    }
+    return { stop: "end", toolCalls: [] };
+  }
+}

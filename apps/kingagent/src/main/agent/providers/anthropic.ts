@@ -1,0 +1,179 @@
+import Anthropic from "@anthropic-ai/sdk";
+import type { AnthropicFeatures, ProviderConfig } from "../../../shared/types";
+import { ANTHROPIC_FULL } from "../../../shared/providerCatalog";
+import { ProviderError, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+
+type MessageParam = Anthropic.Beta.BetaMessageParam;
+
+const MAX_PARSE_RETRIES = 2;
+/** More deferrable (MCP) tools than this switches on tool search. */
+const DEFER_THRESHOLD = 20;
+
+/**
+ * SDK options for api.anthropic.com or any Anthropic-compatible endpoint
+ * (Bedrock mantle, Foundry, DeepSeek, Z.ai, MiniMax, Ollama, LM Studio…).
+ */
+export function clientOptions(cfg: ProviderConfig, apiKey: string | undefined): NonNullable<ConstructorParameters<typeof Anthropic>[0]> {
+  const opts: NonNullable<ConstructorParameters<typeof Anthropic>[0]> = {};
+  if (cfg.baseUrl) opts.baseURL = cfg.baseUrl.replace(/\/+$/, "");
+  const headers: Record<string, string> = { ...(cfg.headers ?? {}) };
+  if (apiKey) {
+    if (cfg.authStyle === "bearer") {
+      opts.authToken = apiKey;
+      opts.apiKey = null;
+    } else {
+      opts.apiKey = apiKey;
+      if (cfg.authStyle === "api-key") headers["api-key"] = apiKey;
+    }
+  } else if (cfg.baseUrl) {
+    // Third-party endpoints without a key (local servers): never fall back to the
+    // user's ANTHROPIC_API_KEY, which must not be sent to another host.
+    opts.apiKey = "kingagent-no-key";
+  }
+  // With no key and no base URL the SDK resolves ANTHROPIC_API_KEY,
+  // ANTHROPIC_AUTH_TOKEN or an `ant auth login` profile for api.anthropic.com.
+  if (Object.keys(headers).length) opts.defaultHeaders = headers;
+  return opts;
+}
+
+/** Anthropic Messages API via the official SDK, with a KingAgent-owned tool loop. */
+export class AnthropicSession implements ProviderSession {
+  readonly kind = "anthropic" as const;
+  readonly runsOwnTools = false;
+  private messages: MessageParam[];
+  private readonly client: Anthropic;
+  private readonly features: AnthropicFeatures;
+
+  constructor(
+    private readonly cfg: ProviderConfig,
+    apiKey: string | undefined,
+    state?: unknown,
+  ) {
+    // With no stored key the SDK resolves ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN
+    // or an `ant auth login` profile from the environment.
+    this.features = cfg.anthropicFeatures ?? ANTHROPIC_FULL;
+    this.client = new Anthropic(clientOptions(cfg, apiKey));
+    const s = state as { messages?: MessageParam[] } | undefined;
+    this.messages = Array.isArray(s?.messages) ? s.messages : [];
+  }
+
+  serialize(): unknown {
+    return { messages: this.messages };
+  }
+
+  addUserMessage(text: string): void {
+    const pending = this.unansweredToolUses();
+    const content: Anthropic.Beta.BetaContentBlockParam[] = pending.map((id) => ({
+      type: "tool_result" as const,
+      tool_use_id: id,
+      content: "Cancelled before this tool ran.",
+      is_error: true,
+    }));
+    content.push({ type: "text", text });
+    this.messages.push({ role: "user", content });
+  }
+
+  addToolResults(results: ToolResult[]): void {
+    this.messages.push({
+      role: "user",
+      content: results.map((r) => ({
+        type: "tool_result" as const,
+        tool_use_id: r.id,
+        content: r.content,
+        is_error: r.isError,
+      })),
+    });
+  }
+
+  /** tool_use ids in the last assistant turn that never got a tool_result (e.g. after a cancel). */
+  private unansweredToolUses(): string[] {
+    const last = this.messages[this.messages.length - 1];
+    if (!last || last.role !== "assistant" || typeof last.content === "string") return [];
+    return last.content
+      .filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use")
+      .map((b) => b.id);
+  }
+
+  async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
+    // Large MCP catalogs (REA alone has ~270 tools) load on demand via server-side
+    // tool search instead of filling every request.
+    const f = this.features;
+    const defer = f.toolSearch && tools.filter((t) => t.deferrable).length > DEFER_THRESHOLD;
+    const toolParams: Anthropic.Beta.BetaToolUnion[] = tools.map((t) => ({
+      name: t.name,
+      description: t.description,
+      input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema,
+      ...(f.eagerToolStreaming && t.validatedLocally ? { eager_input_streaming: true } : {}),
+      ...(defer && t.deferrable ? { defer_loading: true } : {}),
+    }));
+    if (defer) toolParams.push({ type: "tool_search_tool_bm25_20251119", name: "tool_search_tool_bm25" });
+    const params: Anthropic.Beta.MessageCreateParamsStreaming = {
+      model: this.cfg.model,
+      max_tokens: this.cfg.maxTokens,
+      stream: true,
+      system: [{ type: "text", text: system }],
+      messages: this.messages,
+      ...(f.promptCaching ? { cache_control: { type: "ephemeral" as const } } : {}),
+      tools: toolParams,
+    };
+    if (f.adaptiveThinking && !this.cfg.disableAdaptiveThinking) params.thinking = { type: "adaptive", display: "summarized" };
+    if (f.effort && this.cfg.effort) params.output_config = { effort: this.cfg.effort };
+    if (this.cfg.refusalFallback) {
+      params.betas = ["server-side-fallback-2026-07-01"];
+      params.fallbacks = "default";
+    }
+
+    let message: Anthropic.Beta.BetaMessage;
+    for (let attempt = 0; ; attempt++) {
+      const stream = this.client.beta.messages.stream(params, { signal });
+      stream.on("text", (delta) => cb.onText(delta));
+      stream.on("thinking", (delta) => cb.onThinking(delta));
+      try {
+        message = await stream.finalMessage();
+        break;
+      } catch (err) {
+        if (signal.aborted) throw err;
+        if (err instanceof Anthropic.AuthenticationError) {
+          throw new ProviderError(
+            this.cfg.baseUrl
+              ? `${this.cfg.label} rejected the credentials. Check the API key and auth style in Settings → AI providers.`
+              : "Anthropic rejected the credentials. Add an API key in Settings → AI providers, or set ANTHROPIC_API_KEY / run `ant auth login`.",
+          );
+        }
+        if (err instanceof Anthropic.RateLimitError) throw new ProviderError("Anthropic rate limit reached. Wait a moment and retry.");
+        if (err instanceof Anthropic.APIError) throw new ProviderError(`Anthropic API error ${err.status ?? ""}: ${err.message}`);
+        // An unparseable streamed tool input or a dropped connection: re-issue the turn.
+        if (attempt >= MAX_PARSE_RETRIES) throw err;
+        cb.onNotice("warn", "The response stream was interrupted; retrying the turn.");
+      }
+    }
+
+    cb.onUsage(message.usage.input_tokens, message.usage.output_tokens);
+
+    if (message.stop_reason === "refusal") {
+      const details = message.stop_details;
+      const why = details?.type === "refusal" ? [details.category, details.explanation].filter(Boolean).join(": ") : "";
+      return { stop: "refusal", toolCalls: [], detail: why };
+    }
+
+    this.messages.push({ role: "assistant", content: message.content as Anthropic.Beta.BetaContentBlockParam[] });
+
+    if (message.stop_reason === "pause_turn") return { stop: "continue", toolCalls: [] };
+
+    const toolCalls = message.content
+      .filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use")
+      .map((b) => ({ id: b.id, name: b.name, input: b.input }));
+
+    if (message.stop_reason === "max_tokens") {
+      // Tool inputs cut off at max_tokens may be truncated: never run them.
+      if (toolCalls.length) {
+        this.addToolResults(
+          toolCalls.map((c) => ({ id: c.id, content: "Not run: output limit reached mid tool call.", isError: true })),
+        );
+      }
+      return { stop: "max_tokens", toolCalls: [] };
+    }
+    if (toolCalls.length) return { stop: "tool_use", toolCalls };
+    return { stop: "end", toolCalls: [] };
+  }
+}

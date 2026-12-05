@@ -1,0 +1,54 @@
+# KingAgent — Implementation Roadmap
+
+Status as of 2026-12-05. "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
+
+## Phase 1 — Audit and architecture ✅
+- Repository audit, license review, architecture and this roadmap (`docs/`).
+- Decision: Electron; REA kept unmodified in `rea/` and integrated through its documented MCP interface.
+
+## Phase 2 — Desktop shell and branding ✅
+- Electron app, splash screen, main window, application menu, single-instance lock, About dialog.
+- Alking.ai identity: crown mark, gold-on-ink dark theme + light theme, generated `.ico`/`.png`, window/installer titles, package metadata.
+- Verified: app launches, welcome screen renders, REA connects (screenshot during development).
+
+## Phase 3 — Workspace, explorer, terminal ✅
+- Open folder / recent projects, lazy file tree, regex content search, file preview, project summary.
+- Integrated terminal (PowerShell via ConPTY, xterm.js).
+- Implemented; terminal not yet exercised in an observed run.
+
+## Phase 4 — Agent and task execution ✅
+- Agent loop, plan/build modes, tools (list/read/search/overview/git status/git diff/write/edit/run), approvals with diffs, cancellation, sessions, tool log, final report.
+- Verified by `tests/agent.e2e.test.ts`: real loop + real OpenAI-compatible provider against a scripted server — edit after approval, test run (`PASS`), report; decline path; plan mode; cancel during approval.
+
+## Phase 5 — REA integration ✅
+- Bundled `rea-agents@7.0.0` on Electron's Node runtime; REA panel (status, guided analyses, tool console); REA-aware system prompt; tool-search / core-subset strategy for 274 tools.
+- Verified: server starts on Electron's runtime and lists 274 tools; launcher covered by tests.
+- Not yet verified: an agent-driven REA analysis with a live model.
+
+## Phase 6 — MCP and providers ✅
+- MCP manager UI: add/edit/remove servers, enable/disable, per-tool permission, schemas, server log, restart.
+- Providers: Anthropic API, OpenAI-compatible, local (Ollama/LM Studio), Claude Code CLI; DPAPI key storage.
+- Verified: OpenAI-compatible path (e2e), secret storage (unit). Not yet verified live: Anthropic API (no key on the build machine), Claude Code CLI provider.
+
+## Phase 6b — Provider expansion ✅ (2026-12-05)
+- Deep research of API, cloud, Asian, subscription and local providers (`reports/AI providers for KingAgent.md`).
+- Catalog of ~50 presets, Add-provider UI with search, local-server detection, model fetching, per-provider auth/headers/body/feature switches, terms warnings.
+- New transports: OpenAI Responses API and Agent Client Protocol (ACP) for subscription CLIs.
+- Verified by tests (50 passing): Responses tool round trip, model listing, ACP through the agent loop (approval with diff, plan-mode refusal, permission setting, process reuse, missing executable). Real-world check: opencode's ACP handshake (`initialize`) matches; its `session/new` needs a signed-in opencode, not tested further.
+- Not yet verified live: any paid API with a real key, Gemini/Copilot/Codex ACP agents (not installed here).
+
+## Phase 7 — Testing, stability, performance 🔶 in progress
+- Done: 50 Vitest tests (unit + e2e), strict TypeScript, production build.
+- Next:
+  1. Live smoke test with an Anthropic key (one small task) and with the Claude Code CLI.
+  2. Live REA task (e.g. "Inspect Electron app" on an app you own).
+  3. Interactive QA of terminal, git discard/commit, settings and theme switching.
+  4. Renderer bundle split (xterm lazy-loaded; current renderer bundle ~1.1 MB).
+  5. Long-session context management (Anthropic compaction beta / trimming old tool output).
+
+## Phase 8 — Installer and release 🔶 prepared
+- `electron-builder.yml` NSIS config, icons, license page, notices — ready.
+- Next: run `npm run dist:win`, install on a clean Windows 11 VM, verify REA starts from the installed copy, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
+
+## Recommended next development phase
+Phase 7 items 1–3 (live provider and REA smoke tests), then the installer build on a clean machine. After that: auto-update channel, per-project permission profiles, an "allow this command for this session" option, image/screenshot input for the agent, and an Arabic (RTL) UI translation.

@@ -1,0 +1,190 @@
+import type { ProviderConfig } from "../../../shared/types";
+import { requestHeaders, splitSse } from "./openaiCompatible";
+import { ProviderError, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+
+type InputItem = Record<string, unknown>;
+
+interface ResponseObject {
+  status?: string;
+  output?: InputItem[];
+  usage?: { input_tokens?: number; output_tokens?: number };
+  incomplete_details?: { reason?: string } | null;
+  error?: { message?: string } | null;
+}
+
+/** Providers known to return encrypted reasoning for stateless (store: false) use. */
+const ENCRYPTED_REASONING = new Set(["openai", "azure-openai", "xai", "custom-responses"]);
+
+/**
+ * Turn the output items of one response into input items for the next request.
+ * With store: false the server keeps nothing, so item ids that point at stored
+ * state are dropped; reasoning items travel with their encrypted content.
+ */
+export function outputToInput(output: InputItem[]): InputItem[] {
+  const items: InputItem[] = [];
+  for (const item of output) {
+    if (item.type === "reasoning") {
+      if (item.encrypted_content) items.push(item);
+    } else if (item.type === "function_call" || item.type === "message") {
+      const { id: _id, status: _status, ...rest } = item;
+      items.push(rest);
+    }
+  }
+  return items;
+}
+
+export interface ResponsesStreamState {
+  completed: ResponseObject | null;
+  failure: string | null;
+}
+
+/** Apply one Responses streaming event. */
+export function applyResponsesEvent(
+  event: Record<string, unknown>,
+  state: ResponsesStreamState,
+  onText: (d: string) => void,
+  onThinking: (d: string) => void,
+): void {
+  switch (event.type) {
+    case "response.output_text.delta":
+      if (typeof event.delta === "string") onText(event.delta);
+      break;
+    case "response.reasoning_summary_text.delta":
+    case "response.reasoning_text.delta":
+      if (typeof event.delta === "string") onThinking(event.delta);
+      break;
+    case "response.completed":
+    case "response.incomplete":
+      state.completed = (event.response as ResponseObject) ?? {};
+      break;
+    case "response.failed":
+      state.failure = (event.response as ResponseObject)?.error?.message ?? "The response failed.";
+      break;
+    case "error":
+      state.failure = String((event as { message?: string }).message ?? "Stream error.");
+      break;
+  }
+}
+
+/** OpenAI Responses API (`POST /responses`), required for tool calling on GPT-6.x; also xAI, Azure v1, Perplexity. */
+export class OpenAIResponsesSession implements ProviderSession {
+  readonly kind = "openai-compatible" as const;
+  readonly runsOwnTools = false;
+  private input: InputItem[];
+
+  constructor(
+    private readonly cfg: ProviderConfig,
+    private readonly apiKey: string | undefined,
+    state?: unknown,
+  ) {
+    const s = state as { responsesInput?: InputItem[] } | undefined;
+    this.input = Array.isArray(s?.responsesInput) ? s.responsesInput : [];
+  }
+
+  serialize(): unknown {
+    return { responsesInput: this.input };
+  }
+
+  /** Function calls in the history that never got an output (e.g. after a cancel). */
+  private unanswered(): string[] {
+    const answered = new Set(this.input.filter((i) => i.type === "function_call_output").map((i) => i.call_id));
+    return this.input.filter((i) => i.type === "function_call" && !answered.has(i.call_id)).map((i) => String(i.call_id));
+  }
+
+  addUserMessage(text: string): void {
+    for (const callId of this.unanswered()) {
+      this.input.push({ type: "function_call_output", call_id: callId, output: "Cancelled before this tool ran." });
+    }
+    this.input.push({ role: "user", content: [{ type: "input_text", text }] });
+  }
+
+  addToolResults(results: ToolResult[]): void {
+    for (const r of results) {
+      this.input.push({ type: "function_call_output", call_id: r.id, output: r.isError ? `ERROR: ${r.content}` : r.content });
+    }
+  }
+
+  async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
+    if (!this.cfg.model) throw new ProviderError(`Set a model for "${this.cfg.label}" in Settings → AI providers.`);
+    const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
+    if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
+    const body: Record<string, unknown> = {
+      model: this.cfg.model,
+      instructions: system,
+      input: this.input,
+      stream: true,
+      store: false,
+    };
+    if (this.cfg.maxTokens > 0) body.max_output_tokens = this.cfg.maxTokens;
+    if (ENCRYPTED_REASONING.has(this.cfg.presetId ?? "")) body.include = ["reasoning.encrypted_content"];
+    if (tools.length) {
+      body.tools = tools.map((t) => ({ type: "function", name: t.name, description: t.description, parameters: t.inputSchema }));
+    }
+    Object.assign(body, this.cfg.extraBody ?? {});
+
+    let res: Response;
+    try {
+      res = await fetch(`${base}/responses`, {
+        method: "POST",
+        headers: requestHeaders(this.cfg, this.apiKey),
+        body: JSON.stringify(body),
+        signal,
+      });
+    } catch (err) {
+      if (signal.aborted) throw err;
+      throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
+    }
+    if (!res.ok || !res.body) {
+      const detail = (await res.text().catch(() => "")).slice(0, 600);
+      if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${res.status}). ${detail}`);
+      throw new ProviderError(`${this.cfg.label} returned HTTP ${res.status}: ${detail}`);
+    }
+
+    const state: ResponsesStreamState = { completed: null, failure: null };
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const { events, rest } = splitSse(buffer);
+      buffer = rest;
+      for (const ev of events) {
+        if (ev === "[DONE]") continue;
+        try {
+          applyResponsesEvent(JSON.parse(ev) as Record<string, unknown>, state, cb.onText, cb.onThinking);
+        } catch {
+          /* ignore malformed lines */
+        }
+      }
+    }
+    if (state.failure) throw new ProviderError(`${this.cfg.label}: ${state.failure}`);
+    const response = state.completed;
+    if (!response) throw new ProviderError(`${this.cfg.label} ended the stream without a completed response.`);
+    cb.onUsage(response.usage?.input_tokens ?? 0, response.usage?.output_tokens ?? 0);
+
+    const output = response.output ?? [];
+    this.input.push(...outputToInput(output));
+    const calls: ToolCall[] = output
+      .filter((i) => i.type === "function_call")
+      .map((i) => {
+        let input: unknown;
+        try {
+          input = JSON.parse(String(i.arguments ?? "{}"));
+        } catch {
+          input = { __invalid_json: i.arguments };
+        }
+        return { id: String(i.call_id), name: String(i.name), input };
+      });
+
+    if (response.status === "incomplete") {
+      if (calls.length) {
+        this.addToolResults(calls.map((c) => ({ id: c.id, content: "Not run: output limit reached mid tool call.", isError: true })));
+      }
+      return { stop: "max_tokens", toolCalls: [], detail: response.incomplete_details?.reason };
+    }
+    if (calls.length) return { stop: "tool_use", toolCalls: calls };
+    return { stop: "end", toolCalls: [] };
+  }
+}

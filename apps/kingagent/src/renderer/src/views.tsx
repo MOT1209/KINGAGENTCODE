@@ -1,0 +1,274 @@
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { Terminal } from "@xterm/xterm";
+import { FitAddon } from "@xterm/addon-fit";
+import type { FileContent } from "../../shared/types";
+import { king } from "./api";
+import { Icon } from "./brand";
+
+/* ---------- file preview ---------- */
+
+export function CodeView({ file }: { file: FileContent }) {
+  const lines = useMemo(() => file.content.split(/\r?\n/), [file.content]);
+  if (file.binary) {
+    return (
+      <div className="codeview">
+        <div className="meta">{file.path}</div>
+        <div className="empty">Binary file ({file.size.toLocaleString()} bytes) — no text preview.</div>
+      </div>
+    );
+  }
+  return (
+    <div className="codeview mono">
+      <div className="meta">
+        {file.path} · {lines.length.toLocaleString()} lines · {file.size.toLocaleString()} bytes
+        {file.truncated ? " · preview truncated at 2 MB" : ""}
+      </div>
+      <table>
+        <tbody>
+          {lines.map((l, i) => (
+            <tr key={i}>
+              <td className="ln">{i + 1}</td>
+              <td>{l || " "}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------- unified diff ---------- */
+
+type DiffLine = { kind: "file" | "hunk" | "add" | "del" | "ctx" | "meta"; text: string; oldNo?: number; newNo?: number };
+
+export function parseUnifiedDiff(diff: string): DiffLine[] {
+  const out: DiffLine[] = [];
+  let oldNo = 0;
+  let newNo = 0;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith("diff --git") || line.startsWith("Index: ") || line.startsWith("===")) continue;
+    if (line.startsWith("+++ ")) {
+      const name = line.slice(4).replace(/^b\//, "");
+      out.push({ kind: "file", text: name === "/dev/null" ? "(deleted)" : name });
+      continue;
+    }
+    if (line.startsWith("--- ") || /^(index|new file mode|deleted file mode|similarity|rename|old mode|new mode) /.test(line)) continue;
+    const hunk = line.match(/^@@ -(\d+)(?:,\d+)? \+(\d+)(?:,\d+)? @@/);
+    if (hunk) {
+      oldNo = Number(hunk[1]);
+      newNo = Number(hunk[2]);
+      out.push({ kind: "hunk", text: line });
+      continue;
+    }
+    if (line.startsWith("+")) out.push({ kind: "add", text: line.slice(1), newNo: newNo++ });
+    else if (line.startsWith("-")) out.push({ kind: "del", text: line.slice(1), oldNo: oldNo++ });
+    else if (line.startsWith(" ")) out.push({ kind: "ctx", text: line.slice(1), oldNo: oldNo++, newNo: newNo++ });
+    else if (line.startsWith("\\")) out.push({ kind: "meta", text: line });
+  }
+  return out;
+}
+
+export function DiffView({ diff, title }: { diff: string; title?: string }) {
+  const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
+  const stats = useMemo(
+    () => ({ add: lines.filter((l) => l.kind === "add").length, del: lines.filter((l) => l.kind === "del").length }),
+    [lines],
+  );
+  if (!diff.trim()) return <div className="empty">No changes.</div>;
+  return (
+    <div className="codeview diff mono">
+      <div className="meta">
+        {title ? `${title} · ` : ""}
+        <span style={{ color: "var(--ok)" }}>+{stats.add}</span> <span style={{ color: "var(--err)" }}>-{stats.del}</span>
+      </div>
+      <table>
+        <tbody>
+          {lines.map((l, i) =>
+            l.kind === "file" ? (
+              <tr key={i}>
+                <td colSpan={3} className="file">
+                  {l.text}
+                </td>
+              </tr>
+            ) : l.kind === "hunk" || l.kind === "meta" ? (
+              <tr key={i}>
+                <td colSpan={3} className="hunk">
+                  {l.text}
+                </td>
+              </tr>
+            ) : (
+              <tr key={i} className={l.kind}>
+                <td className="ln">{l.oldNo ?? ""}</td>
+                <td className="ln">{l.newNo ?? ""}</td>
+                <td className="code">{l.text || " "}</td>
+              </tr>
+            ),
+          )}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+/* ---------- terminal ---------- */
+
+export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; onClose: () => void; cwdLabel: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const styles = getComputedStyle(document.documentElement);
+    const term = new Terminal({
+      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontSize: 13,
+      cursorBlink: true,
+      allowProposedApi: false,
+      theme: {
+        background: "#07090e",
+        foreground: "#e6e9ef",
+        cursor: styles.getPropertyValue("--gold").trim() || "#f2b84b",
+        selectionBackground: "rgba(242,184,75,0.3)",
+      },
+    });
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+    term.open(host.current!);
+    fit.fit();
+    let id: number | null = null;
+    let disposed = false;
+    const offData = king.on("terminal:data", (tid, data) => {
+      if (tid === id) term.write(data);
+    });
+    const offExit = king.on("terminal:exit", (tid, code) => {
+      if (tid === id) term.write(`\r\n\x1b[33m[process exited with code ${code}]\x1b[0m\r\n`);
+    });
+    king.terminal
+      .create(term.cols, term.rows)
+      .then((tid) => {
+        if (disposed) void king.terminal.kill(tid);
+        else id = tid;
+      })
+      .catch((err: Error) => term.write(`\x1b[31m${err.message}\x1b[0m\r\n`));
+    const input = term.onData((data) => {
+      if (id !== null) void king.terminal.write(id, data);
+    });
+    const ro = new ResizeObserver(() => {
+      try {
+        fit.fit();
+        if (id !== null) void king.terminal.resize(id, term.cols, term.rows);
+      } catch {
+        /* hidden */
+      }
+    });
+    ro.observe(host.current!);
+    return () => {
+      disposed = true;
+      ro.disconnect();
+      input.dispose();
+      offData();
+      offExit();
+      if (id !== null) void king.terminal.kill(id);
+      term.dispose();
+    };
+  }, []);
+  return (
+    <div className="terminal-wrap" style={{ height }}>
+      <div className="panel-head">
+        <Icon name="terminal" size={14} /> Terminal <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {cwdLabel}</span>
+        <span className="spacer" />
+        <button className="icon-btn" title="Close terminal" onClick={onClose}>
+          <Icon name="close" size={14} />
+        </button>
+      </div>
+      <div className="terminal-host" ref={host} />
+    </div>
+  );
+}
+
+/* ---------- markdown (safe: builds React elements, never raw HTML) ---------- */
+
+function inline(text: string, keyBase: string): ReactNode[] {
+  const out: ReactNode[] = [];
+  const re = /(`[^`]+`)|(\*\*[^*]+\*\*)|(\*[^*\s][^*]*\*)|(\[[^\]]+\]\((https?:\/\/[^)\s]+)\))/g;
+  let last = 0;
+  let m: RegExpExecArray | null;
+  let k = 0;
+  while ((m = re.exec(text))) {
+    if (m.index > last) out.push(text.slice(last, m.index));
+    const tok = m[0];
+    const key = `${keyBase}-${k++}`;
+    if (m[1]) out.push(<code key={key}>{tok.slice(1, -1)}</code>);
+    else if (m[2]) out.push(<strong key={key}>{tok.slice(2, -2)}</strong>);
+    else if (m[3]) out.push(<em key={key}>{tok.slice(1, -1)}</em>);
+    else if (m[4]) {
+      const label = tok.slice(1, tok.indexOf("]"));
+      const url = m[5]!;
+      out.push(
+        <a key={key} title={url} onClick={() => url.startsWith("https://") && void king.app.openExternal(url)}>
+          {label}
+        </a>,
+      );
+    }
+    last = m.index + tok.length;
+  }
+  if (last < text.length) out.push(text.slice(last));
+  return out;
+}
+
+export function Markdown({ text }: { text: string }) {
+  const blocks = useMemo(() => {
+    const nodes: ReactNode[] = [];
+    const lines = text.split(/\r?\n/);
+    let i = 0;
+    let key = 0;
+    while (i < lines.length) {
+      const line = lines[i]!;
+      const fence = line.match(/^\s*```(\S*)/);
+      if (fence) {
+        const body: string[] = [];
+        i++;
+        while (i < lines.length && !/^\s*```/.test(lines[i]!)) body.push(lines[i++]!);
+        i++;
+        nodes.push(
+          <pre key={key++}>
+            <code>{body.join("\n")}</code>
+          </pre>,
+        );
+        continue;
+      }
+      const h = line.match(/^(#{1,4})\s+(.*)/);
+      if (h) {
+        const level = h[1]!.length;
+        const content = inline(h[2]!, `h${key}`);
+        nodes.push(
+          level === 1 ? <h1 key={key++}>{content}</h1> : level === 2 ? <h2 key={key++}>{content}</h2> : level === 3 ? <h3 key={key++}>{content}</h3> : <h4 key={key++}>{content}</h4>,
+        );
+        i++;
+        continue;
+      }
+      if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
+        const ordered = /^\s*\d+[.)]/.test(line);
+        const items: ReactNode[] = [];
+        while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]!)) {
+          items.push(<li key={items.length}>{inline(lines[i]!.replace(/^\s*([-*+]|\d+[.)])\s+/, ""), `li${key}-${items.length}`)}</li>);
+          i++;
+        }
+        nodes.push(ordered ? <ol key={key++}>{items}</ol> : <ul key={key++}>{items}</ul>);
+        continue;
+      }
+      if (/^>\s?/.test(line)) {
+        const quote: string[] = [];
+        while (i < lines.length && /^>\s?/.test(lines[i]!)) quote.push(lines[i++]!.replace(/^>\s?/, ""));
+        nodes.push(<blockquote key={key++}>{inline(quote.join(" "), `q${key}`)}</blockquote>);
+        continue;
+      }
+      if (!line.trim()) {
+        i++;
+        continue;
+      }
+      const para: string[] = [];
+      while (i < lines.length && lines[i]!.trim() && !/^\s*(```|#{1,4}\s|[-*+]\s|\d+[.)]\s|>)/.test(lines[i]!)) para.push(lines[i++]!);
+      nodes.push(<p key={key++}>{inline(para.join("\n"), `p${key}`)}</p>);
+    }
+    return nodes;
+  }, [text]);
+  return <div className="md">{blocks}</div>;
+}

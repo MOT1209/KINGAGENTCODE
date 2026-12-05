@@ -187,6 +187,10 @@ export class AgentManager {
       const summary = await summarizeProject(l.record.projectPath);
 
       let budgetNoticeShown = false;
+      let trimNoticeShown = false;
+      const providerCfg = this.deps.getSettings().providers.find((p) => p.id === l.record.providerId);
+      // Keep the history within ~70% of the context window; the rest is for the system prompt, tools and output.
+      const historyBudget = Math.floor((providerCfg?.contextLimit ?? 0) * 0.7);
       for (let turn = 0; turn < MAX_TURNS; turn++) {
         let mcpTools = provider.runsOwnTools ? [] : this.deps.mcp.agentTools();
         if (provider.kind !== "anthropic" && mcpTools.length > MCP_TOOL_BUDGET) {
@@ -205,6 +209,13 @@ export class AgentManager {
           platform: process.platform,
         });
         const tools = provider.runsOwnTools ? [] : toolSpecsFor(l.record.mode, mcpTools);
+        if (historyBudget > 0 && provider.trimHistory) {
+          const trimmed = provider.trimHistory(historyBudget);
+          if (trimmed > 0 && !trimNoticeShown) {
+            trimNoticeShown = true;
+            this.notice(l, "info", `Shortened ${trimmed} older tool output(s) to stay within the model's context window.`);
+          }
+        }
         let textIndex = -1;
         let thinkingIndex = -1;
         const externalTools = new Map<string, number>();
@@ -229,8 +240,11 @@ export class AgentManager {
               item.text += delta;
               this.deps.emit({ type: "delta", sessionId: id, index: thinkingIndex, text: delta });
             },
-            onUsage: (inputTokens, outputTokens) =>
-              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens }),
+            onUsage: (inputTokens, outputTokens) => {
+              const u = l.record.usage ?? { input: 0, output: 0 };
+              l.record.usage = { input: u.input + inputTokens, output: u.output + outputTokens };
+              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens });
+            },
             onNotice: (level, noticeText) => this.notice(l, level, noticeText),
             onExternalTool: (ev) => {
               if (ev.phase === "start") {

@@ -1,6 +1,6 @@
 import type { ProviderConfig } from "../../../shared/types";
 import { requestHeaders, splitSse } from "./openaiCompatible";
-import { ProviderError, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 type InputItem = Record<string, unknown>;
 
@@ -96,6 +96,13 @@ export class OpenAIResponsesSession implements ProviderSession {
       this.input.push({ type: "function_call_output", call_id: callId, output: "Cancelled before this tool ran." });
     }
     this.input.push({ role: "user", content: [{ type: "input_text", text }] });
+  }
+
+  trimHistory(maxTokens: number): number {
+    const outputs = this.input
+      .filter((i) => i.type === "function_call_output")
+      .map((i) => ({ get: () => String(i.output ?? ""), set: (v: string) => (i.output = v) }));
+    return trimOutputs(outputs, () => estimateTokens(this.input), maxTokens);
   }
 
   addToolResults(results: ToolResult[]): void {

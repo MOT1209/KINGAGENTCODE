@@ -50,10 +50,10 @@ export function resolveInWorkspace(root: string, requested: string): string {
   return target;
 }
 
-/** Writes into git internals are never allowed through agent tools. */
+/** Writes into git internals (including nested repositories and submodules) are never allowed through agent tools. */
 export function assertWritable(root: string, target: string): void {
   const rel = path.relative(canonicalize(root), target).split(path.sep);
-  if (rel[0]?.toLowerCase() === ".git") {
+  if (rel.some((part) => part.toLowerCase() === ".git")) {
     throw new WorkspaceViolation("Writing inside .git is not allowed.");
   }
 }

@@ -1,0 +1,177 @@
+# KingAgent — Test Results (Gate 2 baseline)
+
+Run on 2026-12-05, Windows 11 Pro (10.0.26200), commit `90c730d` plus the new test files listed below. System Node 24.19.0; Electron 45.6.1 (embedded Node 24.23.0). Every result here was actually executed; nothing is inferred.
+
+Statuses: **PASS**, **FAIL**, **BLOCKED** (cannot run here), **NOT TESTED**.
+
+## 1. Existing scripts
+
+| Check | Command | Result |
+|---|---|---|
+| Dependency installation | `npm ls --depth=0` | PASS — no missing/invalid packages |
+| ESLint | — | BLOCKED — no lint script or ESLint config exists in the project |
+| TypeScript | `npm run typecheck` | PASS — 0 errors |
+| Unit + integration tests (existing) | `npm test` | PASS — 50/50 before new tests were added |
+| Production build | `npm run build` | PASS — main, preload, renderer built |
+| UI end-to-end tests | — | BLOCKED — no UI test framework in the project |
+| Windows installer | `npm run dist:win` | NOT TESTED (Gate 4) |
+
+## 2. New tests added in Gate 2 (test code only, no product code changed)
+
+| File | What it adds |
+|---|---|
+| `tests/stability.test.ts` | MCP lifecycle against a real SDK server, command runner, git on temp repos, terminal (node-pty), Anthropic provider against a mock Messages stream, OpenAI-compatible failures, session restore, file-tool errors |
+| `tests/fixtures/fake-mcp-server.mjs` | Real stdio MCP server built with `@modelcontextprotocol/sdk` (`echo`, `fail`, `crash` tools; optional start failure) |
+| `tests/rea.runtime.test.ts` | Starts the **real bundled REA** on Electron's runtime and executes REA tools. Opt-in: `KINGAGENT_REA_TEST=1` (first start takes 15–45 s) |
+
+Two test-side corrections were needed and are recorded honestly:
+- Git tests exceeded Vitest's 5 s default because every git process takes ~0.5 s on this machine (measured: status 466 ms, diff 492 ms, checkout 606 ms, log 455 ms). Timeout raised to 30 s for that group; no product change.
+- `git checkout` restored a file with CRLF because of `core.autocrlf` on this machine; the assertion now compares content, not line endings.
+
+## 3. Final run
+
+| Suite | Tests | Result |
+|---|---|---|
+| `core.test.ts` | 26 | PASS |
+| `agent.e2e.test.ts` | 4 | PASS |
+| `providers.test.ts` | 20 | PASS |
+| `stability.test.ts` | 31 | PASS |
+| `rea.runtime.test.ts` (`KINGAGENT_REA_TEST=1`) | 3 | PASS |
+| **Total** | **84** | **84 PASS, 0 FAIL** |
+
+Default `npm test`: 81 passed, 3 skipped (the opt-in REA runtime tests). Type check after adding tests: PASS.
+
+## 4. Results by area
+
+### Agent system
+| Test | Result | Evidence |
+|---|---|---|
+| Session creation, transcript, title | PASS | e2e + stability |
+| Session restore after restart (new manager, same store; history resent to provider) | PASS | `restores a session with its conversation after a restart` |
+| Provider error shown in transcript, session stays usable | PASS | stability |
+| Second message while running is refused | PASS | stability |
+| Cancel during approval, cancel during model call | PASS | e2e, stability |
+| Shutdown (`cancelAll` disposes agent processes) | PASS | providers (ACP), stability |
+| REA runtime integration (see below) | PASS | rea.runtime |
+
+### REA runtime (real server, real tools)
+| Test | Result | Evidence |
+|---|---|---|
+| Bundled `rea-agents@7.0.0` starts on Electron's Node and connects over MCP | PASS | connected in 17.6 s (warm); >200 tools; all 22 `REA_CORE_TOOLS` present |
+| `guided_workflows {action:"list"}` | PASS | returned workflows, e.g. `investigate_feature` |
+| `inspect_artifact` on a real PE binary shipped with KingAgent (`conpty_console_list.node`) | PASS | REA returned an `evidence_id`, SHA-256 `6f780d0a…`, format `pe`, architecture `x86_64`, provider "REA safe artifact graph provider" |
+| `inspect_artifact` on `icon.ico` | Expected rejection | REA: "Cannot open artifact: unsupported binary format" (an earlier, looser assertion would have counted this as success; the test was tightened) |
+| Agent-driven REA analysis with a real model | NOT TESTED — no model API key on this machine |
+
+### File system
+| Test | Result |
+|---|---|
+| Read, numbered lines, offset/limit | PASS |
+| Create file after approval, with diff | PASS |
+| Modify file after approval; LF edit on CRLF file | PASS |
+| Declined edit leaves file unchanged | PASS |
+| Workspace boundary: `../`, absolute paths outside, other drive | PASS (refused) |
+| `.git/` writes refused | PASS |
+| Missing file, binary file, edit of non-existent file | PASS (clear errors) |
+
+### Terminal and commands
+| Test | Result |
+|---|---|
+| Command approval request shows exact command and cwd | PASS |
+| Approved command runs, exit code + output captured | PASS |
+| Denied command (`deny` permission) never runs, no dialog | PASS |
+| Non-zero exit reported as error | PASS (`exit 3` → 3) |
+| Timeout stops the process tree | PASS (1.5 s timeout on a 30 s sleep) |
+| Cancel kills the process tree | PASS |
+| Interactive terminal (PowerShell via node-pty/ConPTY): start, input, output, kill | PASS |
+
+### MCP
+| Test | Result |
+|---|---|
+| Connect + tool discovery | PASS |
+| Tool execution, tool error (`isError`) | PASS |
+| Disabled / denied tools hidden without reconnect | PASS |
+| Server crash detected → `error`, calls refused | PASS |
+| Recovery with Restart | PASS |
+| Automatic reconnect after crash | NOT IMPLEMENTED (manual restart only) |
+| Server that fails to start (stderr captured) | PASS |
+| Missing executable | PASS (`error` state) |
+| Disable/remove disconnects | PASS |
+
+### AI providers
+| Test | Result |
+|---|---|
+| Provider configuration, presets, migration of old settings | PASS |
+| Anthropic: streaming text + tool call (mock) | PASS |
+| Anthropic: feature switches (thinking, caching, effort sent only when enabled) | PASS |
+| Anthropic: refusal handling | PASS |
+| Anthropic: invalid credentials → readable error | PASS |
+| Anthropic: network failure | PASS |
+| OpenAI-compatible: missing model, invalid key (401), unreachable server, HTTP 500 | PASS |
+| OpenAI Responses: tool round trip, stateless reasoning | PASS (mock) |
+| Model listing (`/models`), placeholder URLs refused | PASS (mock) |
+| ACP agent: streaming, permission → approval dialog, plan mode, permission setting, missing executable | PASS (scripted agent) |
+| ACP handshake with real opencode 2.2.6 | PASS (handshake); `session/new` failed because opencode is not signed in |
+| Missing API key on a real provider | PASS by mock (401) |
+| Any real paid model call | NOT TESTED — no API key available |
+
+### Git
+| Test | Result |
+|---|---|
+| Non-repository detection | PASS |
+| Status, diff incl. untracked files, single-file diff | PASS |
+| Discard tracked and untracked changes | PASS |
+| Local commit + log | PASS |
+| Paths outside the workspace refused | PASS |
+| Commit without a git identity surfaces git's error | PASS (this machine has no global identity) |
+
+## 5. Not covered in Gate 2
+
+| Area | Status | Why |
+|---|---|---|
+| Running app UI (new provider pane, REA panel console, approval dialog behaviour, reload) | NOT TESTED | The app window was stopped earlier for low system memory; relaunching needs your go-ahead |
+| Confirmed bugs B1–B7 from the audit | Still open | Not reproduced by automated tests (UI-level); scheduled for Gate 3 |
+| Frida-based REA tools | NOT TESTED | npm blocked `frida`'s install script (audit P3) |
+| Windows installer | NOT TESTED | Gate 4 |
+
+## 6. Gate 3 — fixes and regression run
+
+| Bug | Fix | Verification | Status |
+|---|---|---|---|
+| B1 Approve button had autofocus (stray Enter could approve) | Focus goes to the dialog itself, once per request; Approve needs an explicit click or Tab | Live app (CDP): focus is on the dialog `DIV`; two real Enter key presses left the dialog open and created no file | FIXED — PASS (live UI) |
+| B2 Pending approvals lost on renderer reload | Broker keeps full requests; `approval:pending` IPC; renderer restores the queue on boot | `fixes.test.ts` (pending list, settlement events); live app: reloading the window mid-approval brought the dialog back | FIXED — PASS (unit + live UI) |
+| B2b (found while fixing) A dialog stayed open after its task was cancelled | Broker emits `approval:resolved`; renderer closes the dialog | `fixes.test.ts` | FIXED — PASS |
+| B3 Re-opened running session showed Send instead of Stop | `openSession` restores `runningIds` | Live app: after a reload mid-task the composer shows **Stop**, status "Waiting for your approval" | FIXED — PASS (live UI) |
+| B4 Tool log stored whole file contents, no size limit | Inputs summarized (strings > 300 chars), rotation at 10 MB to `tool-log.1.jsonl` | `fixes.test.ts` | FIXED — PASS |
+| B5 No context management | Oldest tool outputs (beyond the 8 most recent) shortened when history exceeds 70 % of the provider's context limit; OpenAI chat, Responses, and Anthropic without thinking. Anthropic with adaptive thinking is not trimmed, because thinking blocks are bound to the exact history | `fixes.test.ts` | FIXED (partial by design) — PASS |
+| B6 `.git` protection only at the top level | Any `.git` path segment is refused (submodules, nested repos) | `fixes.test.ts` | FIXED — PASS |
+| B7 Usage counters reset on reopen | Usage accumulated on the session record and persisted | `fixes.test.ts` | FIXED — PASS |
+| S2 IPC inputs barely validated | Every handler validates types, ranges and enums (`str`, `int`, `obj`, `oneOf`); approvals accept only an explicit `true` | `fixes.test.ts` | FIXED — PASS |
+
+Regression run after all fixes:
+
+| Suite | Tests | Result |
+|---|---|---|
+| core / e2e / providers / stability | 26 / 4 / 20 / 31 | PASS |
+| `fixes.test.ts` (new) | 11 | PASS |
+| `rea.runtime.test.ts` (real REA) | 3 | PASS |
+| **Total** | **95** | **95 PASS, 0 FAIL** |
+| Type check, production build | — | PASS |
+
+Not changed in Gate 3 (documented instead): S5 environment inheritance by agent commands.
+
+Gate 4 progress (in progress):
+- Frida install script approved (`allowScripts` in `package.json`); `frida_binding.node` downloaded and **loads on Electron's Node** — PASS.
+- Live UI run (isolated user data, REA disabled to save memory on a machine with 0.6 GB free): project open, session, approval dialog with diff, real Enter keys, reload mid-approval — PASS.
+- One write in the live run was approved 67 s after the dialog appeared by a click that did not come from the test automation (most likely a manual click in the visible window); the tool log recorded it as `approved: true`, i.e. the approval gate worked.
+- Installer build and installed-app test: NOT TESTED yet.
+
+## 7. How to reproduce
+
+```powershell
+cd apps\kingagent
+npm run typecheck
+npm test                                   # 81 tests, REA runtime skipped
+$env:KINGAGENT_REA_TEST = "1"; npx vitest run tests/rea.runtime.test.ts   # real REA
+npm run build
+```

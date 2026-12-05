@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "../../../shared/types";
-import { ProviderError, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 interface OaiToolCall {
   id: string;
@@ -126,6 +126,13 @@ export class OpenAICompatibleSession implements ProviderSession {
       }
     }
     this.messages.push({ role: "user", content: text });
+  }
+
+  trimHistory(maxTokens: number): number {
+    const outputs = this.messages
+      .filter((m): m is Extract<OaiMessage, { role: "tool" }> => m.role === "tool")
+      .map((m) => ({ get: () => m.content, set: (v: string) => (m.content = v) }));
+    return trimOutputs(outputs, () => estimateTokens(this.messages), maxTokens);
   }
 
   addToolResults(results: ToolResult[]): void {

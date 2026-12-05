@@ -183,6 +183,8 @@ export interface SessionMeta {
 
 export interface SessionRecord extends SessionMeta {
   transcript: TranscriptItem[];
+  /** Token usage accumulated over the whole session. */
+  usage?: { input: number; output: number };
   /** Provider-native conversation state, opaque to the renderer. */
   native: { kind: ProviderKind; state: unknown } | null;
 }

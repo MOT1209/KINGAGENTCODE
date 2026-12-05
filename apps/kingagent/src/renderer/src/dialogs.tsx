@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ApprovalRequest, AppInfo, McpServerConfig, PermissionMode, Settings, ToolPermissions } from "../../shared/types";
 import { errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
@@ -18,13 +18,16 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
   const [feedback, setFeedback] = useState("");
   const [declining, setDeclining] = useState(false);
   const meta = KIND_META[request.kind];
+  const dialogRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     setFeedback("");
     setDeclining(false);
+    dialogRef.current?.focus(); // once per request, never on every keystroke
   }, [request.id]);
   return (
     <div className="overlay">
-      <div className="dialog" role="dialog" aria-modal="true" aria-label="Approval required">
+      {/* Focus lands on the dialog, not on Approve, so a stray Enter cannot approve anything. */}
+      <div className="dialog" role="dialog" aria-modal="true" aria-label="Approval required" tabIndex={-1} ref={dialogRef}>
         <div className="dialog-head">
           <span className="approval-kind">
             <Icon name={meta.icon} size={17} />
@@ -83,7 +86,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
               Decline…
             </button>
           )}
-          <button className="btn primary" autoFocus onClick={() => onRespond(true)}>
+          <button className="btn primary" onClick={() => onRespond(true)}>
             <Icon name="check" size={14} /> Approve
           </button>
         </div>

@@ -25,6 +25,28 @@ export interface IpcDeps {
   info: () => AppInfo;
 }
 
+/* ---------- IPC argument validation: the renderer is trusted UI, but every input is still checked. ---------- */
+
+export function str(v: unknown, name: string, max = 4096): string {
+  if (typeof v !== "string" || v.length > max) throw new Error(`Invalid ${name}.`);
+  return v;
+}
+export function optStr(v: unknown, name: string, max = 4096): string | undefined {
+  return v === undefined || v === null ? undefined : str(v, name, max);
+}
+export function int(v: unknown, name: string, min: number, max: number): number {
+  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${name}.`);
+  return v;
+}
+export function obj(v: unknown, name: string): Record<string, unknown> {
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`Invalid ${name}.`);
+  return v as Record<string, unknown>;
+}
+export function oneOf<T extends string>(v: unknown, name: string, allowed: readonly T[]): T {
+  if (typeof v !== "string" || !allowed.includes(v as T)) throw new Error(`Invalid ${name}.`);
+  return v as T;
+}
+
 /** The only bridge between the renderer and the system. Every file path is confined to the open workspace. */
 export function registerIpc(d: IpcDeps): void {
   let root: string | null = null;
@@ -47,7 +69,8 @@ export function registerIpc(d: IpcDeps): void {
     if (typeof url === "string" && /^https:\/\//i.test(url)) return shell.openExternal(url);
     throw new Error("Only https links can be opened.");
   });
-  handle("app:openPath", (which: "logs" | "userData" | "licenses") => {
+  handle("app:openPath", (whichRaw: unknown) => {
+    const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses"] as const);
     const target =
       which === "logs"
         ? d.log.filePath()
@@ -61,17 +84,20 @@ export function registerIpc(d: IpcDeps): void {
 
   handle("settings:get", () => d.settings.get());
   handle("settings:update", async (next: Settings) => {
-    const saved = d.settings.update(next);
+    const saved = d.settings.update(obj(next, "settings") as unknown as Settings); // normalizeSettings sanitizes fields
     void d.mcp.reconcile(saved, root ?? undefined);
     return saved;
   });
-  handle("settings:setSecret", (providerId: string, secret: string | null) => {
-    d.settings.setSecret(providerId, secret);
+  handle("settings:setSecret", (providerId: unknown, secret: unknown) => {
+    d.settings.setSecret(str(providerId, "provider id", 200), secret === null ? null : str(secret, "secret", 20_000));
     return d.settings.get();
   });
 
   // The renderer may pass an unsaved draft; the stored secret is looked up here and never leaves main.
-  handle("providers:listModels", (cfg: ProviderConfig) => listModels(cfg, d.settings.getSecret(cfg.id)));
+  handle("providers:listModels", (cfgRaw: unknown) => {
+    const cfg = obj(cfgRaw, "provider") as unknown as ProviderConfig;
+    return listModels(cfg, d.settings.getSecret(str(cfg.id, "provider id", 200)));
+  });
   handle("providers:detectLocal", () => detectLocalServers());
 
   handle("project:open", async () => {
@@ -82,9 +108,10 @@ export function registerIpc(d: IpcDeps): void {
     if (res.canceled || !res.filePaths[0]) return null;
     return openRoot(res.filePaths[0]);
   });
-  handle("project:openRecent", (dir: string) => openRoot(dir));
+  handle("project:openRecent", (dir: unknown) => openRoot(str(dir, "folder")));
   handle("project:summary", async () => summarizeProject(requireRoot()));
-  handle("project:pickTarget", async (kind: "file" | "folder") => {
+  handle("project:pickTarget", async (kindRaw: unknown) => {
+    const kind = oneOf(kindRaw, "target kind", ["file", "folder"] as const);
     const win = d.window();
     const opts: Electron.OpenDialogOptions = {
       title: kind === "file" ? "Choose an application or binary" : "Choose an application folder",
@@ -94,40 +121,59 @@ export function registerIpc(d: IpcDeps): void {
     return res.canceled ? null : (res.filePaths[0] ?? null);
   });
 
-  handle("fs:listDir", (rel: string) => listDir(requireRoot(), rel));
-  handle("fs:readFile", (rel: string) => readWorkspaceFile(requireRoot(), rel));
-  handle("fs:search", (pattern: string, glob?: string) => searchText(requireRoot(), pattern, { glob, maxResults: 300 }));
+  handle("fs:listDir", (rel: unknown) => listDir(requireRoot(), str(rel, "path")));
+  handle("fs:readFile", (rel: unknown) => readWorkspaceFile(requireRoot(), str(rel, "path")));
+  handle("fs:search", (pattern: unknown, glob: unknown) =>
+    searchText(requireRoot(), str(pattern, "search pattern", 1000), { glob: optStr(glob, "glob", 500), maxResults: 300 }),
+  );
 
   handle("git:status", () => gitStatus(requireRoot()));
-  handle("git:diff", (rel?: string) => gitDiff(requireRoot(), rel));
+  handle("git:diff", (rel: unknown) => gitDiff(requireRoot(), optStr(rel, "path")));
   handle("git:log", () => gitLog(requireRoot()));
-  handle("git:commit", async (message: string) => {
-    if (typeof message !== "string" || !message.trim()) throw new Error("A commit message is required.");
+  handle("git:commit", async (messageRaw: unknown) => {
+    const message = str(messageRaw, "commit message", 20_000);
+    if (!message.trim()) throw new Error("A commit message is required.");
     const r = await gitCommitAll(requireRoot(), message.trim());
     if (r.code !== 0) throw new Error(r.stderr || r.stdout || "git commit failed");
     return r.stdout;
   });
-  handle("git:discard", async (rel: string) => {
-    const r = await gitDiscard(requireRoot(), rel);
+  handle("git:discard", async (rel: unknown) => {
+    const r = await gitDiscard(requireRoot(), str(rel, "path"));
     if (r.code !== 0) throw new Error(r.stderr || "git discard failed");
   });
 
   handle("sessions:list", () => (root ? d.sessions.list(root) : []));
-  handle("sessions:create", (mode: SessionMode) => d.agent.create(requireRoot(), mode));
-  handle("sessions:load", (id: string) => ({ record: d.agent.load(id), running: d.agent.isRunning(id) }));
-  handle("sessions:delete", (id: string) => d.agent.delete(id));
-  handle("sessions:setMode", (id: string, mode: SessionMode) => d.agent.setMode(id, mode === "plan" ? "plan" : "build"));
-  handle("sessions:send", (id: string, text: string) => {
-    if (typeof text !== "string" || !text.trim()) throw new Error("Message is empty.");
-    void d.agent.send(id, text.trim()); // progress arrives as agent:event
+  const MODES = ["plan", "build"] as const satisfies readonly SessionMode[];
+  handle("sessions:create", (mode: unknown) => d.agent.create(requireRoot(), oneOf(mode, "mode", MODES)));
+  handle("sessions:load", (idRaw: unknown) => {
+    const id = str(idRaw, "session id", 100);
+    return { record: d.agent.load(id), running: d.agent.isRunning(id) };
   });
-  handle("sessions:cancel", (id: string) => d.agent.cancel(id));
+  handle("sessions:delete", (id: unknown) => d.agent.delete(str(id, "session id", 100)));
+  handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
+  handle("sessions:send", (id: unknown, textRaw: unknown) => {
+    const text = str(textRaw, "message", 200_000);
+    if (!text.trim()) throw new Error("Message is empty.");
+    void d.agent.send(str(id, "session id", 100), text.trim()); // progress arrives as agent:event
+  });
+  handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));
 
-  handle("approval:respond", (res: ApprovalResponse) => d.approvals.respond(res));
+  handle("approval:respond", (resRaw: unknown) => {
+    const res = obj(resRaw, "approval response");
+    return d.approvals.respond({
+      id: str(res.id, "approval id", 100),
+      approved: res.approved === true, // anything but an explicit true is a denial
+      feedback: optStr(res.feedback, "feedback", 4000),
+    } satisfies ApprovalResponse);
+  });
+  handle("approval:pending", () => d.approvals.pendingRequests());
 
   handle("mcp:status", () => d.mcp.status());
-  handle("mcp:restart", (id: string) => d.mcp.restart(id));
-  handle("mcp:callTool", async (serverId: string, tool: string, args: Record<string, unknown>) => {
+  handle("mcp:restart", (id: unknown) => d.mcp.restart(str(id, "server id", 200)));
+  handle("mcp:callTool", async (serverIdRaw: unknown, toolRaw: unknown, argsRaw: unknown) => {
+    const serverId = str(serverIdRaw, "server id", 200);
+    const tool = str(toolRaw, "tool name", 200);
+    const args = argsRaw === undefined || argsRaw === null ? {} : obj(argsRaw, "tool arguments");
     // A manual call from the REA/MCP panel: the user clicked Run, which is the approval.
     const started = Date.now();
     try {
@@ -143,8 +189,12 @@ export function registerIpc(d: IpcDeps): void {
 
   handle("logs:recent", () => d.log.recent());
 
-  handle("terminal:create", (cols: number, rows: number) => d.terminals.create(root ?? app.getPath("home"), cols, rows));
-  handle("terminal:write", (id: number, data: string) => d.terminals.write(id, data));
-  handle("terminal:resize", (id: number, cols: number, rows: number) => d.terminals.resize(id, cols, rows));
-  handle("terminal:kill", (id: number) => d.terminals.kill(id));
+  handle("terminal:create", (cols: unknown, rows: unknown) =>
+    d.terminals.create(root ?? app.getPath("home"), int(cols, "columns", 1, 1000), int(rows, "rows", 1, 1000)),
+  );
+  handle("terminal:write", (id: unknown, data: unknown) => d.terminals.write(int(id, "terminal id", 1, 1e9), str(data, "terminal input", 1_000_000)));
+  handle("terminal:resize", (id: unknown, cols: unknown, rows: unknown) =>
+    d.terminals.resize(int(id, "terminal id", 1, 1e9), int(cols, "columns", 1, 1000), int(rows, "rows", 1, 1000)),
+  );
+  handle("terminal:kill", (id: unknown) => d.terminals.kill(int(id, "terminal id", 1, 1e9)));
 }

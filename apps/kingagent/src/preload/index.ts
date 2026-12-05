@@ -23,6 +23,7 @@ const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(ch
 interface EventMap {
   "agent:event": [AgentEvent];
   "approval:request": [ApprovalRequest];
+  "approval:resolved": [string];
   "mcp:status": [McpServerStatus[]];
   "log:entry": [ToolLogEntry];
   "terminal:data": [number, string];
@@ -76,6 +77,7 @@ const api = {
   },
   approvals: {
     respond: (res: ApprovalResponse) => invoke<boolean>("approval:respond", res),
+    pending: () => invoke<ApprovalRequest[]>("approval:pending"),
   },
   mcp: {
     status: () => invoke<McpServerStatus[]>("mcp:status"),

@@ -96,13 +96,21 @@ export function App() {
     void king.app.info().then(setInfo);
     void king.mcp.status().then(setMcp);
     void king.logs.recent().then(setLogs);
+    // Approvals still waiting in the main process survive a renderer reload.
+    void king.approvals.pending().then((pending) => {
+      if (!pending.length) return;
+      setApprovals((q) => [...q, ...pending.filter((p) => !q.some((r) => r.id === p.id))]);
+      setStatus("awaiting-approval");
+    });
     const offs = [
       king.on("mcp:status", setMcp),
       king.on("log:entry", (e) => setLogs((l) => [...l.slice(-499), e])),
       king.on("approval:request", (req) => {
-        setApprovals((q) => [...q, req]);
+        setApprovals((q) => (q.some((r) => r.id === req.id) ? q : [...q, req]));
         setStatus("awaiting-approval");
       }),
+      // Settled elsewhere (task cancelled, or answered before a reload): close the dialog.
+      king.on("approval:resolved", (id) => setApprovals((q) => q.filter((r) => r.id !== id))),
       king.on("agent:event", (ev) => {
         if (ev.type === "status" && ev.sessionId === sessionRef.current?.id) setStatus(ev.status);
         if (ev.type === "usage" && ev.sessionId === sessionRef.current?.id) {
@@ -175,7 +183,14 @@ export function App() {
   const openSession = async (id: string) => {
     const { record, running } = await king.sessions.load(id);
     setSession(record);
-    setUsage({ input: 0, output: 0 });
+    setUsage(record.usage ?? { input: 0, output: 0 });
+    // A task may still be running (e.g. after a reload): keep the Stop button available.
+    setRunningIds((r) => {
+      const n = new Set(r);
+      if (running) n.add(id);
+      else n.delete(id);
+      return n;
+    });
     setStatus(running ? "thinking" : "idle");
     setActiveTab("chat");
   };
@@ -276,7 +291,7 @@ export function App() {
 
   const respond = async (approved: boolean, feedback?: string) => {
     if (!approval) return;
-    setApprovals((q) => q.slice(1));
+    setApprovals((q) => q.filter((r) => r.id !== approval.id));
     if (approvals.length <= 1) setStatus("running-tool");
     await king.approvals.respond({ id: approval.id, approved, feedback });
   };

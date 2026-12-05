@@ -158,10 +158,13 @@ if (!app.requestSingleInstanceLock()) {
     });
     const sessions = new SessionStore(path.join(userData, "sessions"));
     const log = new ToolLog(path.join(userData, "logs"), (entry) => send("log:entry", entry));
-    const approvals = new ApprovalBroker((req) => {
-      send("approval:request", req);
-      if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
-    });
+    const approvals = new ApprovalBroker(
+      (req) => {
+        send("approval:request", req);
+        if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+      },
+      (id) => send("approval:resolved", id),
+    );
     const mcp = new McpManager((status) => send("mcp:status", status), app.getVersion(), resolveLaunch);
     const agent = new AgentManager({
       sessions,

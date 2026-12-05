@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AnthropicFeatures, ProviderConfig } from "../../../shared/types";
 import { ANTHROPIC_FULL } from "../../../shared/providerCatalog";
-import { ProviderError, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
 
@@ -71,6 +71,25 @@ export class AnthropicSession implements ProviderSession {
     }));
     content.push({ type: "text", text });
     this.messages.push({ role: "user", content });
+  }
+
+  /**
+   * With adaptive thinking on, thinking blocks are bound to the exact history and
+   * editing earlier turns can be rejected, so history is only trimmed when thinking
+   * is off. Claude models offer a 1M-token context window.
+   */
+  trimHistory(maxTokens: number): number {
+    if (this.features.adaptiveThinking && !this.cfg.disableAdaptiveThinking) return 0;
+    const outputs: Array<{ get(): string; set(v: string): void }> = [];
+    for (const m of this.messages) {
+      if (m.role !== "user" || typeof m.content === "string") continue;
+      for (const block of m.content) {
+        if (block.type !== "tool_result" || typeof block.content !== "string") continue;
+        const b = block as { content: string };
+        outputs.push({ get: () => b.content, set: (v: string) => (b.content = v) });
+      }
+    }
+    return trimOutputs(outputs, () => estimateTokens(this.messages), maxTokens);
   }
 
   addToolResults(results: ToolResult[]): void {

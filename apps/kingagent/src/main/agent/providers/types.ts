@@ -79,6 +79,40 @@ export interface ProviderSession {
   serialize(): unknown;
   /** Release long-lived resources such as an agent process. */
   dispose?(): void;
+  /**
+   * Shorten the oldest tool outputs until the history fits `maxTokens` (estimated).
+   * Returns how many outputs were shortened. Not implemented where editing history is unsafe.
+   */
+  trimHistory?(maxTokens: number): number;
+}
+
+export const TRIMMED_OUTPUT = "[Older tool output removed to keep the conversation within the model's context window. Re-run the tool if you need it again.]";
+/** The most recent tool outputs are always kept whole. */
+export const KEEP_RECENT_OUTPUTS = 8;
+
+/** Rough token estimate for a provider history (about 4 characters per token). */
+export function estimateTokens(value: unknown): number {
+  return Math.ceil(JSON.stringify(value).length / 4);
+}
+
+/**
+ * Shared trimming loop: `outputs` are setters/getters for tool outputs, oldest first.
+ * Replaces the oldest ones (beyond the most recent few) until `size()` fits.
+ */
+export function trimOutputs(
+  outputs: Array<{ get(): string; set(v: string): void }>,
+  size: () => number,
+  maxTokens: number,
+): number {
+  let trimmed = 0;
+  const candidates = outputs.slice(0, Math.max(0, outputs.length - KEEP_RECENT_OUTPUTS));
+  for (const o of candidates) {
+    if (size() <= maxTokens) break;
+    if (o.get() === TRIMMED_OUTPUT || o.get().length < 400) continue;
+    o.set(TRIMMED_OUTPUT);
+    trimmed++;
+  }
+  return trimmed;
 }
 
 export class ProviderError extends Error {

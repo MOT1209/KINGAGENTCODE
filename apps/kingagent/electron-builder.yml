@@ -1,5 +1,9 @@
 appId: ai.alking.kingagent
-productName: KingAgent
+# productName sets the per-user install folder (%LOCALAPPDATA%\Programs\<productName>).
+# "KingAgent" would install over an unrelated earlier app of the same name.
+# The window title and in-app name come from BRAND in src/main/index.ts.
+productName: KingAgent-Alking
+executableName: KingAgent
 copyright: Copyright © 2026 Alking.ai — Developed by Rashid
 directories:
   output: release
@@ -30,7 +34,7 @@ nsis:
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
-  shortcutName: KingAgent
+  shortcutName: KingAgent (Alking.ai)
   uninstallDisplayName: KingAgent (Alking.ai)
   installerIcon: build/icon.ico
   uninstallerIcon: build/icon.ico

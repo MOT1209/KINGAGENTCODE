@@ -5,6 +5,12 @@ interface OaiToolCall {
   id: string;
   type: "function";
   function: { name: string; arguments: string };
+  /**
+   * Provider-specific data attached to a tool call that must be sent back
+   * unchanged, e.g. Gemini's `{ google: { thought_signature } }` — Gemini
+   * rejects the next request with HTTP 400 when it is missing.
+   */
+  extra_content?: Record<string, unknown>;
 }
 
 type OaiMessage =
@@ -18,7 +24,12 @@ interface StreamChunk {
       content?: string | null;
       reasoning_content?: string | null;
       reasoning?: string | null;
-      tool_calls?: Array<{ index: number; id?: string; function?: { name?: string; arguments?: string } }>;
+      tool_calls?: Array<{
+        index: number;
+        id?: string;
+        function?: { name?: string; arguments?: string };
+        extra_content?: Record<string, unknown>;
+      }>;
     };
     finish_reason?: string | null;
   }>;
@@ -42,7 +53,10 @@ export class ChunkAccumulator {
   finishReason: string | null = null;
   inputTokens = 0;
   outputTokens = 0;
-  private readonly calls = new Map<number, { id: string; name: string; args: string }>();
+  private readonly calls = new Map<
+    number,
+    { id: string; name: string; args: string; extra?: Record<string, unknown> }
+  >();
 
   push(chunk: StreamChunk, onText: (d: string) => void, onThinking: (d: string) => void): void {
     if (chunk.usage) {
@@ -62,6 +76,9 @@ export class ChunkAccumulator {
         if (tc.id) entry.id = tc.id;
         if (tc.function?.name) entry.name += tc.function.name;
         if (tc.function?.arguments) entry.args += tc.function.arguments;
+        if (tc.extra_content && typeof tc.extra_content === "object") {
+          entry.extra = { ...entry.extra, ...tc.extra_content };
+        }
         this.calls.set(tc.index, entry);
       }
       if (choice.finish_reason) this.finishReason = choice.finish_reason;
@@ -75,6 +92,7 @@ export class ChunkAccumulator {
         id: c.id || `call_${i}_${Date.now()}`,
         type: "function" as const,
         function: { name: c.name, arguments: c.args || "{}" },
+        ...(c.extra ? { extra_content: c.extra } : {}),
       }));
   }
 }

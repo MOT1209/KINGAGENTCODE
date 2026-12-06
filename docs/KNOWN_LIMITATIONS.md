@@ -1,15 +1,15 @@
 # KingAgent — Known Limitations
 
-Current as of Gate 4B (2026-12-05). "Not verified" means it was not exercised; it does not mean it is broken.
+Current as of Gate 4F (2026-12-06). "Not verified" means it was not exercised; it does not mean it is broken.
 
 ## Verification gaps
 
 | Area | Status |
 |---|---|
-| Real AI model calls (Anthropic, OpenAI, Gemini, …) | Not verified — no API key on the build machine. All agent tests used scripted model servers. |
+| Real AI model calls | Verified with Google Gemini (AI Studio) only, in the installed app (Gate 4F). Anthropic, OpenAI and other providers are not verified with real keys. |
 | Claude Code CLI and ACP agents (Gemini, Copilot, Codex, Grok…) in the running app | Not verified. ACP was tested with a scripted agent; a real opencode agent completed the `initialize` handshake only. |
 | Agent-driven REA analysis | Not verified with a real model. REA itself was verified: server start, tool discovery, real tool execution on a PE binary. |
-| Installed application (from the NSIS installer) | Not verified yet (Gate 4F). |
+| Installed application (from the NSIS installer) | Verified in Gate 4F: install, upgrade install, launch, REA, terminal, approvals, Gemini task, session restore, uninstall. Driven through the DevTools protocol, not by hand. |
 | Frida-based REA tools | Native binding loads on Electron's Node; the tools themselves were not run. |
 | ESLint | Not configured. |
 | UI automation | No test framework; live UI checks were done manually through the DevTools protocol. |
@@ -29,7 +29,8 @@ Current as of Gate 4B (2026-12-05). "Not verified" means it was not exercised; i
 
 - **Windows only** has been built and tested.
 - **Installer is unsigned** → SmartScreen warning.
-- **Installer size ≈ 199 MB** because `asar` is disabled (REA runs bridge scripts from its package folder).
+- **Installer size ≈ 199 MB** because `asar` is disabled (REA runs bridge scripts from its package folder). The app has ≈12,300 files, so installing takes several minutes on machines with real-time antivirus scanning, and the first start takes ~30–40 s.
+- **Separated from the earlier "KingAgent" v0.5.7** (MOT1209/KingAgent), which uses `%APPDATA%\KingAgent`, `%LOCALAPPDATA%\Programs\KingAgent` and the shortcut `KingAgent.lnk`. Gate 4F found the 0.1.0 build clashing on all three; since then KingAgent stores data in `%APPDATA%\KingAgent-Alking`, installs to `%LOCALAPPDATA%\Programs\KingAgent-Alking` and uses the shortcut "KingAgent (Alking.ai)". Data written by earlier development builds to `%APPDATA%\KingAgent` is **not migrated** (that folder is shared with the other app); re-enter provider keys once.
 - **Clone on Windows:** `--recurse-submodules` fails because of a file name in REA's nested `unblob` submodule; use `git submodule update --init rea` (see README).
 - **Building the installer** needs the `rea/` submodule for two license files.
 - **First run downloads Electron** (Electron 45 downloads its binary on first use, not during `npm ci`).

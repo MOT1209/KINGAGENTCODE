@@ -124,7 +124,9 @@ describe("tool execution with approvals", () => {
     expect(res.content).toContain("Exit code: 0");
     expect(res.content).toContain("kingagent-ok");
     expect(c.asked[0]?.command).toBe("echo kingagent-ok");
-  });
+    // Spawns a real shell: under a parallel full run on Windows with antivirus,
+    // shell startup alone can exceed vitest's 5 s default.
+  }, 30_000);
   it("never runs a command set to deny", async () => {
     const c = ctx({ runCommands: "deny" }, () => true);
     const res = await executeTool({ id: "1", name: "run_command", input: { command: "echo nope" } }, c, []);
@@ -201,6 +203,38 @@ describe("parsers", () => {
     expect(text).toBe("Hi");
     expect(acc.toolCalls()).toEqual([{ id: "c1", type: "function", function: { name: "read_file", arguments: '{"path":"a"}' } }]);
     expect(parseToolArguments("{bad")).toEqual({ __invalid_json: "{bad" });
+  });
+  it("keeps Gemini thought signatures (extra_content) on tool calls", () => {
+    const acc = new ChunkAccumulator();
+    acc.push(
+      {
+        choices: [
+          {
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: "g1",
+                  function: { name: "read_file", arguments: '{"path":"a"}' },
+                  extra_content: { google: { thought_signature: "SIG" } },
+                },
+              ],
+            },
+            finish_reason: "tool_calls",
+          },
+        ],
+      },
+      () => {},
+      () => {},
+    );
+    expect(acc.toolCalls()).toEqual([
+      {
+        id: "g1",
+        type: "function",
+        function: { name: "read_file", arguments: '{"path":"a"}' },
+        extra_content: { google: { thought_signature: "SIG" } },
+      },
+    ]);
   });
   it("maps Claude Code stream-json events", () => {
     const seen: string[] = [];

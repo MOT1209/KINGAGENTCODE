@@ -86,7 +86,7 @@ Because REA has ~270 tools:
 
 The REA panel offers guided analyses (application overview, Electron/JS app, feature trace, website, reimplementation plan) that hand a prepared, evidence-focused prompt to the agent, and a console to run any REA tool once with JSON arguments (logged like agent calls).
 
-## Persistence (userData = `%APPDATA%\KingAgent`)
+## Persistence (userData = `%APPDATA%\KingAgent-Alking`)
 
 | File | Content |
 |---|---|

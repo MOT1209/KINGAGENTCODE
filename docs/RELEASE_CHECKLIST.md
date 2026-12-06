@@ -1,6 +1,6 @@
 # KingAgent — Windows Release Checklist
 
-Ticked only with evidence; the evidence column says where. Revision: `db3c5f9` + Gate 4B documentation.
+Ticked only with evidence; the evidence column says where. Revision: `15567d3` + Gate 4F fix (Gemini thought signatures).
 
 | | Item | Evidence / status |
 |---|---|---|
@@ -9,16 +9,16 @@ Ticked only with evidence; the evidence column says where. Revision: `db3c5f9` +
 | [x] | Dependencies install | Clean `npm ci` exit 0, 475 packages; Electron downloads on first use (verified) |
 | [ ] | Lint passes | No lint configuration exists |
 | [x] | TypeScript checks pass | `npm run typecheck`, 0 errors |
-| [x] | Tests pass | 92 passed + 3 opt-in REA runtime tests passed (`TEST_RESULTS.md`) |
+| [x] | Tests pass | 93 passed + 3 opt-in REA runtime tests (`TEST_RESULTS.md`; Gate 4F added 1) |
 | [x] | Production build passes | `npm run build` |
 | [x] | Windows installer builds | `release/KingAgent-Setup-0.1.0.exe`, 198,890,949 bytes, NSIS x64 (Gate 4 build, exit 0) |
-| [ ] | Installer launches / installs | Not tested yet (Gate 4F) |
-| [ ] | REA runtime works **in the installed app** | Verified in development and as a packaged file layout only |
-| [ ] | AI provider works | No real API key tested |
-| [ ] | MCP tools work **in the installed app** | Verified in development (tests) only |
-| [ ] | Terminal works **in the installed app** | Verified in development (tests) only |
-| [ ] | Approvals work **in the installed app** | Verified in the development app (live UI) only |
-| [ ] | Sessions persist **in the installed app** | Verified in development (tests, live UI) only |
+| [x] | Installer launches / installs | Gate 4F: silent install (`/S /D=…`) exit 0, upgrade install over it exit 0, registered as "KingAgent (Alking.ai) 0.1.0", Start-menu shortcut; window ready in ~30–40 s. Install takes several minutes (≈12,300 files, antivirus). |
+| [x] | REA runtime works **in the installed app** | Gate 4F: status "connected · 274 tools"; `guided_workflows {"action":"list"}` returned the workflow list |
+| [x] | AI provider works | Gate 4F: Google Gemini (AI Studio, OpenAI-compatible) with a real key completed read → edit → command task. Found and fixed: Gemini thought signatures were dropped (HTTP 400 on the second turn). Other providers still unverified. |
+| [x] | MCP tools work **in the installed app** | Gate 4F: REA tool call from the installed app (see above) |
+| [x] | Terminal works **in the installed app** | Gate 4F: PTY created, command output received, `exit` → code 0 |
+| [x] | Approvals work **in the installed app** | Gate 4F: edit approved via the dialog's Approve button (file changed); command declined via Decline… with feedback (agent received it and reported validation as not run) |
+| [x] | Sessions persist **in the installed app** | Gate 4F: after app restart + upgrade install, the earlier session, transcript (5 items) and token usage were restored |
 | [x] | Security review completed | `SECURITY_REVIEW.md` (no critical/high findings open) |
 | [ ] | Installer code-signed | No certificate configured |
 | [ ] | Publication authorized | Requires explicit authorization (GitHub Release, distribution) |
@@ -45,4 +45,4 @@ npm run dist:win          # → release\KingAgent-Setup-0.1.0.exe
 4. Open the REA panel, run `guided_workflows` (`{"action":"list"}`) from the tool console.
 5. Open the terminal, run a command, close it.
 6. Restart KingAgent; confirm the session, transcript and token usage are restored.
-7. Uninstall from Windows Settings → Apps; confirm the app folder is removed (user data in `%APPDATA%\KingAgent` is kept by design).
+7. Uninstall from Windows Settings → Apps; confirm the app folder is removed (user data in `%APPDATA%\KingAgent-Alking` is kept by design).

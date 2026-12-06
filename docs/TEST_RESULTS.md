@@ -10,7 +10,7 @@
 | `stability.test.ts` | 31 | PASS |
 | `fixes.test.ts` | 11 | PASS |
 | `rea.runtime.test.ts` (opt-in, `KINGAGENT_REA_TEST=1`, real REA) | 3 | PASS (last run in Gate 3) |
-| **Total** | **95** | `npm test`: **92 passed, 3 skipped**; with the REA flag: 95 passed |
+| **Total** | **96** | `npm test`: **93 passed, 3 skipped** (Gate 4F: +1 Gemini thought-signature test; the shell-spawning command test now has a 30 s timeout); with the REA flag: 96 expected |
 
 The "84 tests" figure in sections 1–5 below is the **Gate 2 baseline** (before `fixes.test.ts` added 11 tests in Gate 3). The commit message "95 tests passing" counts the 92 default tests plus the 3 opt-in REA runtime tests.
 

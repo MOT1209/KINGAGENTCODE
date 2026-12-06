@@ -133,6 +133,12 @@ function buildMenu(): void {
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
+// An unrelated earlier app also named "KingAgent" uses %APPDATA%\KingAgent.
+// Keep our settings, secrets, sessions and the single-instance lock separate.
+// Must run before requestSingleInstanceLock(), which is tied to userData.
+export const USER_DATA_DIR = "KingAgent-Alking";
+app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_DIR));
+
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {

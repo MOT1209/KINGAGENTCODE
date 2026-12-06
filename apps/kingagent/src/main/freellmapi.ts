@@ -55,7 +55,7 @@ export function sanitizeErrorText(text: string, secrets: Array<string | undefine
 }
 
 /** The useful part of an error body: `{error:{message}}`, `{message}`, `{error:"..."}` or plain text. */
-function errorDetail(text: string, apiKey: string | undefined): string {
+export function errorDetail(text: string, apiKey: string | undefined): string {
   let detail = text;
   try {
     const j = JSON.parse(text) as { error?: { message?: unknown } | string; message?: unknown };
@@ -90,6 +90,9 @@ function networkError(err: unknown, base: string, timeoutMs: number): FreeLlmErr
   return new FreeLlmError("network-error", `Cannot reach FreeLLMAPI at ${base}: ${why}`);
 }
 
+/** A full FreeLLMAPI catalog is a few hundred KB; anything far larger is not a model list. */
+const MAX_CATALOG_BYTES = 20_000_000;
+
 export interface FetchedCatalog {
   baseUrl: string;
   models: FreeLlmModel[];
@@ -119,9 +122,16 @@ export async function fetchFreeLlmModels(
   let text: string;
   try {
     res = await fetch(url, { headers: freeLlmHeaders(cfg, apiKey), signal: combined, redirect: "manual" });
+    if (Number(res.headers.get("content-length") ?? 0) > MAX_CATALOG_BYTES) {
+      await res.body?.cancel().catch(() => {});
+      throw new FreeLlmError("unexpected-response", `${base.url}/models returned more than ${MAX_CATALOG_BYTES / 1_000_000} MB. Is this a FreeLLMAPI server?`, res.status);
+    }
     text = await res.text();
+    if (text.length > MAX_CATALOG_BYTES) {
+      throw new FreeLlmError("unexpected-response", `${base.url}/models returned more than ${MAX_CATALOG_BYTES / 1_000_000} MB. Is this a FreeLLMAPI server?`, res.status);
+    }
   } catch (err) {
-    if (signal?.aborted) throw err;
+    if (signal?.aborted || err instanceof FreeLlmError) throw err;
     throw networkError(err, base.url, timeoutMs);
   }
 
@@ -400,6 +410,15 @@ export class FreeLlmCatalogCache {
   /** Store a catalog obtained elsewhere (the connection test's full listing). */
   store(providerId: string, got: FetchedCatalog, scope: FreeLlmCatalogScope = "all"): void {
     this.write(providerId, got, scope, ++this.seq);
+  }
+
+  /** Catalog entry for the provider's selected model, from the full or the available listing. */
+  findModel(cfg: Pick<ProviderConfig, "id" | "baseUrl" | "model">): FreeLlmModel | undefined {
+    for (const scope of ["all", "available"] as const) {
+      const hit = this.cached(cfg.id, cfg.baseUrl, scope)?.models.find((m) => m.id === cfg.model);
+      if (hit) return hit;
+    }
+    return undefined;
   }
 
   /** Drop cached catalogs of providers that no longer exist. */

@@ -123,8 +123,8 @@ export class OpenAICompatibleSession implements ProviderSession {
   private messages: OaiMessage[];
 
   constructor(
-    private readonly cfg: ProviderConfig,
-    private readonly apiKey: string | undefined,
+    protected readonly cfg: ProviderConfig,
+    protected readonly apiKey: string | undefined,
     state?: unknown,
     /** Providers that reuse this transport (FreeLLMAPI) keep their own identity. */
     readonly kind: ProviderKind = "openai-compatible",
@@ -160,10 +160,34 @@ export class OpenAICompatibleSession implements ProviderSession {
     }
   }
 
-  async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
-    if (!this.cfg.model) throw new ProviderError(`Set a model name for "${this.cfg.label}" in Settings → Providers.`);
+  /* Hooks for providers that reuse this transport (FreeLLMAPI). */
+
+  /** Checks before any request; throw a ProviderError to refuse the turn. */
+  protected beforeTurn(_tools: TurnArgs["tools"]): void {}
+
+  /** Base URL (without /chat/completions), headers and redirect policy for the request. */
+  protected requestTarget(): { base: string; headers: Record<string, string>; redirect?: RequestRedirect } {
     const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
     if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
+    return { base, headers: requestHeaders(this.cfg, this.apiKey) };
+  }
+
+  /** The error for a non-2xx response; `body` is the raw response text. */
+  protected httpError(status: number, body: string): ProviderError {
+    const detail = body.slice(0, 600);
+    if (status === 401 || status === 403) return new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${status}). ${detail}`);
+    return new ProviderError(`${this.cfg.label} returned HTTP ${status}: ${detail}`);
+  }
+
+  /** An in-stream error frame to raise instead of continuing; generic providers ignore such frames. */
+  protected streamError(_chunk: unknown): ProviderError | null {
+    return null;
+  }
+
+  async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
+    if (!this.cfg.model) throw new ProviderError(`Set a model name for "${this.cfg.label}" in Settings → Providers.`);
+    this.beforeTurn(tools);
+    const { base, headers, redirect } = this.requestTarget();
     const body: Record<string, unknown> = {
       model: this.cfg.model,
       stream: true,
@@ -178,21 +202,16 @@ export class OpenAICompatibleSession implements ProviderSession {
       }));
     }
     Object.assign(body, this.cfg.extraBody ?? {});
-    const headers = requestHeaders(this.cfg, this.apiKey);
 
     let res: Response;
     try {
-      res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal });
+      res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal, ...(redirect ? { redirect } : {}) });
     } catch (err) {
       if (signal.aborted) throw err;
       throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
     }
     if (!res.ok || !res.body) {
-      const detail = (await res.text().catch(() => "")).slice(0, 600);
-      if (res.status === 401 || res.status === 403) {
-        throw new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${res.status}). ${detail}`);
-      }
-      throw new ProviderError(`${this.cfg.label} returned HTTP ${res.status}: ${detail}`);
+      throw this.httpError(res.status, await res.text().catch(() => ""));
     }
 
     const acc = new ChunkAccumulator();
@@ -207,11 +226,18 @@ export class OpenAICompatibleSession implements ProviderSession {
       buffer = rest;
       for (const ev of events) {
         if (ev === "[DONE]") continue;
+        let chunk: StreamChunk;
         try {
-          acc.push(JSON.parse(ev) as StreamChunk, cb.onText, cb.onThinking);
+          chunk = JSON.parse(ev) as StreamChunk;
         } catch {
-          /* ignore keep-alive or malformed lines */
+          continue; // keep-alive or malformed line
         }
+        const failed = this.streamError(chunk);
+        if (failed) {
+          await reader.cancel().catch(() => {});
+          throw failed;
+        }
+        acc.push(chunk, cb.onText, cb.onThinking);
       }
     }
     cb.onUsage(acc.inputTokens, acc.outputTokens);

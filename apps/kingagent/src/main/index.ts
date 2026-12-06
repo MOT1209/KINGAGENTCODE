@@ -167,6 +167,7 @@ if (!app.requestSingleInstanceLock()) {
       decrypt: (b) => safeStorage.decryptString(b),
     });
     const sessions = new SessionStore(path.join(userData, "sessions"));
+    const freellm = new FreeLlmCatalogCache(path.join(userData, "freellmapi-catalog.json"));
     const log = new ToolLog(path.join(userData, "logs"), (entry) => send("log:entry", entry));
     const approvals = new ApprovalBroker(
       (req) => {
@@ -183,6 +184,7 @@ if (!app.requestSingleInstanceLock()) {
       mcp,
       getSettings: () => settings.get(),
       getSecret: (id) => settings.getSecret(id),
+      freeLlmModel: (cfg) => freellm.findModel(cfg),
       emit: (event) => send("agent:event", event),
     });
     const terminals = new TerminalManager(
@@ -202,7 +204,6 @@ if (!app.requestSingleInstanceLock()) {
       userDataPath: userData,
     });
 
-    const freellm = new FreeLlmCatalogCache(path.join(userData, "freellmapi-catalog.json"));
     registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, info });
     buildMenu();
     createSplash();

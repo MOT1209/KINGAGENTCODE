@@ -4,6 +4,8 @@ import { ClaudeCliSession } from "./claudeCli";
 import { OpenAICompatibleSession } from "./openaiCompatible";
 import { OpenAIResponsesSession } from "./openaiResponses";
 import { AcpAgentSession } from "./acp";
+import { FreeLlmApiSession } from "./freellmapi";
+import type { FreeLlmModel } from "../../../shared/freellmapi";
 import type { ProviderSession } from "./types";
 
 /** Build a provider session, restoring native state when it belongs to the same provider kind. */
@@ -11,6 +13,7 @@ export function createProviderSession(
   cfg: ProviderConfig,
   apiKey: string | undefined,
   native: { kind: string; state: unknown } | null,
+  opts: { freeLlmModel?: () => FreeLlmModel | undefined } = {},
 ): ProviderSession {
   const state = native && native.kind === cfg.kind ? native.state : undefined;
   switch (cfg.kind) {
@@ -27,6 +30,6 @@ export function createProviderSession(
     case "freellmapi":
       // FreeLLMAPI serves the OpenAI Chat Completions wire (streaming, tools); the
       // transport is shared, the provider identity and its native state are its own.
-      return new OpenAICompatibleSession(cfg, apiKey, state, "freellmapi");
+      return new FreeLlmApiSession(cfg, apiKey, state, opts.freeLlmModel);
   }
 }

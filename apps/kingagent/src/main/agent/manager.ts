@@ -8,6 +8,7 @@ import type {
   TranscriptItem,
 } from "../../shared/types";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
+import type { FreeLlmModel } from "../../shared/freellmapi";
 import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
@@ -34,6 +35,8 @@ export interface AgentDeps {
   mcp: McpManager;
   getSettings: () => Settings;
   getSecret: (providerId: string) => string | undefined;
+  /** FreeLLMAPI: cached catalog entry of the provider's selected model (capabilities). */
+  freeLlmModel?: (cfg: ProviderConfig) => FreeLlmModel | undefined;
   emit: (event: AgentEvent) => void;
 }
 
@@ -166,7 +169,9 @@ export class AgentManager {
         `Switched provider to ${cfg.label}. Earlier messages stay visible but are not sent to the new provider.`,
       );
     }
-    l.provider = createProviderSession(cfg, this.deps.getSecret(cfg.id), l.record.native);
+    l.provider = createProviderSession(cfg, this.deps.getSecret(cfg.id), l.record.native, {
+      freeLlmModel: this.deps.freeLlmModel ? () => this.deps.freeLlmModel!(cfg) : undefined,
+    });
     l.providerFingerprint = fp;
     l.record.providerId = cfg.id;
     return l.provider;

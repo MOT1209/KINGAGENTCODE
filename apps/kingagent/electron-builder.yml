@@ -2,8 +2,9 @@ appId: ai.alking.kingagent
 # productName sets the per-user install folder (%LOCALAPPDATA%\Programs\<productName>).
 # "KingAgent" would install over an unrelated earlier app of the same name.
 # The window title and in-app name come from BRAND in src/main/index.ts.
+# Do not set executableName: electron-builder then uses it as the install
+# folder name instead of productName (app-builder-lib appInfo.productFilename).
 productName: KingAgent-Alking
-executableName: KingAgent
 copyright: Copyright © 2026 Alking.ai — Developed by Rashid
 directories:
   output: release

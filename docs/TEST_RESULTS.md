@@ -1,18 +1,19 @@
 # KingAgent — Test Results
 
-## Current status (re-measured in Gate 4B, revision `db3c5f9` + docs)
+## Current status (re-measured in Gate 4G, 2026-12-06, revision `d529471`)
 
-| Suite | Tests | Result |
-|---|---|---|
-| `core.test.ts` | 26 | PASS |
-| `agent.e2e.test.ts` | 4 | PASS |
-| `providers.test.ts` | 20 | PASS |
-| `stability.test.ts` | 31 | PASS |
-| `fixes.test.ts` | 11 | PASS |
-| `rea.runtime.test.ts` (opt-in, `KINGAGENT_REA_TEST=1`, real REA) | 3 | PASS (last run in Gate 3) |
-| **Total** | **96** | `npm test`: **93 passed, 3 skipped** (Gate 4F: +1 Gemini thought-signature test; the shell-spawning command test now has a 30 s timeout); with the REA flag: 96 expected |
+| Suite | Tests | Runs by default | Result |
+|---|---|---|---|
+| `core.test.ts` | 32 | yes | PASS |
+| `stability.test.ts` | 31 | yes | PASS |
+| `providers.test.ts` | 20 | yes | PASS |
+| `fixes.test.ts` | 13 | yes | PASS |
+| `agent.e2e.test.ts` | 4 | yes | PASS |
+| `rea.runtime.test.ts` (opt-in, `KINGAGENT_REA_TEST=1`, real REA) | 4 | no | PASS (local and CI, Gate 4G) |
+| `providers.live.test.ts` (opt-in, `KINGAGENT_LIVE_*`, real model) | 4 | no | Ollama 3/3, Claude Code CLI 1/1 PASS; ACP BLOCKED (`PROVIDER_VALIDATION.md`) |
+| **Total** | **108** | **100** | `npm test`: **100 passed, 0 failed, 8 skipped** — locally and in CI run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) |
 
-The "84 tests" figure in sections 1–5 below is the **Gate 2 baseline** (before `fixes.test.ts` added 11 tests in Gate 3). The commit message "95 tests passing" counts the 92 default tests plus the 3 opt-in REA runtime tests.
+History of the totals: Gate 2 baseline 84 → Gate 3 95 (92 default + 3 REA) → Gate 4F 96 (93 + 3; Gemini thought-signature test) → Gate 4G 108 (100 + 8; +2 REA path, +5 security, +1 REA runtime, +4 live provider). Sections below are historical and keep their own numbers.
 
 ---
 

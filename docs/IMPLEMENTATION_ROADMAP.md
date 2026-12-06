@@ -38,16 +38,19 @@ Status as of 2026-12-06. "Verified" means exercised by an automated test or an o
 - Not yet verified live: any paid API with a real key, Gemini/Copilot/Codex ACP agents (not installed here).
 
 ## Phase 7 — Testing, stability, performance 🔶 in progress
-- Done: 96 Vitest tests (93 run by default, 3 opt-in REA runtime tests), strict TypeScript, production build. Live smoke test with Google Gemini (AI Studio) in the installed app (Gate 4F).
+- Done: 108 Vitest tests (100 run by default; 8 opt-in: 4 REA runtime, 4 live provider), strict TypeScript, production build, Windows CI (GitHub Actions). Live checks: Gemini in the installed app (Gate 4F); Ollama and the Claude Code CLI (Gate 4G).
 - Next:
-  1. Live smoke test with an Anthropic key (one small task), OpenAI and the Claude Code CLI (only Gemini is verified live).
-  2. Live REA task (e.g. "Inspect Electron app" on an app you own).
+  1. Live smoke test with an Anthropic key and an OpenAI key (`tests/providers.live.test.ts`); sign in opencode to unblock the ACP live test.
+  2. Live agent-driven REA task with a real model (REA tools themselves verified in Gate 4G).
   3. Interactive QA of terminal, git discard/commit, settings and theme switching.
   4. Renderer bundle split (xterm lazy-loaded; current renderer bundle ~1.1 MB).
   5. Long-session context management (Anthropic compaction beta / trimming old tool output).
 
 ## Stabilization (Gates 1–4B) ✅
-- Audit, tests (now 93 default + 3 opt-in REA runtime), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
+- Audit, tests (now 100 default + 8 opt-in), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
+
+## Gate 4G — Final audit ✅ (2026-12-06)
+- Documentation audit, Windows release report, provider and REA runtime validation, security hardening (AI-key filtering for child processes, encrypted MCP env, DevTools policy), REA backslash-path fix, Windows CI. Reports: `GATE4G_AUDIT.md`, `WINDOWS_RELEASE_REPORT.md`, `PROVIDER_VALIDATION.md`, `REA_RUNTIME_VALIDATION.md`, `CI_VALIDATION.md`, `GATE4G_FINAL_REPORT.md`.
 
 ## Phase 8 — Installer and release 🔶 installer built and validated installed (Gate 4F); unsigned; published as pre-release v0.1.0
 - `electron-builder.yml` NSIS config, icons, license page, notices — ready.

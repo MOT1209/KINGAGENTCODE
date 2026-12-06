@@ -28,7 +28,7 @@ No API key was printed, logged or written to a file. Environment variables `ANTH
 | Other OpenAI-compatible clouds (OpenRouter, DeepSeek, Kimi, …) | — | — | — | — | — | **NOT TESTED** | no API keys |
 | Gemini / Copilot / Codex ACP agents | — | — | — | — | — | **NOT TESTED** | CLIs not installed / not signed in |
 
-Automated (scripted-server) coverage of the same paths remains in `providers.test.ts` and `agent.e2e.test.ts` (part of the 93 default tests); those prove protocol handling, not a real model.
+Automated (scripted-server) coverage of the same paths remains in `providers.test.ts` and `agent.e2e.test.ts` (part of the default suite); those prove protocol handling, not a real model.
 
 ## 3. Provider-specific metadata preservation (code review + tests)
 
@@ -55,4 +55,4 @@ Automated (scripted-server) coverage of the same paths remains in `providers.tes
 - `apps/kingagent/tests/providers.live.test.ts` (new, opt-in, 4 tests)
 - `docs/PROVIDER_VALIDATION.md` (new)
 
-Default run after the change: **100 tests total — 93 passed, 0 failed, 7 skipped** (3 opt-in REA runtime + 4 opt-in live provider). `npm run typecheck`: exit 0.
+Default run at the end of Phase 3: **100 tests total — 93 passed, 0 failed, 7 skipped** (current totals: `TEST_RESULTS.md`) (3 opt-in REA runtime + 4 opt-in live provider). `npm run typecheck`: exit 0.

@@ -13,7 +13,8 @@
 ![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white)
-![Tests](https://img.shields.io/badge/tests-93%20passed-2EA043?style=flat-square)
+![Tests](https://img.shields.io/badge/tests-100%20passed-2EA043?style=flat-square)
+[![CI](https://github.com/MOT1209/KINGAGENTCODE/actions/workflows/ci.yml/badge.svg)](https://github.com/MOT1209/KINGAGENTCODE/actions/workflows/ci.yml)
 
 [Quick start](#-quick-start) · [Features](#-features) · [Build the installer](#-build-the-windows-installer) · [Documentation](#-documentation)
 
@@ -32,11 +33,11 @@ KingAgent opens a local repository, **plans** a change with an AI agent, **imple
 |---|---|
 | 🧭 **Plan → Build workflow** | The agent plans read-only first, then implements after you approve the plan. |
 | 🛡️ **Approval for every change** | Each file edit is shown as a diff and each command is shown in full before it runs. Decline with feedback and the agent adapts. |
-| 🔌 **Many AI providers** | Anthropic, OpenAI-compatible APIs (OpenAI, Google Gemini, …), local models via Ollama, the Claude Code CLI and ACP agents. |
+| 🔌 **Many AI providers** | Anthropic, OpenAI-compatible APIs (OpenAI, Google Gemini, …), local models via Ollama, the Claude Code CLI and ACP agents. Verified against real models so far: Gemini, Ollama and the Claude Code CLI — see [provider validation](docs/PROVIDER_VALIDATION.md). |
 | 🔬 **Built-in reverse engineering** | REA starts automatically and gives the agent 270+ analysis tools, plus a tool console for running them yourself. |
 | 🖥️ **Integrated terminal & Git** | A real PTY terminal, Git status, diffs, history and commit, inside the app. |
 | 💾 **Persistent sessions** | Transcripts and token usage survive restarts. |
-| 🔐 **Local & encrypted** | API keys are encrypted with Windows DPAPI and stay on your machine. |
+| 🔐 **Local & encrypted** | API keys and MCP server secrets are encrypted with Windows DPAPI and stay on your machine; AI-provider keys are not passed to agent commands or MCP servers. |
 
 ## 🔄 How it works
 
@@ -75,11 +76,13 @@ Then: **Open a project folder** → pick a provider in the top bar → **Setting
 ```powershell
 cd apps\kingagent
 npm run typecheck
-npm test                                                                   # 93 pass; 3 REA runtime tests are skipped by default
+npm test                                                                   # 100 pass; 8 opt-in tests are skipped by default
 $env:KINGAGENT_REA_TEST = "1"; npx vitest run tests/rea.runtime.test.ts    # starts the real REA (15–45 s)
+# Live model check (key only from the environment), e.g. a local Ollama model:
+$env:KINGAGENT_LIVE_KIND = "openai-compatible"; $env:KINGAGENT_LIVE_BASEURL = "http://127.0.0.1:11434/v1"; $env:KINGAGENT_LIVE_MODEL = "qwen2.5:1.5b"; npx vitest run tests/providers.live.test.ts
 ```
 
-Results and history: [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md).
+Results and history: [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md). CI runs typecheck, tests, build and the REA runtime tests on Windows for every push and pull request to `main`.
 
 ## 📦 Build the Windows installer
 
@@ -121,6 +124,7 @@ npm run dist:win     # → apps\kingagent\release\KingAgent-Setup-0.1.0.exe
 | Release checklist | [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) |
 | Test results | [docs/TEST_RESULTS.md](docs/TEST_RESULTS.md) |
 | Stabilization & dependency audits | [docs/FINAL_STABILIZATION_AUDIT.md](docs/FINAL_STABILIZATION_AUDIT.md) · [docs/GATE4_DEPENDENCY_AUDIT.md](docs/GATE4_DEPENDENCY_AUDIT.md) |
+| Gate 4G audit & validation | [Audit](docs/GATE4G_AUDIT.md) · [Windows release report](docs/WINDOWS_RELEASE_REPORT.md) · [Providers](docs/PROVIDER_VALIDATION.md) · [REA runtime](docs/REA_RUNTIME_VALIDATION.md) · [CI](docs/CI_VALIDATION.md) · [Final report](docs/GATE4G_FINAL_REPORT.md) |
 | Third-party licenses | [docs/THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) |
 
 ---

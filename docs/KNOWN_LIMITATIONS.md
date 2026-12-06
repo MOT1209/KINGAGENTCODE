@@ -1,17 +1,18 @@
 # KingAgent — Known Limitations
 
-Current as of Gate 4F (2026-12-06). "Not verified" means it was not exercised; it does not mean it is broken.
+Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` installer was built from `85bb2b9` and does not contain the Gate 4G fixes marked below. "Not verified" means it was not exercised; it does not mean it is broken.
 
 ## Verification gaps
 
 | Area | Status |
 |---|---|
-| Real AI model calls | Verified with Google Gemini (AI Studio) only, in the installed app (Gate 4F). Anthropic, OpenAI and other providers are not verified with real keys. |
-| Claude Code CLI and ACP agents (Gemini, Copilot, Codex, Grok…) in the running app | Not verified. ACP was tested with a scripted agent; a real opencode agent completed the `initialize` handshake only. |
-| Agent-driven REA analysis | Not verified with a real model. REA itself was verified: server start, tool discovery, real tool execution on a PE binary. |
+| Real AI model calls | Verified: Google Gemini (in the installed app, Gate 4F), Ollama `qwen2.5:1.5b` and the Claude Code CLI (provider code against the real endpoint, Gate 4G). **Not verified:** Anthropic API, OpenAI, other cloud APIs (no keys). See `PROVIDER_VALIDATION.md`. |
+| ACP agents (opencode, Gemini, Copilot, Codex, Grok…) | BLOCKED: opencode completed `initialize` but has no signed-in provider here; others not installed. Scripted ACP tests pass. |
+| `reasoning_content` for OpenAI-compatible thinking models (DeepSeek, Kimi) | Not sent back between turns; some models may require it during tool calls. Unverified (no keys). |
+| Agent-driven REA analysis | Not verified with a real model. REA itself was verified in the installed app: start, 274 tools, PE analysis, invalid input, crash + restart, no orphan processes (`REA_RUNTIME_VALIDATION.md`). |
 | Installed application (from the NSIS installer) | Verified in Gate 4F: install, upgrade install, launch, REA, terminal, approvals, Gemini task, session restore, uninstall. Driven through the DevTools protocol, not by hand. |
-| Frida-based REA tools | Native binding loads on Electron's Node; the tools themselves were not run. |
-| ESLint | Not configured. |
+| Frida-based REA tools | Verified: device/process listing and attach + inline script + session close on a test process. Not verified: spawn mode, `instrument_with_frida`, remote devices. |
+| ESLint | Not configured (evaluated in Gate 4G, deferred — `CI_VALIDATION.md` §3). CI runs typecheck, tests, build and REA runtime tests on Windows. |
 | UI automation | No test framework; live UI checks were done manually through the DevTools protocol. |
 
 ## Functional limitations
@@ -23,7 +24,8 @@ Current as of Gate 4F (2026-12-06). "Not verified" means it was not exercised; i
 - **Coding-plan subscriptions** (Z.ai, Kimi, Alibaba, BytePlus) may forbid third-party clients; KingAgent shows the terms but cannot enforce them.
 - **Google Vertex** needs an OAuth token that expires about hourly; Claude on Vertex is not supported.
 - **UI language** is English only.
-- **REA's first start** takes 15–45 s (longer on slow disks); native decompilation needs Ghidra/IDA/Hopper installed separately.
+- **REA's first start** takes 15–45 s (longer on slow disks); with little free memory (<1 GB) it can exceed the 180 s startup timeout — use **Restart** in the MCP panel. Native decompilation needs Ghidra/IDA/Hopper installed separately.
+- **REA and Windows backslash paths:** `rea-agents` 7.0.0 rejects `C:\…` in path arguments. Fixed on `main` (KingAgent rewrites them to `C:/…`); **still present in the published `v0.1.0` installer**.
 
 ## Platform and packaging
 
@@ -38,6 +40,7 @@ Current as of Gate 4F (2026-12-06). "Not verified" means it was not exercised; i
 
 ## Security-related
 
-- Agent commands, MCP servers and ACP agents inherit the user's environment variables (including any API keys set there).
-- MCP server `env` values are stored unencrypted in `settings.json`.
-- "Toggle Developer Tools" stays available in the production menu.
+- **Environment inheritance:** since Gate 4G, AI-provider credentials (`*_API_KEY`, `*_AUTH_TOKEN`, … of known providers) are removed from agent commands and MCP servers. Other secrets (e.g. `GH_TOKEN`) are still inherited by approved commands. The interactive terminal, ACP agents and the Claude Code CLI keep the full environment on purpose. **The published `v0.1.0` passes all variables.**
+- **MCP server `env` values** are encrypted with DPAPI since Gate 4G (automatic migration); they stay in plain `settings.json` only when OS encryption is unavailable (the UI says so). **`v0.1.0` stores them in plain text.**
+- **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); not yet verified in a rebuilt installer. **`v0.1.0` shows them.**
+- Starting the executable with `--remote-debugging-port` exposes the UI over CDP to processes of the same user.

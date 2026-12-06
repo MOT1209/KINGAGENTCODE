@@ -34,7 +34,7 @@ Four installer builds were produced; only the last one is published.
 | Dependency installation (`npm ci`, clean clone) | exit 0, 475 packages (Gate 4A, `GATE4_DEPENDENCY_AUDIT.md` §3) | PASS | 4A (historical) |
 | Dependency installation in Gate 4G | not re-run | NOT TESTED | 4G |
 | TypeScript (`npm run typecheck`) | exit 0, no errors | PASS | 4G |
-| Automated tests (`npm test`) | 96 total: 93 passed, 0 failed, 3 skipped (opt-in REA runtime) | PASS | 4G |
+| Automated tests (`npm test`) | at Phase 2: 96 total — 93 passed, 0 failed, 3 skipped (opt-in REA runtime). After Gate 4G phases 3–6: 108 — 100 passed, 8 skipped (`TEST_RESULTS.md`) | PASS | 4G |
 | Production build (`npm run build`) | exit 0 (main, preload, renderer) | PASS | 4G |
 | Installer build (`npm run dist:win`) | B4: exit 0, NSIS x64, unsigned | PASS | 4F |
 | Installer file | `KingAgent-Setup-0.1.0.exe`, **198,891,253 bytes**; matches the GitHub release digest | PASS | 4F/4G |

@@ -1,27 +1,29 @@
 # KingAgent — Windows Release Checklist
 
-Ticked only with evidence; the evidence column says where. Revision: `15567d3` + Gate 4F fix (Gemini thought signatures).
+Ticked only with evidence; the evidence column says where. Revision: `main` = `d529471` (Gate 4G). Rows marked *v0.1.0* describe the published installer (build B4, `85bb2b9`); see `WINDOWS_RELEASE_REPORT.md` for which build each result comes from.
 
 | | Item | Evidence / status |
 |---|---|---|
 | [x] | Clean clone works | Fresh clone + `git submodule update --init rea` exit 0 (`GATE4_DEPENDENCY_AUDIT.md` §3). `--recurse-submodules` fails on Windows (documented). |
 | [x] | REA submodule initializes | `rea/LICENSE`, `rea/THIRD_PARTY_NOTICES.md` present after non-recursive init |
 | [x] | Dependencies install | Clean `npm ci` exit 0, 475 packages; Electron downloads on first use (verified) |
-| [ ] | Lint passes | No lint configuration exists |
+| [ ] | Lint passes | No lint configuration (evaluated and deferred in Gate 4G, `CI_VALIDATION.md` §3) |
+| [x] | CI passes | GitHub Actions run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on `d529471`: all steps green on `windows-latest` |
 | [x] | TypeScript checks pass | `npm run typecheck`, 0 errors |
-| [x] | Tests pass | 93 passed + 3 opt-in REA runtime tests (`TEST_RESULTS.md`; Gate 4F added 1) |
+| [x] | Tests pass | 108 tests: 100 passed by default, 8 opt-in (REA runtime 4/4 passed; live providers see `PROVIDER_VALIDATION.md`) — `TEST_RESULTS.md` |
 | [x] | Production build passes | `npm run build` |
-| [x] | Windows installer builds | `release/KingAgent-Setup-0.1.0.exe`, 198,890,949 bytes, NSIS x64 (Gate 4 build, exit 0) |
+| [x] | Windows installer builds | *v0.1.0* (B4): `KingAgent-Setup-0.1.0.exe`, 198,891,253 bytes, NSIS x64. No installer built from `main` since Gate 4G yet |
 | [x] | Installer launches / installs | Gate 4F: silent install (`/S /D=…`) exit 0, upgrade install over it exit 0, registered as "KingAgent (Alking.ai) 0.1.0", Start-menu shortcut; window ready in ~30–40 s. Install takes several minutes (≈12,300 files, antivirus). |
 | [x] | REA runtime works **in the installed app** | Gate 4F: status "connected · 274 tools"; `guided_workflows {"action":"list"}` returned the workflow list |
-| [x] | AI provider works | Gate 4F: Google Gemini (AI Studio, OpenAI-compatible) with a real key completed read → edit → command task. Found and fixed: Gemini thought signatures were dropped (HTTP 400 on the second turn). Other providers still unverified. |
+| [x] | AI provider works | Gemini in the installed app (Gate 4F, build B2); Ollama and Claude Code CLI against the provider code (Gate 4G). Anthropic/OpenAI not verified (no keys) |
 | [x] | MCP tools work **in the installed app** | Gate 4F: REA tool call from the installed app (see above) |
 | [x] | Terminal works **in the installed app** | Gate 4F: PTY created, command output received, `exit` → code 0 |
 | [x] | Approvals work **in the installed app** | Gate 4F: edit approved via the dialog's Approve button (file changed); command declined via Decline… with feedback (agent received it and reported validation as not run) |
 | [x] | Sessions persist **in the installed app** | Gate 4F: after app restart + upgrade install, the earlier session, transcript (5 items) and token usage were restored |
-| [x] | Security review completed | `SECURITY_REVIEW.md` (no critical/high findings open) |
+| [x] | Security review completed | `SECURITY_REVIEW.md` §9 (Gate 4G): no critical/high open; env filtering, MCP env encryption and DevTools policy on `main`, not in *v0.1.0* |
+| [ ] | Clean Windows 11 VM validation | Not done; all installs ran on the build machine |
 | [ ] | Installer code-signed | No certificate configured |
-| [ ] | Publication authorized | Requires explicit authorization (GitHub Release, distribution) |
+| [x] | Publication authorized | The owner explicitly requested a GitHub Release on 2026-12-06; scope: **pre-release `v0.1.0` on GitHub only**. Published before code signing and clean-VM validation (see `GATE4G_AUDIT.md` Phase 7). Any further release or distribution needs a new explicit authorization |
 
 ## Commands for a Windows 11 release build
 

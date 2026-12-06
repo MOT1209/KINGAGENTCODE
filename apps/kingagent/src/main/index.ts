@@ -114,7 +114,10 @@ function buildMenu(): void {
         { label: "Toggle Terminal", accelerator: "CmdOrCtrl+`", click: menuCommand("toggle-terminal") },
         { type: "separator" },
         { role: "reload" },
-        { role: "toggleDevTools" },
+        // Developer Tools only in development, or when KINGAGENT_DEVTOOLS=1 is set for support.
+        ...(!app.isPackaged || process.env.KINGAGENT_DEVTOOLS === "1"
+          ? [{ role: "toggleDevTools" } as Electron.MenuItemConstructorOptions]
+          : []),
         { type: "separator" },
         { role: "resetZoom" },
         { role: "zoomIn" },

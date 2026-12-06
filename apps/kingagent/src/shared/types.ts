@@ -82,6 +82,8 @@ export interface Settings {
   providers: ProviderConfig[];
   permissions: ToolPermissions;
   mcpServers: McpServerConfig[];
+  /** Filled in by the main process: MCP environment values are stored encrypted (OS encryption available). */
+  mcpEnvEncrypted?: boolean;
   recentProjects: string[];
 }
 

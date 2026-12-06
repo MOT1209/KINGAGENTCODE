@@ -5,6 +5,8 @@ Audit of commit `90c730d` on `main` (https://github.com/MOT1209/KINGAGENTCODE), 
 Status words: **PASS** = exercised and worked; **FAIL** = exercised and broken; **BLOCKED** = cannot be exercised here; **NOT TESTED** = not exercised yet. "Code review" means confirmed by reading the code, not by running it.
 
 > **Status update (Gate 4B):** B1–B7 and S2 were fixed in Gate 3 (commit `db3c5f9`). Evidence per bug is in `docs/TEST_RESULTS.md` §6: B2, B4–B7 and S2 by automated tests; B1, B2 and B3 also in the running app (live UI test). REA tool execution, listed below as not observed, was verified in Gate 2 (`rea.runtime.test.ts`). Packaging risks P1 (installer never built) and P3 (Frida) were resolved in Gate 4; P2, P4–P7 remain (see `docs/KNOWN_LIMITATIONS.md`). The tables below are the original Gate 1 findings, kept unchanged for traceability.
+>
+> **Status update (Gate 4G, 2026-12-06):** user data now lives in `%APPDATA%\KingAgent-Alking` (not `%APPDATA%\KingAgent` as in the Persistence row below) and the app installs to `%LOCALAPPDATA%\Programs\KingAgent-Alking` — changed in `75b0db8`/`85bb2b9`. Current test totals: 93 default + 3 opt-in (see `docs/GATE4G_AUDIT.md` §2).
 
 ## 1. Architecture as implemented
 

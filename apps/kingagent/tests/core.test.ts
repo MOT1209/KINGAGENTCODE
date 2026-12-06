@@ -175,6 +175,68 @@ describe("settings and secrets", () => {
     const store = new SettingsStore(dir, { ...cipher, available: () => false });
     expect(() => store.setSecret("anthropic", "x")).toThrow(/encryption/);
   });
+  it("stores MCP environment values encrypted and keeps them usable", () => {
+    const store = new SettingsStore(dir, cipher);
+    const s = store.get();
+    s.mcpServers.push({ id: "gh", name: "GitHub", command: "npx", args: [], env: { GH_TOKEN: "ghp-secret-1" }, enabled: false, disabledTools: [], toolPermissions: {}, startupTimeoutMs: 60_000 });
+    store.update(s);
+    expect(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).not.toContain("ghp-secret-1");
+    expect(fs.readFileSync(path.join(dir, "secrets.json"), "utf8")).not.toContain("ghp-secret-1");
+    expect(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).not.toContain("mcpEnvEncrypted");
+    const reloaded = new SettingsStore(dir, cipher).get();
+    expect(reloaded.mcpServers.find((m) => m.id === "gh")?.env).toEqual({ GH_TOKEN: "ghp-secret-1" });
+    expect(reloaded.mcpEnvEncrypted).toBe(true);
+  });
+  it("migrates plaintext MCP environment values from older settings without losing them", () => {
+    const legacy = normalizeSettings({});
+    legacy.mcpServers.push({ id: "old", name: "Old", command: "x", args: [], env: { API_TOKEN: "legacy-value" }, enabled: false, disabledTools: [], toolPermissions: {}, startupTimeoutMs: 60_000 });
+    fs.writeFileSync(path.join(dir, "settings.json"), JSON.stringify(legacy));
+    const store = new SettingsStore(dir, cipher);
+    expect(store.get().mcpServers.find((m) => m.id === "old")?.env).toEqual({ API_TOKEN: "legacy-value" });
+    expect(fs.readFileSync(path.join(dir, "settings.json"), "utf8")).not.toContain("legacy-value");
+    expect(new SettingsStore(dir, cipher).get().mcpServers.find((m) => m.id === "old")?.env).toEqual({ API_TOKEN: "legacy-value" });
+  });
+  it("keeps MCP environment values in settings.json when OS encryption is unavailable", () => {
+    const plain = { ...cipher, available: () => false };
+    const store = new SettingsStore(dir, plain);
+    const s = store.get();
+    s.mcpServers.push({ id: "p", name: "P", command: "x", args: [], env: { K: "visible" }, enabled: false, disabledTools: [], toolPermissions: {}, startupTimeoutMs: 60_000 });
+    store.update(s);
+    expect(store.get().mcpEnvEncrypted).toBe(false);
+    expect(new SettingsStore(dir, plain).get().mcpServers.find((m) => m.id === "p")?.env).toEqual({ K: "visible" });
+  });
+});
+
+describe("child process environment", () => {
+  it("removes AI-provider credentials and keeps everything else", async () => {
+    const { scrubbedEnv, isProviderSecretName } = await import("../src/main/childEnv");
+    const env = scrubbedEnv({
+      PATH: "p",
+      ANTHROPIC_API_KEY: "a",
+      OPENAI_API_KEY: "o",
+      GEMINI_API_KEY: "g",
+      AZURE_OPENAI_API_KEY: "z",
+      ANTHROPIC_AUTH_TOKEN: "t",
+      GH_TOKEN: "keep",
+      HOME: "h",
+      OPENAI_BASE_URL: "keep-url",
+    });
+    expect(env).toEqual({ PATH: "p", GH_TOKEN: "keep", HOME: "h", OPENAI_BASE_URL: "keep-url" });
+    expect(isProviderSecretName("OPENROUTER_API_KEY")).toBe(true);
+    expect(isProviderSecretName("NODE_OPTIONS")).toBe(false);
+  });
+  it("does not pass provider keys to agent commands", async () => {
+    const { runShellCommand } = await import("../src/main/commandRunner");
+    process.env.OPENAI_API_KEY = "should-not-leak";
+    try {
+      const cmd = process.platform === "win32" ? 'Write-Output "[$env:OPENAI_API_KEY]"' : 'echo "[$OPENAI_API_KEY]"';
+      const res = await runShellCommand(cmd, os.tmpdir());
+      expect(res.output).toContain("[]");
+      expect(res.output).not.toContain("should-not-leak");
+    } finally {
+      delete process.env.OPENAI_API_KEY;
+    }
+  }, 30_000);
 });
 
 describe("parsers", () => {

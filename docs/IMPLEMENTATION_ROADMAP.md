@@ -1,6 +1,6 @@
 # KingAgent — Implementation Roadmap
 
-Status as of 2026-12-05. "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
+Status as of 2026-12-06. "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
 
 ## Phase 1 — Audit and architecture ✅
 - Repository audit, license review, architecture and this roadmap (`docs/`).
@@ -38,21 +38,22 @@ Status as of 2026-12-05. "Verified" means exercised by an automated test or an o
 - Not yet verified live: any paid API with a real key, Gemini/Copilot/Codex ACP agents (not installed here).
 
 ## Phase 7 — Testing, stability, performance 🔶 in progress
-- Done: 50 Vitest tests (unit + e2e), strict TypeScript, production build.
+- Done: 96 Vitest tests (93 run by default, 3 opt-in REA runtime tests), strict TypeScript, production build. Live smoke test with Google Gemini (AI Studio) in the installed app (Gate 4F).
 - Next:
-  1. Live smoke test with an Anthropic key (one small task) and with the Claude Code CLI.
+  1. Live smoke test with an Anthropic key (one small task), OpenAI and the Claude Code CLI (only Gemini is verified live).
   2. Live REA task (e.g. "Inspect Electron app" on an app you own).
   3. Interactive QA of terminal, git discard/commit, settings and theme switching.
   4. Renderer bundle split (xterm lazy-loaded; current renderer bundle ~1.1 MB).
   5. Long-session context management (Anthropic compaction beta / trimming old tool output).
 
 ## Stabilization (Gates 1–4B) ✅
-- Audit, 95 tests (incl. real REA runtime), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
+- Audit, tests (now 93 default + 3 opt-in REA runtime), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
 
-## Phase 8 — Installer and release 🔶 installer built, installed app not yet tested
+## Phase 8 — Installer and release 🔶 installer built and validated installed (Gate 4F); unsigned; published as pre-release v0.1.0
 - `electron-builder.yml` NSIS config, icons, license page, notices — ready.
 - Done: `npm run dist:win` produced `KingAgent-Setup-0.1.0.exe` (199 MB, unsigned).
-- Next: install on a clean Windows 11 VM, verify REA starts from the installed copy, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
+- Done (Gate 4F, 2026-12-06): install, upgrade install, launch, REA (274 tools), terminal, approvals, a real Gemini task, session restore and uninstall on the build machine (not a clean VM). Two defects found and fixed: Gemini thought signatures (`75b0db8`) and the install folder (`85bb2b9`).
+- Next: validation on a clean Windows 11 VM, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
 
 ## Recommended next development phase
 Phase 7 items 1–3 (live provider and REA smoke tests), then the installer build on a clean machine. After that: auto-update channel, per-project permission profiles, an "allow this command for this session" option, image/screenshot input for the agent, and an Arabic (RTL) UI translation.

@@ -183,3 +183,20 @@ describe("S2: IPC argument validation", () => {
     expect(() => oneOf("yolo", "mode", ["plan", "build"] as const)).toThrow();
   });
 });
+
+import { normalizeReaPathArgs } from "../src/rea/shared/reaPaths";
+
+describe("REA Windows path arguments", () => {
+  it("rewrites absolute backslash paths in path arguments only", () => {
+    expect(normalizeReaPathArgs({ path: String.raw`C:\Windows\notepad.exe`, max_file_bytes: 64 })).toEqual({ path: "C:/Windows/notepad.exe", max_file_bytes: 64 });
+    expect(normalizeReaPathArgs({ program: String.raw`D:\a\b.exe`, output_path: String.raw`\\srv\share\x`, paths: [String.raw`C:\a`, String.raw`rel\b`] })).toEqual({
+      program: "D:/a/b.exe",
+      output_path: "//srv/share/x",
+      paths: ["C:/a", String.raw`rel\b`],
+    });
+  });
+  it("leaves other arguments and non-absolute values unchanged", () => {
+    const args = { source: String.raw`C:\not\a\path\key`, path: String.raw`relative\file`, action: "list" };
+    expect(normalizeReaPathArgs(args)).toBe(args);
+  });
+});

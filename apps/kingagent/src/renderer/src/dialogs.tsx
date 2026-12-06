@@ -247,7 +247,7 @@ export function SettingsDialog({
                       <textarea className="mono" rows={3} value={server.args.join("\n")} onChange={(e) => setServer({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
                     </label>
                     <label className="field">
-                      Environment (KEY=value per line; stored in settings, not encrypted)
+                      Environment (KEY=value per line; {draft.mcpEnvEncrypted ? "stored encrypted with Windows DPAPI" : "stored in settings.json, NOT encrypted — OS encryption unavailable"})
                       <textarea
                         className="mono"
                         rows={3}

@@ -79,6 +79,9 @@ export function normalizeSettings(raw: unknown): Settings {
   return settings;
 }
 
+/** Key prefix in secrets.json for a server's encrypted MCP environment. */
+const MCP_ENV_PREFIX = "mcp-env:";
+
 export class SettingsStore {
   private settings: Settings;
   private secrets: Record<string, string>;
@@ -95,6 +98,51 @@ export class SettingsStore {
     this.settings = normalizeSettings(readJson(this.settingsFile));
     const secrets = readJson(this.secretsFile);
     this.secrets = secrets && typeof secrets === "object" ? (secrets as Record<string, string>) : {};
+    const hadPlaintextEnv = this.settings.mcpServers.some((s) => s.env && Object.keys(s.env).length > 0);
+    this.restoreMcpEnv();
+    // One-time migration: MCP environment values that older versions kept in
+    // settings.json move into the encrypted secrets file (written first, so a
+    // crash between the two writes cannot lose them).
+    if (hadPlaintextEnv && this.cipher.available()) this.persist();
+  }
+
+  /** Merge encrypted MCP environment values into the in-memory settings. */
+  private restoreMcpEnv(): void {
+    for (const server of this.settings.mcpServers) {
+      const stored = this.secrets[MCP_ENV_PREFIX + server.id];
+      if (!stored || !this.cipher.available()) continue;
+      try {
+        const env = JSON.parse(this.cipher.decrypt(Buffer.from(stored, "base64"))) as Record<string, string>;
+        // Values still present in settings.json (older versions) win over the stored copy.
+        server.env = { ...env, ...(server.env ?? {}) };
+      } catch {
+        // Undecryptable (e.g. copied from another Windows account): keep the entry untouched.
+      }
+    }
+  }
+
+  /**
+   * Write settings and secrets. With OS encryption, MCP environment values go to
+   * secrets.json (encrypted) and are left out of settings.json; without it they
+   * stay in settings.json as before, and the UI says so.
+   */
+  private persist(): void {
+    const encrypt = this.cipher.available();
+    if (encrypt) {
+      const ids = new Set(this.settings.mcpServers.map((s) => s.id));
+      for (const key of Object.keys(this.secrets)) {
+        if (key.startsWith(MCP_ENV_PREFIX) && !ids.has(key.slice(MCP_ENV_PREFIX.length))) delete this.secrets[key];
+      }
+      for (const s of this.settings.mcpServers) {
+        const key = MCP_ENV_PREFIX + s.id;
+        if (s.env && Object.keys(s.env).length > 0) this.secrets[key] = this.cipher.encrypt(JSON.stringify(s.env)).toString("base64");
+        else delete this.secrets[key];
+      }
+      writeJsonAtomic(this.secretsFile, this.secrets);
+    }
+    const { mcpEnvEncrypted: _flag, ...base } = this.settings;
+    const onDisk: Settings = encrypt ? { ...base, mcpServers: base.mcpServers.map(({ env: _env, ...rest }) => rest) } : base;
+    writeJsonAtomic(this.settingsFile, onDisk);
   }
 
   /** Settings for the renderer: secrets are reduced to a `hasSecret` flag. */
@@ -102,19 +150,20 @@ export class SettingsStore {
     return {
       ...this.settings,
       providers: this.settings.providers.map((p) => ({ ...p, hasSecret: Boolean(this.secrets[p.id]) })),
+      mcpEnvEncrypted: this.cipher.available(),
     };
   }
 
   update(next: Settings): Settings {
     this.settings = normalizeSettings(next);
-    writeJsonAtomic(this.settingsFile, this.settings);
+    this.persist();
     return this.get();
   }
 
   addRecentProject(root: string): void {
     const recent = [root, ...this.settings.recentProjects.filter((p) => p.toLowerCase() !== root.toLowerCase())];
     this.settings.recentProjects = recent.slice(0, 12);
-    writeJsonAtomic(this.settingsFile, this.settings);
+    this.persist();
   }
 
   encryptionAvailable(): boolean {

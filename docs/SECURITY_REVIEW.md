@@ -51,10 +51,13 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | No keys, tokens or personal paths in the repository | Scanned before every push |
 | Tool log stores summarized inputs (no file contents) and rotates at 10 MB | Test |
 
-Known gaps (also in `KNOWN_LIMITATIONS.md`):
-- MCP server `env` values are stored in plain `settings.json` (labelled in the UI).
-- Agent commands, MCP servers and ACP agents inherit KingAgent's environment, so `*_API_KEY` variables set in the user's environment are visible to an approved command.
-- ACP and CLI agents keep their own credentials; KingAgent never reads them, by design and per vendor terms.
+| MCP server `env` values encrypted in `secrets.json` (DPAPI); older plaintext values migrate automatically on first start (secrets written before settings, so nothing is lost); kept in `settings.json` only when OS encryption is unavailable, and the MCP settings label says which applies (Gate 4G) | Test (3: encrypted round trip, legacy migration, no-encryption fallback) |
+| AI-provider credentials (`ANTHROPIC_*`, `OPENAI_*`, `GEMINI_*`, `GOOGLE_*`, `OPENROUTER_*`, … ending in `_API_KEY`, `_KEY`, `_AUTH_TOKEN`, `_TOKEN`, `_SECRET`, `_ACCESS_KEY`) are removed from the environment of agent `run_command` processes and MCP servers; values configured for an MCP server are added back (`src/main/childEnv.ts`, Gate 4G) | Test (name filter; real command does not see `OPENAI_API_KEY`); REA runtime tests pass with the filtered environment |
+
+Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
+- The **interactive terminal** keeps the full environment: it is the user's own shell.
+- **ACP agents** and the **Claude Code CLI** keep the full environment: they may authenticate with these variables (e.g. `GEMINI_API_KEY` for Gemini CLI). They keep their own credentials; KingAgent never reads them, by design and per vendor terms.
+- Other secrets in the environment (e.g. `GH_TOKEN`, cloud credentials) are **not** filtered — only AI-provider credentials are. Commands still run only after approval.
 
 ## 6. Production build exposure
 
@@ -63,8 +66,8 @@ Known gaps (also in `KNOWN_LIMITATIONS.md`):
 | Source maps excluded from the installer | `electron-builder.yml` files: `!**/*.map` |
 | Dev server URL in production | Not used when packaged (code) |
 | Debug credentials / env secrets in the bundle | None found (repository scan) |
-| DevTools | The View menu still offers "Toggle Developer Tools" in production — useful for support, but it allows inspecting the UI; consider hiding it in release builds |
-| Code signing | Not configured — installer and executable are unsigned |
+| DevTools | Gate 4G: "Toggle Developer Tools" is removed from the menu in packaged builds; available in development, or in production when `KINGAGENT_DEVTOOLS=1` is set for support. Code + typecheck; **not yet verified in a rebuilt installer**. Starting the exe with `--remote-debugging-port` still exposes the UI over CDP to local users (same-user risk, low). |
+| Code signing | Not configured — installer and executable are unsigned (SmartScreen warning; no certificate purchased by design of this gate) |
 
 ## 7. Supply chain
 
@@ -79,5 +82,20 @@ Known gaps (also in `KNOWN_LIMITATIONS.md`):
 |---|---|
 | Critical | None found |
 | High | None open (B1/B2 fixed and verified) |
-| Medium | Environment inheritance by agent commands; DevTools menu in production; unsigned installer |
-| Low | MCP `env` in plain settings; TOCTOU on path checks |
+| Medium | Unsigned installer |
+| Low | TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
+| Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification); REA backslash paths (reliability, `REA_RUNTIME_VALIDATION.md`) |
+
+## 9. Gate 4G recheck (2026-12-06)
+
+| Control | Evidence | Status |
+|---|---|---|
+| Path traversal / outside-workspace paths | `core.test.ts` "resolves paths inside the root and rejects escapes", "refuses writes outside the workspace and into .git"; `stability.test.ts` "refuses paths outside the workspace" | PASS |
+| Symlinks / junctions | `resolveInWorkspace` canonicalizes the deepest existing ancestor (code review); covered by the escape tests above | PASS (code + tests) |
+| `.git` writes incl. nested/submodules | `fixes.test.ts` "refuses nested and submodule .git paths" | PASS |
+| IPC validation | `fixes.test.ts` "accepts valid values and rejects everything else" | PASS |
+| Shell command approval / deny | `core.test.ts` "runs an approved command…", "never runs a command set to deny"; live UI decline in Gate 4F | PASS |
+| File modification approval | `core.test.ts` "writes only after approval and shows a diff"; live UI approve in Gate 4F | PASS |
+| MCP permission policies | per-tool overrides and `mcpTools` permission routed through the approval broker (code review); ACP permission routing tested in `providers.test.ts` | PASS (code + tests) |
+| Process cancellation | `stability.test.ts` "kills a command when the task is cancelled"; `agent.e2e.test.ts` "cancels cleanly while waiting for approval"; REA orphan checks in `REA_RUNTIME_VALIDATION.md` | PASS |
+| Default test run after the changes | 108 tests: 100 passed, 0 failed, 8 skipped (opt-in) | PASS |

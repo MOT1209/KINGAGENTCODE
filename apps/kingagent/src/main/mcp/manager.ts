@@ -2,6 +2,9 @@ import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { McpServerConfig, McpServerStatus, McpToolInfo, PermissionMode, Settings } from "../../shared/types";
+import { normalizeReaPathArgs } from "../../rea/shared/reaPaths";
+import { REA_SERVER_ID } from "../../rea/shared/reaConfig";
+import { scrubbedEnv } from "../childEnv";
 
 interface RawTool {
   name: string;
@@ -132,8 +135,8 @@ export class McpManager {
       this.emit();
       return;
     }
-    const env: Record<string, string> = {};
-    for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
+    // Inherited AI-provider credentials are removed; values configured for this server are added back.
+    const env = scrubbedEnv();
     Object.assign(env, launch.env);
     const transport = new StdioClientTransport({
       command: launch.command,
@@ -259,7 +262,9 @@ export class McpManager {
     if (!conn?.client || conn.state !== "connected") {
       throw new Error(`MCP server "${serverId}" is not connected.`);
     }
-    const result = await conn.client.callTool({ name: toolName, arguments: args }, undefined, {
+    // REA rejects backslash Windows paths; see src/rea/shared/reaPaths.ts.
+    const finalArgs = serverId === REA_SERVER_ID ? normalizeReaPathArgs(args) : args;
+    const result = await conn.client.callTool({ name: toolName, arguments: finalArgs }, undefined, {
       signal,
       timeout: 600_000,
       resetTimeoutOnProgress: true,

@@ -1,4 +1,5 @@
 import { spawn, execFile } from "node:child_process";
+import { scrubbedEnv } from "./childEnv";
 
 export interface CommandResult {
   exitCode: number | null;
@@ -37,13 +38,15 @@ export function runShellCommand(
 ): Promise<CommandResult> {
   const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const isWin = process.platform === "win32";
+  // AI-provider credentials are not passed to agent commands (see childEnv.ts).
+  const env = scrubbedEnv();
   const child = isWin
     ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], {
         cwd,
         windowsHide: true,
-        env: process.env,
+        env,
       })
-    : spawn("/bin/sh", ["-c", command], { cwd, env: process.env, detached: true });
+    : spawn("/bin/sh", ["-c", command], { cwd, env, detached: true });
 
   return new Promise((resolve) => {
     let output = "";

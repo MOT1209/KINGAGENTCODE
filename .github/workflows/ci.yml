@@ -1,0 +1,64 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: apps/kingagent
+
+jobs:
+  build-and-test:
+    name: Typecheck, test, build (Windows)
+    # KingAgent targets Windows; node-pty, PowerShell command tests and the REA bridges are Windows-specific.
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout (without submodules)
+        uses: actions/checkout@v4
+        with:
+          # Recursive checkout fails on Windows: REA's nested submodule
+          # rea/third_party/unblob contains a file name that is invalid on NTFS.
+          submodules: false
+
+      - name: Initialize the REA submodule (top level only, never recursive)
+        working-directory: .
+        run: git submodule update --init --depth 1 rea
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/kingagent/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript
+        run: npm run typecheck
+
+      - name: Tests (default suite)
+        run: npm test
+
+      - name: Production build
+        run: npm run build
+
+      - name: Download the Electron binary (needed by the REA runtime tests)
+        run: node -e "require('electron')"
+
+      - name: REA runtime tests (real bundled REA server)
+        env:
+          KINGAGENT_REA_TEST: "1"
+        run: npx vitest run tests/rea.runtime.test.ts

@@ -7,13 +7,13 @@
 | `core.test.ts` | 32 | yes | PASS |
 | `stability.test.ts` | 31 | yes | PASS |
 | `providers.test.ts` | 20 | yes | PASS |
-| `fixes.test.ts` | 13 | yes | PASS |
+| `fixes.test.ts` | 11 | yes | PASS |
 | `agent.e2e.test.ts` | 4 | yes | PASS |
 | `rea.runtime.test.ts` (opt-in, `KINGAGENT_REA_TEST=1`, real REA) | 4 | no | PASS (local and CI, Gate 4G) |
 | `providers.live.test.ts` (opt-in, `KINGAGENT_LIVE_*`, real model) | 4 | no | Ollama 3/3, Claude Code CLI 1/1 PASS; ACP BLOCKED (`PROVIDER_VALIDATION.md`) |
-| **Total** | **108** | **100** | `npm test`: **100 passed, 0 failed, 8 skipped** — locally and in CI run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) |
+| **Total** | **106** | **98** | `npm test`: **98 passed, 0 failed, 8 skipped** (local, Gate 4G Phase 9). CI run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) ran the earlier 108/100 set, all green |
 
-History of the totals: Gate 2 baseline 84 → Gate 3 95 (92 default + 3 REA) → Gate 4F 96 (93 + 3; Gemini thought-signature test) → Gate 4G 108 (100 + 8; +2 REA path, +5 security, +1 REA runtime, +4 live provider). Sections below are historical and keep their own numbers.
+History of the totals: Gate 2 baseline 84 → Gate 3 95 (92 default + 3 REA) → Gate 4F 96 (93 + 3; Gemini thought-signature test) → Gate 4G 108 (100 + 8) → after the Phase 9 correction 106 (98 + 8; net Gate 4G additions: +5 security, +1 REA runtime, +4 live provider). Sections below are historical and keep their own numbers.
 
 ---
 

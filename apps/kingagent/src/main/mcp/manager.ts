@@ -2,8 +2,6 @@ import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { McpServerConfig, McpServerStatus, McpToolInfo, PermissionMode, Settings } from "../../shared/types";
-import { normalizeReaPathArgs } from "../../rea/shared/reaPaths";
-import { REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import { scrubbedEnv } from "../childEnv";
 
 interface RawTool {
@@ -262,9 +260,7 @@ export class McpManager {
     if (!conn?.client || conn.state !== "connected") {
       throw new Error(`MCP server "${serverId}" is not connected.`);
     }
-    // REA rejects backslash Windows paths; see src/rea/shared/reaPaths.ts.
-    const finalArgs = serverId === REA_SERVER_ID ? normalizeReaPathArgs(args) : args;
-    const result = await conn.client.callTool({ name: toolName, arguments: finalArgs }, undefined, {
+    const result = await conn.client.callTool({ name: toolName, arguments: args }, undefined, {
       signal,
       timeout: 600_000,
       resetTimeoutOnProgress: true,

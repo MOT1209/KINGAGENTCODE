@@ -56,8 +56,8 @@ describe.runIf(enabled)("REA runtime (real bundled server)", () => {
     expect(res.text.length).toBeGreaterThan(20);
   }, 180_000);
 
-  it("accepts a Windows backslash path (KingAgent normalizes it for REA)", async () => {
-    // rea-agents 7.0.0 rejects `C:\...` for most path tools; McpManager rewrites it to `C:/...`.
+  it("accepts a native Windows path with backslashes", async () => {
+    // Regression guard: models on Windows write `C:\...` paths; REA must accept them as-is.
     const target = path.join(__dirname, "..", "node_modules", "@lydell", "node-pty-win32-x64", "conpty_console_list.node");
     const res = await mgr.callTool(REA_SERVER_ID, "inspect_binary_hardening", { path: target });
     expect(res.text).not.toMatch(/absolute local filesystem path/);

@@ -89,7 +89,7 @@ Investigation only. Nothing was changed on the release, its assets, the tag, per
 | Preview or stable? | **Pre-release.** Title "KingAgent 0.1.0 — first preview". |
 | Created intentionally? | **Yes.** Created 2026-12-06 13:31 UTC by the repository owner's account at the owner's explicit request in the working session; republished 14:35 UTC after the asset was replaced. |
 | Tag | `v0.1.0` → `85bb2b9` (force-moved from `a532e65` when the asset was replaced). `main` is now ahead (`d529471`, Gate 4G). |
-| Binary vs. source | The asset is build B4 from `85bb2b9`. It does **not** contain the Gate 4G fixes (REA backslash paths, AI-key filtering for child processes, MCP env encryption, DevTools policy). |
+| Binary vs. source | The asset is build B4 from `85bb2b9`. It does **not** contain the Gate 4G fixes (AI-key filtering for child processes, MCP env encryption, DevTools policy). |
 
 ## 7.2 Accuracy of the release description
 
@@ -100,7 +100,7 @@ Investigation only. Nothing was changed on the release, its assets, the tag, per
 | "Previous build of the same code: … Gemini task, approvals, session restore, uninstall" | Accurate and labelled as a previous build |
 | "Only Google Gemini has been tested with a real API key" | Accurate for the release; Gate 4G later verified Ollama and the Claude Code CLI against development code, not this binary |
 | Highlights list Anthropic, OpenAI, ACP agents | Implemented, not live-verified — the limitations section says so |
-| **Missing:** in this binary, most REA path tools reject Windows paths written with backslashes (`C:\…`), so agent-driven REA analysis on Windows can fail until the model retries with `/` | **Undocumented limitation of the published binary** (found in Gate 4G Phase 4, fixed on `main`) |
+| ~~Missing: REA rejects backslash paths in this binary~~ | **Withdrawn** — the Phase 4 finding was a test-script error (see `REA_RUNTIME_VALIDATION.md` §3); REA accepts native Windows paths |
 | **Missing:** this binary passes AI-provider keys from the user's environment to approved commands/MCP servers, stores MCP env values in plain text, and offers DevTools | Documented in `SECURITY_REVIEW.md`/`KNOWN_LIMITATIONS.md` at the time, not in the release notes |
 
 ## 7.3 Authorization discrepancy
@@ -112,6 +112,13 @@ Investigation only. Nothing was changed on the release, its assets, the tag, per
 ## 7.4 Recommendation (not executed — needs the owner's decision)
 
 1. Record the owner's authorization in `RELEASE_CHECKLIST.md` (date, scope: pre-release on GitHub only) — done in Phase 8 as documentation, without changing the release.
-2. Add the REA backslash-path limitation (and the three security items) to the `v0.1.0` release notes, **or** publish `v0.1.1` built from `main` with the fixes — either requires the owner's explicit approval.
+2. Add the three security items to the `v0.1.0` release notes, **or** publish `v0.1.1` built from `main` with the fixes — either requires the owner's explicit approval.
 3. Keep `v0.1.0` marked Pre-release; do not mark any release stable before code signing and a clean-VM validation.
 4. Do not move the `v0.1.0` tag again; use a new tag for any new build.
+
+
+# Phase 9 correction
+
+**Correction (Gate 4G, Phase 9):** the Phase 4 finding "REA rejects Windows backslash paths" was wrong. The probe script lost its backslashes when the shell wrote it, so REA received malformed strings (e.g. `C:WindowsSystem32` + a newline). A direct MCP call with a correct path `C:\Windows\System32\notepad.exe` (31 characters) and no KingAgent rewriting returned `isError: false`. The path-rewriting code added in Phase 4 was removed again; the real-REA test that passes a native backslash path is kept as a regression guard.
+
+Affected statements in this file (Phase 7) were corrected. Earlier statements in commits `d529471` and `1024235` contain the wrong claim; this commit supersedes them.

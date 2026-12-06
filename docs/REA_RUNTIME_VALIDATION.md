@@ -15,25 +15,21 @@ Status words: **PASS** · **FAIL** · **BLOCKED** · **NOT TESTED**.
 
 | # | Test | Result | Status |
 |---|---|---|---|
-| 1 | Opt-in runtime tests (dev, `KINGAGENT_REA_TEST=1`) | 4/4 passed: server start + tool listing, `guided_workflows`, `inspect_artifact` on a real PE, backslash-path call (new) | PASS |
+| 1 | Opt-in runtime tests (dev, `KINGAGENT_REA_TEST=1`) | 4/4 passed: server start + tool listing, `guided_workflows`, `inspect_artifact` on a real PE, `inspect_binary_hardening` with a native backslash path | PASS |
 | 2 | Start REA from the packaged app | connected, **274 tools**; ~33 s on the first launch of the session, 6 s on later launches. One earlier launch (B4, Gate 4F, <1 GB free RAM) timed out (`MCP error -32001`) and connected after **Restart** | PASS (with limitation) |
 | 3 | Tool discovery | 274 tools with input schemas, incl. 9 Frida tools | PASS |
 | 4 | Representative tools | `guided_workflows {action:list}`; `inspect_binary_hardening`, `inspect_pe_load_config`, `inspect_pe_imports`, `inspect_pe_resources`, `inspect_pe_certificates`, `inspect_byte_entropy`, `inspect_native_exports` on `C:/Windows/System32/notepad.exe` → `isError: false` with evidence records | PASS |
 | 5 | Invalid arguments | missing `path`, `path: 12345`, malformed `session_id` → structured `invalid_input` errors naming the field; unknown tool → MCP error -32602 with suggestions; no hang | PASS |
-| 6 | **Windows backslash paths** | all 14 probed path tools rejected `C:\Windows\System32\notepad.exe` ("must be an absolute local filesystem path") and accepted `C:/Windows/...` | **FAIL → FIXED** (§3) |
+| 6 | Windows backslash paths | REA accepts `C:\Windows\System32\notepad.exe` (direct MCP call without rewriting, and in the installed app B5). The original Phase 4 result ("rejected") came from a broken probe script — see §3 | PASS |
 | 7 | Server failure | REA process killed → status `error: Server process exited`; a tool call while down fails immediately with "MCP server "rea" is not connected" | PASS |
 | 8 | Recovery | **Restart** → connected, 274 tools; tool call works again | PASS |
 | 9 | Application restart | relaunch → REA connected in 6 s | PASS |
 | 10 | Orphans after normal quit | REA process gone ≤ 5 s after closing the window (checked at 5, 15, 30 s) | PASS |
 | 11 | Orphans after app crash | main process force-killed → REA process gone ≤ 5 s (checked at 5, 15, 45 s) | PASS |
 
-## 3. Fix: backslash paths
+## 3. Correction
 
-`src/rea/shared/reaPaths.ts` (new) rewrites absolute Windows paths (`C:\…`, `\\server\…`) to forward slashes in top-level arguments named `path`, `paths`, `program` or `*_path`, for calls to the REA server only (`McpManager.callTool`). Other arguments and relative paths are unchanged.
-
-- Unit tests: 2 in `tests/fixes.test.ts`.
-- Real REA: `tests/rea.runtime.test.ts` "accepts a Windows backslash path" — passed.
-- **Not yet in an installer:** the published `v0.1.0` (B4) does not contain this fix.
+**Correction (Gate 4G, Phase 9):** the Phase 4 finding "REA rejects Windows backslash paths" was wrong. The probe script lost its backslashes when the shell wrote it, so REA received malformed strings (e.g. `C:WindowsSystem32` + a newline). A direct MCP call with a correct path `C:\Windows\System32\notepad.exe` (31 characters) and no KingAgent rewriting returned `isError: false`. The path-rewriting code added in Phase 4 was removed again; the real-REA test that passes a native backslash path is kept as a regression guard.
 
 ## 4. Frida
 
@@ -52,12 +48,9 @@ The remaining Frida tools are not claimed as working beyond what is listed.
 - Agent-driven REA analysis with a live model — **NOT TESTED** (planned for Phase 9).
 - Tool timeout (600 s) was not provoked — **NOT TESTED**.
 
-## 6. Files changed in Phase 4
+## 6. Files changed (net, after the Phase 9 correction)
 
-- `apps/kingagent/src/rea/shared/reaPaths.ts` (new)
-- `apps/kingagent/src/main/mcp/manager.ts` (applies it for the REA server)
-- `apps/kingagent/tests/fixes.test.ts` (+2 tests)
-- `apps/kingagent/tests/rea.runtime.test.ts` (+1 opt-in test)
+- `apps/kingagent/tests/rea.runtime.test.ts` (+1 opt-in test: native backslash path)
 - `docs/REA_RUNTIME_VALIDATION.md` (new)
 
-Default run after the change: **103 tests — 95 passed, 0 failed, 8 skipped** (4 opt-in REA runtime + 4 opt-in live provider). Opt-in REA runtime: 4/4 passed. `npm run typecheck`: exit 0.
+Default run after the correction: **106 tests — 98 passed, 0 failed, 8 skipped** (4 opt-in REA runtime + 4 opt-in live provider). Opt-in REA runtime: 4/4 passed. `npm run typecheck`: exit 0.

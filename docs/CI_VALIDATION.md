@@ -25,9 +25,9 @@ Not in CI by design: the live provider tests (`providers.live.test.ts`, need cre
 | Check | Result | Status |
 |---|---|---|
 | YAML parses (`js-yaml`), 1 job, 9 steps | OK | PASS (local) |
-| Steps 2, 5–9 run locally in order on Windows 11 (REA submodule already at `ee740b5`) | typecheck exit 0; tests 108 total — 100 passed, 0 failed, 8 skipped; build exit 0; Electron binary present; REA runtime 4/4 passed | PASS (local) |
+| Steps 2, 5–9 run locally in order on Windows 11 (REA submodule already at `ee740b5`) | typecheck exit 0; tests 108 total — 100 passed, 0 failed, 8 skipped (before the Phase 9 correction; now 106 — 98 passed); build exit 0; Electron binary present; REA runtime 4/4 passed | PASS (local) |
 | Step 4 `npm ci` | not re-run locally in Gate 4G (≈17 min on this connection); clean-clone `npm ci` passed in Gate 4A | PASS (historical) |
-| **Workflow run on GitHub Actions** | run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on push of `d529471` (pushed with the owner's authorization), `windows-latest`, 2026-12-06 15:33–15:35 UTC: **all 9 steps succeeded**. `npm ci`: 475 packages in 51 s. Default tests: **108 — 100 passed, 8 skipped** (4 live-provider + 4 REA runtime, opt-in). REA runtime step: **4 passed**. | **PASS** |
+| **Workflow run on GitHub Actions** | run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on push of `d529471` (pushed with the owner's authorization), `windows-latest`, 2026-12-06 15:33–15:35 UTC: **all 9 steps succeeded**. `npm ci`: 475 packages in 51 s. Default tests: **108 — 100 passed, 8 skipped** (4 live-provider + 4 REA runtime, opt-in). REA runtime step: **4 passed**. (Counts before the Phase 9 correction removed 2 unit tests.) | **PASS** |
 
 ## 3. Lint (ESLint) — evaluated, not added
 
@@ -39,7 +39,7 @@ Not in CI by design: the live provider tests (`providers.live.test.ts`, need cre
 
 | Fix | Tests |
 |---|---|
-| REA backslash paths (Phase 4) | `fixes.test.ts` ×2; `rea.runtime.test.ts` ×1 (real REA) |
+| ~~REA backslash paths (Phase 4)~~ | withdrawn in Phase 9 (false finding); the real-REA guard test `rea.runtime.test.ts` "accepts a native Windows path with backslashes" remains |
 | AI-provider credentials removed from child processes (Phase 5) | `core.test.ts` ×2 (filter; real command) |
 | MCP environment encryption and migration (Phase 5) | `core.test.ts` ×3 |
 | Live provider harness (Phase 3) | `providers.live.test.ts` ×4 (opt-in) |

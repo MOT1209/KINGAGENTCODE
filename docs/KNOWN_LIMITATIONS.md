@@ -25,7 +25,7 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 - **Google Vertex** needs an OAuth token that expires about hourly; Claude on Vertex is not supported.
 - **UI language** is English only.
 - **REA's first start** takes 15–45 s (longer on slow disks); with little free memory (<1 GB) it can exceed the 180 s startup timeout — use **Restart** in the MCP panel. Native decompilation needs Ghidra/IDA/Hopper installed separately.
-- **REA and Windows backslash paths:** `rea-agents` 7.0.0 rejects `C:\…` in path arguments. Fixed on `main` (KingAgent rewrites them to `C:/…`); **still present in the published `v0.1.0` installer**.
+- **REA and Windows paths:** REA accepts native Windows paths (`C:\…`); verified in Gate 4G Phase 9 (an earlier Phase 4 report said otherwise — that test was broken).
 
 ## Platform and packaging
 
@@ -42,5 +42,5 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 
 - **Environment inheritance:** since Gate 4G, AI-provider credentials (`*_API_KEY`, `*_AUTH_TOKEN`, … of known providers) are removed from agent commands and MCP servers. Other secrets (e.g. `GH_TOKEN`) are still inherited by approved commands. The interactive terminal, ACP agents and the Claude Code CLI keep the full environment on purpose. **The published `v0.1.0` passes all variables.**
 - **MCP server `env` values** are encrypted with DPAPI since Gate 4G (automatic migration); they stay in plain `settings.json` only when OS encryption is unavailable (the UI says so). **`v0.1.0` stores them in plain text.**
-- **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); not yet verified in a rebuilt installer. **`v0.1.0` shows them.**
-- Starting the executable with `--remote-debugging-port` exposes the UI over CDP to processes of the same user.
+- **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); verified in a locally installed build from `main`. **`v0.1.0` shows them.**
+- Starting the executable with `--remote-debugging-port` or `--inspect` exposes the UI / the main process to processes of the same user (fix planned: Electron fuse).

@@ -66,7 +66,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Source maps excluded from the installer | `electron-builder.yml` files: `!**/*.map` |
 | Dev server URL in production | Not used when packaged (code) |
 | Debug credentials / env secrets in the bundle | None found (repository scan) |
-| DevTools | Gate 4G: "Toggle Developer Tools" is removed from the menu in packaged builds; available in development, or in production when `KINGAGENT_DEVTOOLS=1` is set for support. Code + typecheck; **not yet verified in a rebuilt installer**. Starting the exe with `--remote-debugging-port` still exposes the UI over CDP to local users (same-user risk, low). |
+| DevTools | Gate 4G: "Toggle Developer Tools" is removed from the menu in packaged builds; available in development, or in production when `KINGAGENT_DEVTOOLS=1` is set for support. **Verified in the installed build B5** (main-process menu inspection: no `toggleDevTools` with `isPackaged: true`; present with `KINGAGENT_DEVTOOLS=1`). Starting the exe with `--remote-debugging-port` still exposes the UI over CDP to local users (same-user risk, low). |
 | Code signing | Not configured — installer and executable are unsigned (SmartScreen warning; no certificate purchased by design of this gate) |
 
 ## 7. Supply chain
@@ -83,8 +83,8 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Critical | None found |
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
-| Low | TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
-| Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification); REA backslash paths (reliability, `REA_RUNTIME_VALIDATION.md`) |
+| Low | Packaged app accepts `--inspect` (main-process inspector for same-user processes; fix: disable the `EnableNodeCliInspectArguments` fuse, keep `RunAsNode`); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
+| Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
 ## 9. Gate 4G recheck (2026-12-06)
 
@@ -98,4 +98,4 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | File modification approval | `core.test.ts` "writes only after approval and shows a diff"; live UI approve in Gate 4F | PASS |
 | MCP permission policies | per-tool overrides and `mcpTools` permission routed through the approval broker (code review); ACP permission routing tested in `providers.test.ts` | PASS (code + tests) |
 | Process cancellation | `stability.test.ts` "kills a command when the task is cancelled"; `agent.e2e.test.ts` "cancels cleanly while waiting for approval"; REA orphan checks in `REA_RUNTIME_VALIDATION.md` | PASS |
-| Default test run after the changes | 108 tests: 100 passed, 0 failed, 8 skipped (opt-in) | PASS |
+| Default test run after the changes | 106 tests: 98 passed, 0 failed, 8 skipped (opt-in) | PASS |

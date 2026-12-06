@@ -10,7 +10,7 @@ Ticked only with evidence; the evidence column says where. Revision: `main` = `d
 | [ ] | Lint passes | No lint configuration (evaluated and deferred in Gate 4G, `CI_VALIDATION.md` §3) |
 | [x] | CI passes | GitHub Actions run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on `d529471`: all steps green on `windows-latest` |
 | [x] | TypeScript checks pass | `npm run typecheck`, 0 errors |
-| [x] | Tests pass | 108 tests: 100 passed by default, 8 opt-in (REA runtime 4/4 passed; live providers see `PROVIDER_VALIDATION.md`) — `TEST_RESULTS.md` |
+| [x] | Tests pass | 106 tests: 98 passed by default, 8 opt-in (REA runtime 4/4 passed; live providers see `PROVIDER_VALIDATION.md`) — `TEST_RESULTS.md` |
 | [x] | Production build passes | `npm run build` |
 | [x] | Windows installer builds | *v0.1.0* (B4): `KingAgent-Setup-0.1.0.exe`, 198,891,253 bytes, NSIS x64. No installer built from `main` since Gate 4G yet |
 | [x] | Installer launches / installs | Gate 4F: silent install (`/S /D=…`) exit 0, upgrade install over it exit 0, registered as "KingAgent (Alking.ai) 0.1.0", Start-menu shortcut; window ready in ~30–40 s. Install takes several minutes (≈12,300 files, antivirus). |

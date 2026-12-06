@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ANTHROPIC_COMPAT,
   ANTHROPIC_FULL,
@@ -10,9 +10,21 @@ import {
   type ProviderCategory,
   type ProviderPreset,
 } from "../../shared/providerCatalog";
+import {
+  FREELLMAPI_MAX_TIMEOUT_MS,
+  FREELLMAPI_MIN_TIMEOUT_MS,
+  FREELLMAPI_SUGGESTED_BASE_URLS,
+  clampTimeoutMs,
+  countCatalog,
+  normalizeFreeLlmBaseUrl,
+  type ConnectionResult,
+  type FreeLlmCatalogScope,
+  type FreeLlmCatalogView,
+} from "../../shared/freellmapi";
 import type { AnthropicFeatures, AuthStyle, ProviderConfig, Settings } from "../../shared/types";
-import { errorText, king } from "./api";
+import { errorText, king, timeAgo } from "./api";
 import { Icon } from "./brand";
+import { ModelSelector } from "./modelSelector";
 
 type Detected = Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>;
 
@@ -21,6 +33,7 @@ const KIND_LABEL: Record<ProviderConfig["kind"], string> = {
   "openai-compatible": "OpenAI-compatible",
   "claude-cli": "Claude Code CLI",
   "acp-agent": "ACP agent",
+  freellmapi: "FreeLLMAPI gateway",
 };
 
 const FEATURE_LABELS: Array<[keyof AnthropicFeatures, string]> = [
@@ -53,6 +66,247 @@ function uniqueId(base: string, taken: string[]): string {
 
 function openLink(url: string | undefined) {
   if (url?.startsWith("https://")) void king.app.openExternal(url);
+}
+
+/* ---------- FreeLLMAPI connection test and catalog ---------- */
+
+type Scope = FreeLlmCatalogScope;
+const LEVEL_CHIP: Record<ConnectionResult["level"], string> = { success: "ok", warning: "warn", danger: "err" };
+const LEVEL_WORD: Record<ConnectionResult["level"], string> = { success: "Connected", warning: "Warning", danger: "Failed" };
+
+function useFreeLlmCatalog(provider: ProviderConfig) {
+  const [views, setViews] = useState<Partial<Record<Scope, FreeLlmCatalogView>>>({});
+  const [busy, setBusy] = useState<Partial<Record<Scope, boolean>>>({});
+  const [errors, setErrors] = useState<Partial<Record<Scope, string>>>({});
+  // A response is applied only if no newer request for the same scope was started.
+  const latest = useRef<Record<Scope, number>>({ all: 0, available: 0 });
+
+  useEffect(() => {
+    let live = true;
+    setViews({});
+    for (const scope of ["all", "available"] as const) {
+      king.freellmapi
+        .cachedModels(provider, scope)
+        .then((v) => {
+          if (live && v) setViews((prev) => (prev[scope] ? prev : { ...prev, [scope]: v }));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      live = false;
+    };
+    // Re-read the cache when the provider or its URL changes, not on every field edit.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider.id, provider.baseUrl]);
+
+  const fetchScope = async (scope: Scope) => {
+    const ticket = ++latest.current[scope];
+    setBusy((b) => ({ ...b, [scope]: true }));
+    setErrors((e) => ({ ...e, [scope]: undefined }));
+    try {
+      const view = await king.freellmapi.fetchModels(provider, scope);
+      if (ticket === latest.current[scope]) setViews((v) => ({ ...v, [scope]: view }));
+    } catch (e) {
+      if (ticket === latest.current[scope]) setErrors((x) => ({ ...x, [scope]: errorText(e) }));
+    } finally {
+      if (ticket === latest.current[scope]) setBusy((b) => ({ ...b, [scope]: false }));
+    }
+  };
+
+  return { views, busy, errors, fetchScope, setViews };
+}
+
+function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; catalog: ReturnType<typeof useFreeLlmCatalog> }) {
+  const [result, setResult] = useState<ConnectionResult | null>(null);
+  const [testing, setTesting] = useState(false);
+  const testTicket = useRef(0);
+  const { views, busy, errors, fetchScope } = catalog;
+  const all = views.all;
+  const counts = all ? countCatalog(all.models) : null;
+
+  const test = async () => {
+    const ticket = ++testTicket.current;
+    setTesting(true);
+    try {
+      const r = await king.freellmapi.testConnection(provider);
+      if (ticket !== testTicket.current) return;
+      setResult(r);
+      // A successful test stored the full catalog; show it.
+      if (r.counts) void king.freellmapi.cachedModels(provider, "all").then((v) => v && catalog.setViews((x) => ({ ...x, all: v })));
+    } catch (e) {
+      if (ticket === testTicket.current) setResult({ outcome: "network-error", level: "danger", message: errorText(e), notes: [], checkedAt: new Date().toISOString() });
+    } finally {
+      if (ticket === testTicket.current) setTesting(false);
+    }
+  };
+
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <h3>Connection</h3>
+      <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+        <button className="btn" disabled={testing} onClick={() => void test()} title="One authenticated GET /v1/models. No completion is sent and no tokens are used.">
+          {testing ? "Testing…" : "Test connection"}
+        </button>
+        <button className="btn" disabled={busy.all} onClick={() => void fetchScope("all")} title="GET /v1/models: every model in the catalog, including ones you cannot call yet">
+          <Icon name="refresh" size={13} /> {busy.all ? "Fetching…" : "Fetch all models"}
+        </button>
+        <button className="btn" disabled={busy.available} onClick={() => void fetchScope("available")} title="GET /v1/models?available=true: models that have an enabled upstream key">
+          <Icon name="refresh" size={13} /> {busy.available ? "Fetching…" : "Fetch available models"}
+        </button>
+      </div>
+      {result && (
+        <div className={`notice ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`} style={{ marginTop: 10 }}>
+          <span className={`chip ${LEVEL_CHIP[result.level]}`}>{LEVEL_WORD[result.level]}</span> {result.message}
+          {result.notes.map((n) => (
+            <div key={n} className="faint" style={{ fontSize: 12, marginTop: 4 }}>
+              {n}
+            </div>
+          ))}
+          <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
+            Checked {timeAgo(result.checkedAt)}
+          </div>
+        </div>
+      )}
+      {(["all", "available"] as const).map((scope) =>
+        errors[scope] ? (
+          <div key={scope} className="notice error" style={{ marginTop: 10 }}>
+            {scope === "all" ? "Fetch all models" : "Fetch available models"}: {errors[scope]}
+          </div>
+        ) : views[scope]?.refreshError ? (
+          <div key={scope} className="notice warn" style={{ marginTop: 10 }}>
+            Refresh failed ({views[scope]!.refreshError}). Showing the copy saved {timeAgo(views[scope]!.fetchedAt)}.
+          </div>
+        ) : null,
+      )}
+      {counts && all && (
+        <div className="row faint" style={{ fontSize: 12, marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+          <span>{counts.models} models</span>
+          <span className="chip ok">{counts.ready} ready</span>
+          <span className="chip warn">{counts.needsKey} need a key</span>
+          <span className="chip err">{counts.exhausted} exhausted</span>
+          {counts.unknown > 0 && <span className="chip">{counts.unknown} unknown</span>}
+          <span>{counts.routers} routing modes</span>
+          <span>{counts.verifiedFree} verified free</span>
+          {views.available && <span>{views.available.models.filter((m) => m.entry === "model").length} available (keyed)</span>}
+          <span>
+            · {all.fromCache ? "saved copy from" : "fetched"} {timeAgo(all.fetchedAt)}
+            {all.fromCache ? " (may be out of date)" : ""}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FreeLlmApiSection({
+  provider,
+  onChange,
+  onDisconnect,
+  onDelete,
+}: {
+  provider: ProviderConfig;
+  onChange: (patch: Partial<ProviderConfig>) => void;
+  onDisconnect: () => void;
+  onDelete?: () => void;
+}) {
+  const catalog = useFreeLlmCatalog(provider);
+  const shown = catalog.views.all ?? catalog.views.available;
+
+  // Auto refresh once per opened editor, only for a saved provider with a stored key.
+  useEffect(() => {
+    if (provider.autoRefreshModels !== false && provider.hasSecret && normalizeFreeLlmBaseUrl(provider.baseUrl).ok) void catalog.fetchScope("all");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provider.id]);
+
+  return (
+    <>
+      <label className="check" style={{ marginBottom: 10 }}>
+        <input type="checkbox" checked={!provider.disabled} onChange={(e) => onChange({ disabled: e.target.checked ? undefined : true })} />
+        Enabled
+      </label>
+      <FreeLlmApiConnectionFields provider={provider} onChange={onChange} />
+      <div className="row faint" style={{ fontSize: 12, marginBottom: 10, flexWrap: "wrap" }}>
+        <span>Unified API key: {provider.hasSecret ? "stored (encrypted)" : "not stored"}</span>
+        <span className="spacer" />
+        {provider.hasSecret && (
+          <button className="btn sm" onClick={onDisconnect} title="Remove the stored key. The configuration and cached catalog stay.">
+            Disconnect
+          </button>
+        )}
+        {onDelete && (
+          <button className="btn sm danger" onClick={onDelete} title="Remove this FreeLLMAPI configuration (its key and cached catalog are deleted on Save). Other providers and projects are not touched.">
+            Delete configuration
+          </button>
+        )}
+      </div>
+      <FreeLlmApiStatus provider={provider} catalog={catalog} />
+      <ModelSelector
+        models={shown ? shown.models : null}
+        value={provider.model}
+        refreshing={Boolean(catalog.busy.all)}
+        error={catalog.errors.all}
+        onRefresh={() => void catalog.fetchScope("all")}
+        onSelect={({ id, model }) => onChange({ model: id, ...(model?.contextWindow ? { contextLimit: model.contextWindow } : {}) })}
+      />
+    </>
+  );
+}
+
+/* ---------- FreeLLMAPI connection settings ---------- */
+
+function FreeLlmApiConnectionFields({ provider, onChange }: { provider: ProviderConfig; onChange: (patch: Partial<ProviderConfig>) => void }) {
+  const check = normalizeFreeLlmBaseUrl(provider.baseUrl);
+  return (
+    <>
+      <label className="field">
+        Base URL
+        <input
+          type="text"
+          className="mono"
+          value={provider.baseUrl ?? ""}
+          placeholder={FREELLMAPI_SUGGESTED_BASE_URLS[0]!.url}
+          onChange={(e) => onChange({ baseUrl: e.target.value.trim() || undefined })}
+          onBlur={() => {
+            if (check.ok && check.url !== provider.baseUrl) onChange({ baseUrl: check.url });
+          }}
+        />
+      </label>
+      <div className="row faint" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, flexWrap: "wrap" }}>
+        Common setups:
+        {FREELLMAPI_SUGGESTED_BASE_URLS.map((s) => (
+          <button key={s.url} className="btn sm" title={s.url} onClick={() => onChange({ baseUrl: s.url })}>
+            {s.label}
+          </button>
+        ))}
+        <span>Your gateway may use another address or port.</span>
+      </div>
+      {!check.ok && <div className="notice error" style={{ marginBottom: 12 }}>{check.error}</div>}
+      {check.ok && check.url !== provider.baseUrl && (
+        <div className="faint" style={{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
+          Will be used as <span className="mono">{check.url}</span>
+        </div>
+      )}
+      {check.ok && check.warning && <div className="notice warn" style={{ marginBottom: 12 }}>{check.warning}</div>}
+      <div className="grid-2">
+        <label className="field">
+          Request timeout (seconds)
+          <input
+            type="number"
+            min={FREELLMAPI_MIN_TIMEOUT_MS / 1000}
+            max={FREELLMAPI_MAX_TIMEOUT_MS / 1000}
+            value={Math.round(clampTimeoutMs(provider.requestTimeoutMs) / 1000)}
+            onChange={(e) => onChange({ requestTimeoutMs: clampTimeoutMs(Number(e.target.value) * 1000) })}
+          />
+        </label>
+        <div>
+          <label className="check" style={{ marginTop: 18 }}>
+            <input type="checkbox" checked={provider.autoRefreshModels !== false} onChange={(e) => onChange({ autoRefreshModels: e.target.checked })} />
+            Refresh the model catalog automatically
+          </label>
+        </div>
+      </div>
+    </>
+  );
 }
 
 /* ---------- catalog picker ---------- */
@@ -167,6 +421,7 @@ function Editor({
 }) {
   const preset = findPreset(provider.presetId);
   const [keyInput, setKeyInput] = useState("");
+  const [showKey, setShowKey] = useState(false);
   const [models, setModels] = useState<string[] | null>(null);
   const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -174,7 +429,8 @@ function Editor({
   const [bodyText, setBodyText] = useState(provider.extraBody ? JSON.stringify(provider.extraBody, null, 2) : "");
   const [bodyError, setBodyError] = useState<string | null>(null);
   const missing = unfilledPlaceholders(provider.baseUrl);
-  const usesKey = provider.kind === "anthropic" || provider.kind === "openai-compatible";
+  const isFreeLlm = provider.kind === "freellmapi";
+  const usesKey = provider.kind === "anthropic" || provider.kind === "openai-compatible" || isFreeLlm;
   const features = provider.anthropicFeatures ?? (provider.baseUrl ? ANTHROPIC_COMPAT : ANTHROPIC_FULL);
   const suggestions = [...new Set([...(preset?.models ?? []), ...(models ?? [])])];
 
@@ -209,10 +465,11 @@ function Editor({
         {isActive ? (
           <span className="chip gold">active</span>
         ) : (
-          <button className="btn sm" onClick={onActivate}>
+          <button className="btn sm" disabled={provider.disabled} title={provider.disabled ? "Enable this provider first" : undefined} onClick={onActivate}>
             Use this provider
           </button>
         )}
+        {provider.disabled && <span className="chip warn">disabled</span>}
         {canRemove && (
           <button className="icon-btn" title="Remove provider" onClick={onRemove}>
             <Icon name="trash" size={15} />
@@ -243,6 +500,8 @@ function Editor({
           {preset.notes}
         </div>
       )}
+
+      {isFreeLlm && <FreeLlmApiSection provider={provider} onChange={onChange} onDisconnect={() => void storeKey(null)} onDelete={canRemove ? onRemove : undefined} />}
 
       {(provider.kind === "anthropic" || provider.kind === "openai-compatible") && (
         <>
@@ -280,7 +539,7 @@ function Editor({
         </>
       )}
 
-      {provider.kind !== "acp-agent" && (
+      {provider.kind !== "acp-agent" && !isFreeLlm && (
         <label className="field">
           Model
           <div className="row">
@@ -297,7 +556,7 @@ function Editor({
                 <option key={m} value={m} />
               ))}
             </datalist>
-            {usesKey && (
+            {usesKey && !isFreeLlm && (
               <button className="btn" disabled={fetching || missing.length > 0} onClick={() => void fetchModels()} title="Ask the provider for its model list">
                 <Icon name="refresh" size={13} /> {fetching ? "Fetching…" : "Fetch models"}
               </button>
@@ -459,7 +718,17 @@ function Editor({
           </div>
           {!encryptionAvailable && <div className="notice error">OS encryption is unavailable, so keys cannot be stored.</div>}
           <div className="row">
-            <input type="password" placeholder="Paste a new key" value={keyInput} onChange={(e) => setKeyInput(e.target.value)} autoComplete="off" />
+            <input
+              type={showKey ? "text" : "password"}
+              placeholder={isFreeLlm ? "Paste the unified key (dashboard → Keys)" : "Paste a new key"}
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button className="btn sm" disabled={!keyInput} onClick={() => setShowKey((v) => !v)} title="Show or hide the key you are typing (a stored key is never shown)">
+              {showKey ? "Hide" : "Show"}
+            </button>
             <button className="btn" disabled={!keyInput || !encryptionAvailable} onClick={() => void storeKey(keyInput)}>
               Save key
             </button>

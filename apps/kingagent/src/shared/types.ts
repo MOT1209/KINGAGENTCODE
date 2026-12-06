@@ -1,6 +1,6 @@
 // Types shared by the main process, the preload bridge and the renderer.
 
-export type ProviderKind = "anthropic" | "openai-compatible" | "claude-cli" | "acp-agent";
+export type ProviderKind = "anthropic" | "openai-compatible" | "claude-cli" | "acp-agent" | "freellmapi";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 /** How the API key is sent. */
 export type AuthStyle = "bearer" | "x-api-key" | "api-key" | "none";
@@ -48,6 +48,12 @@ export interface ProviderConfig {
   cliPath?: string;
   /** Claude Code CLI: permission mode passed to `--permission-mode`. */
   cliPermissionMode?: "default" | "acceptEdits" | "plan";
+  /** A disabled provider stays configured but cannot run turns. */
+  disabled?: boolean;
+  /** FreeLLMAPI: timeout for connection tests and catalog requests, in ms. */
+  requestTimeoutMs?: number;
+  /** FreeLLMAPI: refresh the model catalog automatically when its settings open. */
+  autoRefreshModels?: boolean;
   /** Filled in by the main process: whether a credential is stored. Never the secret itself. */
   hasSecret?: boolean;
 }

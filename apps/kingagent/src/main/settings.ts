@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ProviderConfig, Settings } from "../shared/types";
 import { REA_SERVER_ID, defaultReaServer } from "../rea/shared/reaConfig";
+import { FREELLMAPI_PRESET_ID, clampTimeoutMs, normalizeFreeLlmBaseUrl } from "../shared/freellmapi";
 import { ANTHROPIC_COMPAT, ANTHROPIC_FULL, DEFAULT_PRESET_IDS, findPreset, providerFromPreset } from "../shared/providerCatalog";
 
 /** Encryption backed by the OS (Electron safeStorage → DPAPI on Windows). */
@@ -28,6 +29,17 @@ export function migrateProvider(p: ProviderConfig): ProviderConfig {
     out.authStyle ??= "bearer";
   }
   if (out.kind === "acp-agent") out.args = Array.isArray(out.args) ? out.args : [];
+  if (out.kind === "freellmapi") {
+    out.presetId ??= FREELLMAPI_PRESET_ID;
+    out.wire = "chat-completions";
+    out.authStyle = "bearer";
+    out.requestTimeoutMs = clampTimeoutMs(out.requestTimeoutMs);
+    out.autoRefreshModels = out.autoRefreshModels !== false;
+    // Store the canonical form; an invalid URL is kept as typed so the UI can show the error.
+    const base = normalizeFreeLlmBaseUrl(out.baseUrl);
+    if (base.ok) out.baseUrl = base.url;
+  }
+  if (out.disabled !== true) delete out.disabled;
   return out;
 }
 
@@ -155,7 +167,21 @@ export class SettingsStore {
   }
 
   update(next: Settings): Settings {
+    const before = new Set(this.settings.providers.map((p) => p.id));
     this.settings = normalizeSettings(next);
+    // A provider removed from the saved settings takes its stored key with it, so a
+    // provider added later under the same id never inherits the old credential.
+    // Only providers that were saved before are pruned: a key stored for a new,
+    // not-yet-saved draft provider survives unrelated saves.
+    const after = new Set(this.settings.providers.map((p) => p.id));
+    let pruned = false;
+    for (const id of before) {
+      if (!after.has(id) && id in this.secrets) {
+        delete this.secrets[id];
+        pruned = true;
+      }
+    }
+    if (pruned) writeJsonAtomic(this.secretsFile, this.secrets);
     this.persist();
     return this.get();
   }

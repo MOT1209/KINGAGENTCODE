@@ -1,0 +1,184 @@
+import { useMemo, useState } from "react";
+import {
+  FREELLMAPI_FILTERS,
+  filterFreeLlmModels,
+  routingTargets,
+  type FreeLlmFilter,
+  type FreeLlmModel,
+} from "../../shared/freellmapi";
+import { Icon } from "./brand";
+
+const RENDER_CAP = 300;
+
+const STATUS: Record<FreeLlmModel["status"], { chip: string; label: string; title: string }> = {
+  ready: { chip: "ok", label: "Ready", title: "A key can serve this model right now." },
+  needsKey: { chip: "warn", label: "Needs key", title: "Disabled, or no upstream key for it in the FreeLLMAPI dashboard." },
+  exhausted: { chip: "err", label: "Exhausted", title: "Every matching key is rate-limited or out of quota right now; this clears on its own." },
+  unknown: { chip: "", label: "Unknown", title: "The gateway did not report a status." },
+};
+
+const PRICING: Record<FreeLlmModel["pricing"], string> = {
+  free: "Free",
+  "free-tier": "Free tier",
+  trial: "Trial",
+  paid: "Paid",
+  unknown: "Pricing unknown",
+};
+
+function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolean; onSelect: () => void }) {
+  const s = STATUS[m.status];
+  return (
+    <div className={`list-item ${selected ? "active" : ""}`} style={{ padding: "6px 8px", borderRadius: 6 }} onClick={onSelect} title={m.description}>
+      <div className="grow" style={{ minWidth: 0 }}>
+        <div className="mono" style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          {m.id}
+        </div>
+        <div className="faint" style={{ fontSize: 11 }}>
+          {[m.name, m.ownedBy, m.contextWindow ? `${Math.round(m.contextWindow / 1000)}k context` : undefined].filter(Boolean).join(" · ")}
+        </div>
+      </div>
+      <span className={`chip ${s.chip}`} title={s.title}>
+        {s.label}
+      </span>
+      <span
+        className={`chip ${m.supportsTools === false ? "warn" : ""}`}
+        title={m.supportsTools === undefined ? "The gateway did not say whether this model supports tool calls." : undefined}
+      >
+        {m.supportsTools === true ? "tools" : m.supportsTools === false ? "no tools" : "tools ?"}
+      </span>
+      <span className={`chip ${m.pricing === "free" ? "ok" : ""}`} title={m.pricingSource ?? "No pricing reported by the gateway."}>
+        {PRICING[m.pricing]}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * Searchable model picker for a discovered catalog: filters by availability and verified
+ * pricing, and lists routing modes separately from models.
+ */
+export function ModelSelector({
+  models,
+  value,
+  onSelect,
+  onRefresh,
+  refreshing,
+  error,
+}: {
+  models: FreeLlmModel[] | null;
+  value: string;
+  onSelect: (m: { id: string; model?: FreeLlmModel }) => void;
+  onRefresh: () => void;
+  refreshing: boolean;
+  error?: string;
+}) {
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<FreeLlmFilter>("all");
+  const list = useMemo(() => filterFreeLlmModels(models ?? [], filter, query), [models, filter, query]);
+  const routes = useMemo(() => routingTargets(models ?? []), [models]);
+  const selected = models?.find((m) => m.id === value);
+  const selectedRoute = routes.find((r) => r.id === value);
+  const total = (models ?? []).filter((m) => m.entry === "model").length;
+
+  return (
+    <div className="card" style={{ marginBottom: 12 }}>
+      <h3>Model</h3>
+      <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>
+        Selected:{" "}
+        {value ? (
+          <>
+            <span className="mono">{value}</span>
+            {selectedRoute ? " (routing mode)" : selected ? ` · ${STATUS[selected.status].label}` : models ? " (not in the current catalog)" : ""}
+          </>
+        ) : (
+          "none — pick a model or a routing mode"
+        )}
+      </div>
+      {selected?.supportsTools === false && (
+        <div className="notice warn" style={{ marginBottom: 8 }}>
+          This model does not support tool calls. KingAgent's agent needs tools to read and edit files, so turns with it will fail. Pick a model marked “tools” or a routing mode.
+        </div>
+      )}
+
+      <h4 className="faint" style={{ margin: "6px 0", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
+        Routing mode
+      </h4>
+      <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
+        The gateway picks a model per request. Routing modes are not models and are never marked free.
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 12 }}>
+        {routes.map((r) => (
+          <div key={r.id} className={`list-item ${value === r.id ? "active" : ""}`} style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => onSelect({ id: r.id })} title={r.description}>
+            <div className="grow" style={{ minWidth: 0 }}>
+              <div className="mono" style={{ fontSize: 12 }}>
+                {r.id}
+              </div>
+              <div className="faint" style={{ fontSize: 11 }}>
+                {r.description}
+                {r.listed?.available === false ? " — no usable model in this chain" : ""}
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      <h4 className="faint" style={{ margin: "6px 0", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
+        Models
+      </h4>
+      <div className="row" style={{ marginBottom: 8 }}>
+        <input type="text" placeholder="Search by id, name or provider" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <button className="btn" disabled={refreshing} onClick={onRefresh} title="Fetch the catalog again">
+          <Icon name="refresh" size={13} /> {refreshing ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+      <div className="row" style={{ flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+        <button className={`btn sm ${filter === "free" ? "primary" : ""}`} onClick={() => setFilter("free")}>
+          Show Free Models
+        </button>
+        <button className={`btn sm ${filter === "all" ? "primary" : ""}`} onClick={() => setFilter("all")}>
+          Show All Models
+        </button>
+        <span className="faint" style={{ margin: "0 4px" }}>
+          |
+        </span>
+        {FREELLMAPI_FILTERS.map((f) => (
+          <button key={f.id} className={`btn sm ${filter === f.id ? "primary" : ""}`} title={f.hint} onClick={() => setFilter(f.id)}>
+            {f.label}
+          </button>
+        ))}
+      </div>
+
+      {error && <div className="notice error" style={{ marginBottom: 8 }}>{error}</div>}
+      {!models ? (
+        <div className="faint">No catalog yet. Save the key, then Test connection or Refresh.</div>
+      ) : total === 0 ? (
+        <div className="faint">The gateway lists no models. Add upstream provider keys in the FreeLLMAPI dashboard.</div>
+      ) : list.length === 0 ? (
+        <div className="notice" style={{ fontSize: 12 }}>
+          {filter === "free" ? (
+            <>
+              No model is verified as free. This FreeLLMAPI version does not report pricing in its model list, and KingAgent never guesses
+              from model names. Models served through upstream free tiers still have quotas, and availability and quotas change over time.
+            </>
+          ) : query ? (
+            <>No model matches “{query}” with this filter.</>
+          ) : (
+            <>No model in this category right now.</>
+          )}
+        </div>
+      ) : (
+        <>
+          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+            {list.slice(0, RENDER_CAP).map((m) => (
+              <ModelRow key={m.id} m={m} selected={m.id === value} onSelect={() => onSelect({ id: m.id, model: m })} />
+            ))}
+          </div>
+          <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+            {list.length > RENDER_CAP ? `Showing ${RENDER_CAP} of ${list.length} — refine the search.` : `${list.length} of ${total} models.`} Status is a snapshot from the last
+            refresh, not live.
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

@@ -5,6 +5,7 @@ import { resolveLaunch } from "../rea/main/reaLauncher";
 import { AgentManager } from "./agent/manager";
 import { ApprovalBroker } from "./approvals";
 import { registerIpc } from "./ipc";
+import { FreeLlmCatalogCache } from "./freellmapi";
 import { McpManager } from "./mcp/manager";
 import { SessionStore } from "./sessions";
 import { SettingsStore } from "./settings";
@@ -201,7 +202,8 @@ if (!app.requestSingleInstanceLock()) {
       userDataPath: userData,
     });
 
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, info });
+    const freellm = new FreeLlmCatalogCache(path.join(userData, "freellmapi-catalog.json"));
+    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, info });
     buildMenu();
     createSplash();
     mainWindow = createMainWindow();

@@ -152,6 +152,7 @@ export class AgentManager {
     const settings = this.deps.getSettings();
     const cfg = settings.providers.find((p) => p.id === settings.activeProviderId);
     if (!cfg) throw new ProviderError("No AI provider is selected. Choose one in Settings → Providers.");
+    if (cfg.disabled) throw new ProviderError(`"${cfg.label}" is disabled. Enable it or choose another provider in Settings → Providers.`);
     const fp = providerFingerprint(cfg);
     if (l.provider && l.providerFingerprint === fp) return l.provider;
     if (l.provider) {

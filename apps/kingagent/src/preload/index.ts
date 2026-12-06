@@ -17,6 +17,7 @@ import type {
   Settings,
   ToolLogEntry,
 } from "../shared/types";
+import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView } from "../shared/freellmapi";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -46,6 +47,11 @@ const api = {
     listModels: (cfg: ProviderConfig) => invoke<string[]>("providers:listModels", cfg),
     detectLocal: () =>
       invoke<Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>>("providers:detectLocal"),
+  },
+  freellmapi: {
+    testConnection: (cfg: ProviderConfig) => invoke<ConnectionResult>("freellmapi:testConnection", cfg),
+    fetchModels: (cfg: ProviderConfig, scope: FreeLlmCatalogScope) => invoke<FreeLlmCatalogView>("freellmapi:fetchModels", cfg, scope),
+    cachedModels: (cfg: ProviderConfig, scope: FreeLlmCatalogScope) => invoke<FreeLlmCatalogView | null>("freellmapi:cachedModels", cfg, scope),
   },
   project: {
     open: () => invoke<{ root: string; summary: ProjectSummary } | null>("project:open"),

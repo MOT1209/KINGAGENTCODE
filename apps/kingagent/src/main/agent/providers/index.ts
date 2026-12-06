@@ -24,5 +24,9 @@ export function createProviderSession(
       return new ClaudeCliSession(cfg, state);
     case "acp-agent":
       return new AcpAgentSession(cfg, state);
+    case "freellmapi":
+      // FreeLLMAPI serves the OpenAI Chat Completions wire (streaming, tools); the
+      // transport is shared, the provider identity and its native state are its own.
+      return new OpenAICompatibleSession(cfg, apiKey, state, "freellmapi");
   }
 }

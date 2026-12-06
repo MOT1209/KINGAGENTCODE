@@ -1,11 +1,13 @@
 // Provider presets researched 2026-12-05 (see reports/AI providers for KingAgent.md).
 // Model IDs change fast: they are editable suggestions; use "Fetch models" where supported.
+import { FREELLMAPI_DEFAULT_TIMEOUT_MS, FREELLMAPI_DOCS_URL, FREELLMAPI_PRESET_ID, FREELLMAPI_SUGGESTED_BASE_URLS } from "./freellmapi";
 import type { AnthropicFeatures, AuthStyle, OpenAIWire, ProviderConfig, ProviderKind } from "./types";
 
-export type ProviderCategory = "api" | "platform" | "cloud" | "asia" | "subscription" | "local" | "custom";
+export type ProviderCategory = "api" | "gateway" | "platform" | "cloud" | "asia" | "subscription" | "local" | "custom";
 
 export const CATEGORY_LABELS: Record<ProviderCategory, string> = {
   api: "Model labs (API key)",
+  gateway: "AI gateways & model aggregators",
   platform: "Inference platforms & routers",
   cloud: "Enterprise cloud",
   asia: "China & Asia",
@@ -195,6 +197,26 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     keyUrl: "https://console.perplexity.ai",
     notes: "Best for web research, not as the main coding model. Tool calling is not confirmed.",
   }),
+
+  /* ---------- AI gateways & model aggregators ---------- */
+  {
+    presetId: FREELLMAPI_PRESET_ID,
+    category: "gateway",
+    name: "FreeLLMAPI",
+    kind: "freellmapi",
+    wire: "chat-completions",
+    baseUrl: FREELLMAPI_SUGGESTED_BASE_URLS[0]!.url,
+    authStyle: "bearer",
+    needsKey: true,
+    // No hardcoded catalog: models are discovered from the gateway's GET /v1/models.
+    models: [],
+    modelList: true,
+    maxTokens: 8_192,
+    contextLimit: 128_000,
+    docsUrl: FREELLMAPI_DOCS_URL,
+    notes:
+      "A gateway you install and run yourself: it routes requests over the upstream provider keys you add in its dashboard. Use the unified API key from its Keys page. Not every model it lists is free or usable right now.",
+  },
 
   /* ---------- inference platforms & routers ---------- */
   oa({
@@ -488,6 +510,8 @@ export function providerFromPreset(preset: ProviderPreset, id: string): Provider
     cliPermissionMode: preset.kind === "claude-cli" ? "default" : undefined,
     command: preset.kind === "acp-agent" ? preset.command : undefined,
     args: preset.kind === "acp-agent" ? [...(preset.args ?? [])] : undefined,
+    requestTimeoutMs: preset.kind === "freellmapi" ? FREELLMAPI_DEFAULT_TIMEOUT_MS : undefined,
+    autoRefreshModels: preset.kind === "freellmapi" ? true : undefined,
   };
 }
 

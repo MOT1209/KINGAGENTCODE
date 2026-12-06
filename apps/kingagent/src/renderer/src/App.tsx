@@ -335,9 +335,10 @@ export function App() {
         onChange={(e) => void saveSettings({ ...settings, activeProviderId: e.target.value })}
       >
         {settings.providers.map((p) => (
-          <option key={p.id} value={p.id}>
+          <option key={p.id} value={p.id} disabled={p.disabled && p.id !== settings.activeProviderId}>
             {p.label}
             {p.model ? ` · ${p.model}` : ""}
+            {p.disabled ? " (disabled)" : ""}
           </option>
         ))}
       </select>

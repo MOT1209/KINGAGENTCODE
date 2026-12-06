@@ -2,6 +2,13 @@ import fs from "node:fs";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings } from "../shared/types";
 import { detectLocalServers, listModels } from "./providerTools";
+import {
+  connectionResultFromError,
+  freeLlmKeyFor,
+  parseFreeLlmDraft,
+  testFreeLlmConnection,
+  type FreeLlmCatalogCache,
+} from "./freellmapi";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
 import { gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
@@ -22,6 +29,7 @@ export interface IpcDeps {
   mcp: McpManager;
   log: ToolLog;
   terminals: TerminalManager;
+  freellm: FreeLlmCatalogCache;
   info: () => AppInfo;
 }
 
@@ -84,7 +92,11 @@ export function registerIpc(d: IpcDeps): void {
 
   handle("settings:get", () => d.settings.get());
   handle("settings:update", async (next: Settings) => {
+    const before = d.settings.get().providers.map((p) => p.id);
     const saved = d.settings.update(obj(next, "settings") as unknown as Settings); // normalizeSettings sanitizes fields
+    // Forget cached catalogs of providers that were removed.
+    const after = new Set(saved.providers.map((p) => p.id));
+    if (before.some((id) => !after.has(id))) d.freellm.prune(after);
     void d.mcp.reconcile(saved, root ?? undefined);
     return saved;
   });
@@ -96,9 +108,37 @@ export function registerIpc(d: IpcDeps): void {
   // The renderer may pass an unsaved draft; the stored secret is looked up here and never leaves main.
   handle("providers:listModels", (cfgRaw: unknown) => {
     const cfg = obj(cfgRaw, "provider") as unknown as ProviderConfig;
+    if (cfg.kind === "freellmapi") {
+      const draft = parseFreeLlmDraft(cfgRaw);
+      return listModels(draft, freeLlmKey(draft));
+    }
     return listModels(cfg, d.settings.getSecret(str(cfg.id, "provider id", 200)));
   });
   handle("providers:detectLocal", () => detectLocalServers());
+
+  /* FreeLLMAPI: the renderer sends a draft; the key stays here and only goes to the saved base URL. */
+  const freeLlmKey = (draft: ProviderConfig) => freeLlmKeyFor(d.settings.get().providers, draft, (id) => d.settings.getSecret(id));
+  const scopeOf = (v: unknown) => oneOf(v, "catalog scope", ["all", "available"] as const);
+  handle("freellmapi:testConnection", async (raw: unknown) => {
+    const draft = parseFreeLlmDraft(raw);
+    let key: string | undefined;
+    try {
+      key = freeLlmKey(draft);
+    } catch (err) {
+      return connectionResultFromError(err);
+    }
+    const { result, catalog } = await testFreeLlmConnection(draft, key);
+    if (catalog) d.freellm.store(draft.id, catalog, "all");
+    return result;
+  });
+  handle("freellmapi:fetchModels", (raw: unknown, scope: unknown) => {
+    const draft = parseFreeLlmDraft(raw);
+    return d.freellm.refresh(draft, freeLlmKey(draft), scopeOf(scope));
+  });
+  handle("freellmapi:cachedModels", (raw: unknown, scope: unknown) => {
+    const draft = parseFreeLlmDraft(raw);
+    return d.freellm.cached(draft.id, draft.baseUrl, scopeOf(scope));
+  });
 
   handle("project:open", async () => {
     const win = d.window();

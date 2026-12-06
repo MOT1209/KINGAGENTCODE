@@ -47,7 +47,7 @@ describe("provider catalog", () => {
   });
   it("covers every category the user asked for", () => {
     const cats = new Set(PROVIDER_PRESETS.map((p) => p.category));
-    expect([...cats].sort()).toEqual(["api", "asia", "cloud", "custom", "local", "platform", "subscription"]);
+    expect([...cats].sort()).toEqual(["api", "asia", "cloud", "custom", "gateway", "local", "platform", "subscription"]);
   });
   it("puts subscription and coding-plan terms on the presets that need them", () => {
     for (const id of ["claude-cli", "gemini-acp", "zai-coding-plan", "qwen-coding-plan", "byteplus-coding"]) {

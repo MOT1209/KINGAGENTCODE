@@ -1,4 +1,5 @@
 import Anthropic from "@anthropic-ai/sdk";
+import { fetchFreeLlmModels } from "./freellmapi";
 import { PROVIDER_PRESETS, unfilledPlaceholders } from "../shared/providerCatalog";
 import type { ProviderConfig } from "../shared/types";
 import { clientOptions } from "./agent/providers/anthropic";
@@ -40,6 +41,11 @@ export async function listModels(cfg: ProviderConfig, apiKey: string | undefined
       if (ids.length >= MODEL_CAP) break;
     }
     return ids;
+  }
+  if (cfg.kind === "freellmapi") {
+    // Plain ids for generic callers; the FreeLLMAPI panel uses the full catalog (statuses, capabilities).
+    const { models } = await fetchFreeLlmModels(cfg, apiKey, "all", signal);
+    return models.map((m) => m.id);
   }
   if (cfg.kind === "openai-compatible") {
     const base = checkBase(cfg);

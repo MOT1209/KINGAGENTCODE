@@ -1,4 +1,4 @@
-import type { ProviderConfig } from "../../../shared/types";
+import type { ProviderConfig, ProviderKind } from "../../../shared/types";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 interface OaiToolCall {
@@ -119,7 +119,6 @@ export function parseToolArguments(raw: string): unknown {
 
 /** Any server that implements the OpenAI chat-completions API: OpenAI, OpenRouter, Ollama, LM Studio, vLLM… */
 export class OpenAICompatibleSession implements ProviderSession {
-  readonly kind = "openai-compatible" as const;
   readonly runsOwnTools = false;
   private messages: OaiMessage[];
 
@@ -127,6 +126,8 @@ export class OpenAICompatibleSession implements ProviderSession {
     private readonly cfg: ProviderConfig,
     private readonly apiKey: string | undefined,
     state?: unknown,
+    /** Providers that reuse this transport (FreeLLMAPI) keep their own identity. */
+    readonly kind: ProviderKind = "openai-compatible",
   ) {
     const s = state as { messages?: OaiMessage[] } | undefined;
     this.messages = Array.isArray(s?.messages) ? s.messages : [];

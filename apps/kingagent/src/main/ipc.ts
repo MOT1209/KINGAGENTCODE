@@ -4,11 +4,13 @@ import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings }
 import { detectLocalServers, listModels } from "./providerTools";
 import {
   connectionResultFromError,
+  fetchDashboardBudgets,
   freeLlmKeyFor,
   parseFreeLlmDraft,
   testFreeLlmConnection,
   type FreeLlmCatalogCache,
 } from "./freellmapi";
+import { DASHBOARD_PRICING_SOURCE, type FreeTiersResult } from "../shared/freellmapi";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
 import { gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
@@ -138,6 +140,22 @@ export function registerIpc(d: IpcDeps): void {
   handle("freellmapi:cachedModels", (raw: unknown, scope: unknown) => {
     const draft = parseFreeLlmDraft(raw);
     return d.freellm.cached(draft.id, draft.baseUrl, scopeOf(scope));
+  });
+  // Free-tier evidence from FreeLLMAPI's own catalog via the desktop app's local sign-in.
+  // The short-lived dashboard session never leaves fetchDashboardBudgets.
+  handle("freellmapi:readFreeTiers", async (raw: unknown): Promise<FreeTiersResult> => {
+    const draft = parseFreeLlmDraft(raw);
+    freeLlmKey(draft); // same rule as the key: only for the saved base URL
+    const got = await fetchDashboardBudgets(draft);
+    d.freellm.storePricing(draft.id, got);
+    const all = d.freellm.cached(draft.id, draft.baseUrl, "all")?.models ?? [];
+    const models = all.filter((m) => m.entry === "model");
+    return {
+      checkedAt: got.checkedAt,
+      rows: got.rows.length,
+      catalogModels: models.length,
+      classified: models.filter((m) => m.pricingSource === DASHBOARD_PRICING_SOURCE).length,
+    };
   });
 
   handle("project:open", async () => {

@@ -466,8 +466,16 @@ describe("FreeLLMAPI selector filters", () => {
   ];
   const ids = (f: Parameters<typeof filterFreeLlmModels>[1], q = "") => filterFreeLlmModels(models, f, q).map((m) => m.id);
 
-  it("offers the five filters", () => {
-    expect(FREELLMAPI_FILTERS.map((f) => f.label)).toEqual(["All Models", "Available Now", "Free", "Requires Configuration", "Temporarily Unavailable"]);
+  it("offers availability and pricing filters", () => {
+    expect(FREELLMAPI_FILTERS.map((f) => f.label)).toEqual([
+      "All Models",
+      "Available Now",
+      "Verified Free",
+      "Paid",
+      "Unknown Pricing",
+      "Requires Configuration",
+      "Temporarily Unavailable",
+    ]);
   });
   it("never lists routing entries as models", () => {
     expect(ids("all")).toEqual(["llama-3.3-70b-versatile", "gemini-2.5-flash", "command-a", "deepseek-r1:free", "verified-free"]);

@@ -1,7 +1,9 @@
 import { useMemo, useState } from "react";
 import {
   FREELLMAPI_FILTERS,
+  PRICING_LABEL,
   filterFreeLlmModels,
+  isVerifiedFree,
   routingTargets,
   type FreeLlmFilter,
   type FreeLlmModel,
@@ -17,13 +19,11 @@ const STATUS: Record<FreeLlmModel["status"], { chip: string; label: string; titl
   unknown: { chip: "", label: "Unknown", title: "The gateway did not report a status." },
 };
 
-const PRICING: Record<FreeLlmModel["pricing"], string> = {
-  free: "Free",
-  "free-tier": "Free tier",
-  trial: "Trial",
-  paid: "Paid",
-  unknown: "Pricing unknown",
-};
+function pricingTitle(m: FreeLlmModel): string {
+  if (!m.pricingSource) return "No pricing evidence: /v1/models reports none. KingAgent never guesses from names.";
+  const when = m.pricingCheckedAt ? ` · read ${new Date(m.pricingCheckedAt).toLocaleString()}` : "";
+  return `Source: ${m.pricingSource}${m.pricingLabel ? ` · “${m.pricingLabel}”` : ""}${when}. A free tier has quotas, and an upstream key on a paid plan is still billed.`;
+}
 
 function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolean; onSelect: () => void }) {
   const s = STATUS[m.status];
@@ -46,8 +46,9 @@ function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolea
       >
         {m.supportsTools === true ? "tools" : m.supportsTools === false ? "no tools" : "tools ?"}
       </span>
-      <span className={`chip ${m.pricing === "free" ? "ok" : ""}`} title={m.pricingSource ?? "No pricing reported by the gateway."}>
-        {PRICING[m.pricing]}
+      <span className={`chip ${isVerifiedFree(m) ? "ok" : m.pricing === "paid" ? "warn" : ""}`} title={pricingTitle(m)}>
+        {PRICING_LABEL[m.pricing]}
+        {m.pricingLabel ? ` ${m.pricingLabel}` : ""}
       </span>
     </div>
   );
@@ -132,15 +133,6 @@ export function ModelSelector({
         </button>
       </div>
       <div className="row" style={{ flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
-        <button className={`btn sm ${filter === "free" ? "primary" : ""}`} onClick={() => setFilter("free")}>
-          Show Free Models
-        </button>
-        <button className={`btn sm ${filter === "all" ? "primary" : ""}`} onClick={() => setFilter("all")}>
-          Show All Models
-        </button>
-        <span className="faint" style={{ margin: "0 4px" }}>
-          |
-        </span>
         {FREELLMAPI_FILTERS.map((f) => (
           <button key={f.id} className={`btn sm ${filter === f.id ? "primary" : ""}`} title={f.hint} onClick={() => setFilter(f.id)}>
             {f.label}
@@ -157,9 +149,12 @@ export function ModelSelector({
         <div className="notice" style={{ fontSize: 12 }}>
           {filter === "free" ? (
             <>
-              No model is verified as free. This FreeLLMAPI version does not report pricing in its model list, and KingAgent never guesses
-              from model names. Models served through upstream free tiers still have quotas, and availability and quotas change over time.
+              No model is verified as free. FreeLLMAPI's <span className="mono">/v1/models</span> reports no pricing, and KingAgent never
+              guesses from model names. With the FreeLLMAPI desktop app, use <b>Read free tiers</b> above to classify models from
+              FreeLLMAPI's own catalog. Free tiers still have quotas, and they change over time.
             </>
+          ) : filter === "paid" ? (
+            <>No model has pricing reported as paid. The gateway reports per-token pricing for none of them.</>
           ) : query ? (
             <>No model matches “{query}” with this filter.</>
           ) : (

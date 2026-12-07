@@ -17,7 +17,7 @@ import type {
   Settings,
   ToolLogEntry,
 } from "../shared/types";
-import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView } from "../shared/freellmapi";
+import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult } from "../shared/freellmapi";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -52,6 +52,7 @@ const api = {
     testConnection: (cfg: ProviderConfig) => invoke<ConnectionResult>("freellmapi:testConnection", cfg),
     fetchModels: (cfg: ProviderConfig, scope: FreeLlmCatalogScope) => invoke<FreeLlmCatalogView>("freellmapi:fetchModels", cfg, scope),
     cachedModels: (cfg: ProviderConfig, scope: FreeLlmCatalogScope) => invoke<FreeLlmCatalogView | null>("freellmapi:cachedModels", cfg, scope),
+    readFreeTiers: (cfg: ProviderConfig) => invoke<FreeTiersResult>("freellmapi:readFreeTiers", cfg),
   },
   project: {
     open: () => invoke<{ root: string; summary: ProjectSummary } | null>("project:open"),

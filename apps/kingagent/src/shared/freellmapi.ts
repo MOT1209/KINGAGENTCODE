@@ -55,7 +55,101 @@ export interface FreeLlmModel {
   pricing: FreeLlmPricing;
   /** Where the pricing class came from, shown next to it. */
   pricingSource?: string;
+  /** The evidence itself, e.g. the gateway catalog's budget label "~6M". */
+  pricingLabel?: string;
+  /** ISO time the pricing evidence was read. */
+  pricingCheckedAt?: string;
 }
+
+/* ---------- free-tier evidence from the FreeLLMAPI dashboard catalog ---------- */
+
+/**
+ * Source label for pricing read from FreeLLMAPI's own model catalog (GET /api/models,
+ * field `monthlyTokenBudget`). It is the free allowance FreeLLMAPI documents for that
+ * provider's free tier — not a bill: a paid upstream account key is still billed.
+ */
+export const DASHBOARD_PRICING_SOURCE = "FreeLLMAPI dashboard catalog (monthlyTokenBudget)";
+
+/**
+ * Classify a FreeLLMAPI `monthly_token_budget` label. Mirrors the gateway's own parser
+ * (server/src/lib/budget.ts): a token magnitude (~6M, ~50-100M, ~2-3M (100/hr)) or a
+ * label starting with "free" is a documented free tier with a quota; "trial", "promo"
+ * and credit-based allowances are trials; anything else (empty, "~? (anon)") stays unknown.
+ */
+export function classifyBudgetLabel(raw: unknown): FreeLlmPricing {
+  if (typeof raw !== "string") return "unknown";
+  const label = raw.trim().toLowerCase();
+  if (!label) return "unknown";
+  if (/\b(trial|promo)\b|credit/.test(label)) return "trial";
+  if (/^free\b/.test(label)) return "free-tier";
+  const head = label.replace(/\([^)]*\)/g, "").trim();
+  const m = head.match(/~?([\d.]+)(?:-([\d.]+))?([mk])(?![a-z])/);
+  if (!m || !Number.isFinite(parseFloat(m[2] ?? m[1]!))) return "unknown";
+  const tail = head.slice((m.index ?? 0) + m[0].length);
+  if (/^\s*(?:rpd|rpm|rph|rps|req|requests?|calls?|messages?|prompts?|neurons?)\b/.test(tail)) return "unknown";
+  return "free-tier";
+}
+
+/** One row of the dashboard catalog that matters for pricing. */
+export interface DashboardBudgetRow {
+  platform: string;
+  modelId: string;
+  monthlyTokenBudget: string;
+}
+
+/** Pick the pricing-relevant fields from a GET /api/models body; null when it is not that list. */
+export function parseDashboardBudgets(body: unknown): DashboardBudgetRow[] | null {
+  if (!Array.isArray(body)) return null;
+  const out: DashboardBudgetRow[] = [];
+  for (const r of body.slice(0, MAX_CATALOG_ENTRIES * 4)) {
+    if (!r || typeof r !== "object") continue;
+    const row = r as Record<string, unknown>;
+    const platform = optString(row.platform, 100);
+    const modelId = optString(row.modelId, 300);
+    if (!platform || !modelId) continue;
+    out.push({ platform, modelId, monthlyTokenBudget: typeof row.monthlyTokenBudget === "string" ? row.monthlyTokenBudget.slice(0, 100) : "" });
+  }
+  return out;
+}
+
+/**
+ * Attach dashboard evidence to catalog models. A model is matched by id and platform
+ * (`owned_by`); when the gateway hides the platform (unify groups, owned_by freellmapi)
+ * every dashboard row with that id must agree, or the model stays unknown. Router
+ * entries are never classified. Gateway-reported per-token pricing is never overridden.
+ */
+export function applyDashboardPricing(models: FreeLlmModel[], rows: DashboardBudgetRow[], checkedAt: string): FreeLlmModel[] {
+  const byId = new Map<string, DashboardBudgetRow[]>();
+  for (const r of rows) byId.set(r.modelId, [...(byId.get(r.modelId) ?? []), r]);
+  return models.map((m) => {
+    if (m.entry !== "model" || m.pricing === "free" || m.pricing === "paid") return m;
+    const candidates = byId.get(m.id) ?? [];
+    const own = m.ownedBy && m.ownedBy !== "freellmapi" ? candidates.filter((r) => r.platform === m.ownedBy) : candidates;
+    if (!own.length) return m;
+    const classes = new Set(own.map((r) => classifyBudgetLabel(r.monthlyTokenBudget)));
+    const labels = [...new Set(own.map((r) => r.monthlyTokenBudget.trim()).filter(Boolean))];
+    if (classes.size !== 1) return m;
+    const pricing = [...classes][0]!;
+    if (pricing === "unknown") return m;
+    return { ...m, pricing, pricingSource: DASHBOARD_PRICING_SOURCE, pricingLabel: labels.join(" / "), pricingCheckedAt: checkedAt };
+  });
+}
+
+/** What "Read free tiers" reports back to the renderer (counts only, never a token). */
+export interface FreeTiersResult {
+  checkedAt: string;
+  rows: number;
+  catalogModels: number;
+  classified: number;
+}
+
+export const PRICING_LABEL: Record<FreeLlmPricing, string> = {
+  free: "Fully free",
+  "free-tier": "Free tier (quota)",
+  trial: "Trial / credits",
+  paid: "Paid",
+  unknown: "Unknown pricing",
+};
 
 export type FreeLlmCatalogScope = "all" | "available";
 
@@ -196,7 +290,7 @@ export function countCatalog(models: FreeLlmModel[]): FreeLlmCounts {
     }
     c.models++;
     c[m.status]++;
-    if (m.pricing === "free") c.verifiedFree++;
+    if (isVerifiedFree(m)) c.verifiedFree++;
   }
   return c;
 }
@@ -216,12 +310,19 @@ export const FREELLMAPI_ROUTING_MODES: ReadonlyArray<{ id: string; description: 
   { id: "auto:cheap", description: "Budget-leaning; currently the same blend as balanced." },
 ];
 
-export type FreeLlmFilter = "all" | "available" | "free" | "needs-config" | "unavailable";
+export type FreeLlmFilter = "all" | "available" | "free" | "paid" | "unknown-pricing" | "needs-config" | "unavailable";
+
+/** Verified free: gateway-reported zero pricing, or a free tier documented in the gateway's own catalog. */
+export function isVerifiedFree(m: FreeLlmModel): boolean {
+  return m.entry === "model" && (m.pricing === "free" || m.pricing === "free-tier");
+}
 
 export const FREELLMAPI_FILTERS: ReadonlyArray<{ id: FreeLlmFilter; label: string; hint: string }> = [
   { id: "all", label: "All Models", hint: "Everything the gateway lists, usable or not." },
   { id: "available", label: "Available Now", hint: "execution_status = ready: a key can serve it right now." },
-  { id: "free", label: "Free", hint: "Only models whose free pricing the gateway reported. Names are never used." },
+  { id: "free", label: "Verified Free", hint: "Only models with evidence: zero pricing reported by the gateway, or a free tier in FreeLLMAPI's own catalog. Names are never used." },
+  { id: "paid", label: "Paid", hint: "Models whose pricing the gateway reported as non-zero." },
+  { id: "unknown-pricing", label: "Unknown Pricing", hint: "No pricing evidence. Read the free tiers from the dashboard to classify more models." },
   { id: "needs-config", label: "Requires Configuration", hint: "needsKey: disabled, or no upstream key in the FreeLLMAPI dashboard." },
   { id: "unavailable", label: "Temporarily Unavailable", hint: "exhausted: every matching key is rate-limited or out of quota right now." },
 ];
@@ -232,7 +333,9 @@ export function filterFreeLlmModels(models: FreeLlmModel[], filter: FreeLlmFilte
   return models.filter((m) => {
     if (m.entry !== "model") return false;
     if (filter === "available" && m.status !== "ready") return false;
-    if (filter === "free" && m.pricing !== "free") return false;
+    if (filter === "free" && !isVerifiedFree(m)) return false;
+    if (filter === "paid" && m.pricing !== "paid") return false;
+    if (filter === "unknown-pricing" && m.pricing !== "unknown") return false;
     if (filter === "needs-config" && m.status !== "needsKey") return false;
     if (filter === "unavailable" && m.status !== "exhausted") return false;
     if (!q) return true;

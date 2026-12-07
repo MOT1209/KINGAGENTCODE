@@ -2,10 +2,14 @@
 // Runs only in the main process: the unified key never reaches the renderer.
 import fs from "node:fs";
 import {
+  applyDashboardPricing,
   clampTimeoutMs,
   countCatalog,
+  isLoopbackHost,
   normalizeFreeLlmBaseUrl,
+  parseDashboardBudgets,
   parseFreeLlmCatalog,
+  type DashboardBudgetRow,
   type ConnectionOutcome,
   type ConnectionResult,
   type FreeLlmCatalogScope,
@@ -169,6 +173,89 @@ export async function fetchFreeLlmModels(
   return { baseUrl: base.url, models, fetchedAt: new Date().toISOString() };
 }
 
+/* ---------- free-tier evidence (dashboard catalog) ---------- */
+
+export interface DashboardBudgets {
+  baseUrl: string;
+  rows: DashboardBudgetRow[];
+  checkedAt: string;
+}
+
+/**
+ * Read FreeLLMAPI's own model catalog (GET /api/models → monthlyTokenBudget) through the
+ * desktop app's local sign-in (POST /api/auth/desktop-session). That endpoint is only
+ * offered by the desktop app, to requests from this computer, so it needs no password.
+ * The dashboard session is admin-level: it lives only for these two requests, is never
+ * stored or returned, and is logged out at once. Only GET /api/models is read with it.
+ */
+export async function fetchDashboardBudgets(
+  cfg: Pick<ProviderConfig, "baseUrl" | "requestTimeoutMs">,
+  signal?: AbortSignal,
+): Promise<DashboardBudgets> {
+  const base = normalizeFreeLlmBaseUrl(cfg.baseUrl);
+  if (!base.ok) throw new FreeLlmError("invalid-url", base.error);
+  if (!isLoopbackHost(new URL(base.url).hostname)) {
+    throw new FreeLlmError(
+      "auth-failed",
+      "Free tiers can only be read from the FreeLLMAPI desktop app on this computer (its local sign-in). For a server or Docker install, pricing stays Unknown.",
+    );
+  }
+  const apiRoot = `${base.url.replace(/\/v1$/, "")}/api`;
+  const timeoutMs = clampTimeoutMs(cfg.requestTimeoutMs);
+  const combined = signal ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  const call = async (path: string, init: RequestInit): Promise<Response> => {
+    try {
+      return await fetch(`${apiRoot}${path}`, { ...init, signal: combined, redirect: "manual" });
+    } catch (err) {
+      if (signal?.aborted) throw err;
+      throw networkError(err, base.url, timeoutMs);
+    }
+  };
+
+  const signIn = await call("/auth/desktop-session", { method: "POST", headers: { accept: "application/json", "content-type": "application/json" }, body: "{}" });
+  const signInText = await signIn.text().catch(() => "");
+  if (signIn.status === 403 || signIn.status === 404) {
+    throw new FreeLlmError(
+      "auth-failed",
+      `This FreeLLMAPI does not offer the desktop sign-in (HTTP ${signIn.status}); only the desktop app on this computer does. Pricing stays Unknown.`,
+      signIn.status,
+    );
+  }
+  let token: unknown;
+  try {
+    token = (JSON.parse(signInText) as { token?: unknown }).token;
+  } catch {
+    /* handled below */
+  }
+  if (!signIn.ok || typeof token !== "string" || !token) {
+    throw new FreeLlmError("unexpected-response", `FreeLLMAPI's desktop sign-in did not return a session (HTTP ${signIn.status}).`, signIn.status);
+  }
+
+  try {
+    const res = await call("/models", { headers: { accept: "application/json", authorization: `Bearer ${token}` } });
+    const text = await res.text();
+    if (!res.ok) {
+      const detail = errorDetail(text, token);
+      throw new FreeLlmError("unexpected-response", `FreeLLMAPI's model catalog returned HTTP ${res.status}.${detail ? ` ${detail}` : ""}`, res.status);
+    }
+    if (text.length > MAX_CATALOG_BYTES) throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog is too large.");
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog did not return JSON.");
+    }
+    const rows = parseDashboardBudgets(body);
+    if (!rows) throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog is not a model list. Is this FreeLLMAPI 0.16 or later?");
+    return { baseUrl: base.url, rows, checkedAt: new Date().toISOString() };
+  } finally {
+    // End the session we created; failure here only leaves it to expire on its own.
+    await call("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${token}`, "content-type": "application/json" }, body: "{}" })
+      .then((r) => r.body?.cancel())
+      .catch(() => {});
+  }
+}
+
 /* ---------- connection test ---------- */
 
 export function connectionResultFromError(err: unknown, baseUrl?: string): ConnectionResult {
@@ -210,7 +297,7 @@ export async function testFreeLlmConnection(
     notes.push("The gateway does not report execution_status (older FreeLLMAPI or another server), so availability shows as Unknown.");
   }
   if (counts.verifiedFree === 0 && counts.models > 0) {
-    notes.push("The gateway reports no pricing, so no model is marked as verified free.");
+    notes.push("/v1/models reports no pricing. Use “Read free tiers” (FreeLLMAPI desktop app) to classify models from FreeLLMAPI's own catalog; until then none is marked free.");
   }
 
   if (counts.models === 0) {
@@ -326,6 +413,8 @@ interface CacheEntry {
   baseUrl: string;
   all?: CacheSlot;
   available?: CacheSlot;
+  /** Free-tier evidence read from the dashboard catalog for this base URL. */
+  pricing?: { rows: DashboardBudgetRow[]; checkedAt: string };
 }
 interface CacheFile {
   version: 1;
@@ -347,7 +436,11 @@ function readCache(file: string | null): CacheFile {
         s && Array.isArray(s.models) && typeof s.fetchedAt === "string"
           ? { fetchedAt: s.fetchedAt, models: s.models.filter((m) => m && typeof m.id === "string") }
           : undefined;
-      providers[id] = { baseUrl: e.baseUrl, all: slot(e.all), available: slot(e.available) };
+      const pricing =
+        e.pricing && Array.isArray(e.pricing.rows) && typeof e.pricing.checkedAt === "string"
+          ? { rows: parseDashboardBudgets(e.pricing.rows) ?? [], checkedAt: e.pricing.checkedAt }
+          : undefined;
+      providers[id] = { baseUrl: e.baseUrl, all: slot(e.all), available: slot(e.available), ...(pricing ? { pricing } : {}) };
     }
     return { version: 1, providers };
   } catch {
@@ -380,7 +473,30 @@ export class FreeLlmCatalogCache {
     if (!base.ok || !entry || entry.baseUrl !== base.url) return null;
     const slot = entry[scope];
     if (!slot) return null;
-    return { providerId, baseUrl: base.url, scope, models: slot.models, fetchedAt: slot.fetchedAt, fromCache: true };
+    return { providerId, baseUrl: base.url, scope, models: this.priced(providerId, base.url, slot.models), fetchedAt: slot.fetchedAt, fromCache: true };
+  }
+
+  /** Overlay stored free-tier evidence (same provider and base URL only). */
+  private priced(providerId: string, baseUrl: string, models: FreeLlmModel[]): FreeLlmModel[] {
+    const entry = this.data.providers[providerId];
+    if (!entry?.pricing || entry.baseUrl !== baseUrl) return models;
+    return applyDashboardPricing(models, entry.pricing.rows, entry.pricing.checkedAt);
+  }
+
+  /** When free-tier evidence was last read for this provider and URL. */
+  pricingCheckedAt(providerId: string, baseUrl: string | undefined): string | undefined {
+    const base = normalizeFreeLlmBaseUrl(baseUrl);
+    const entry = this.data.providers[providerId];
+    return base.ok && entry?.baseUrl === base.url ? entry.pricing?.checkedAt : undefined;
+  }
+
+  /** Store free-tier evidence; it replaces the previous evidence for this provider. */
+  storePricing(providerId: string, got: DashboardBudgets): void {
+    const prev = this.data.providers[providerId];
+    const entry: CacheEntry = prev && prev.baseUrl === got.baseUrl ? { ...prev } : { baseUrl: got.baseUrl };
+    entry.pricing = { rows: got.rows, checkedAt: got.checkedAt };
+    this.data.providers[providerId] = entry;
+    this.persist();
   }
 
   refresh(cfg: Pick<ProviderConfig, "id" | "baseUrl" | "headers" | "requestTimeoutMs">, apiKey: string | undefined, scope: FreeLlmCatalogScope): Promise<FreeLlmCatalogView> {
@@ -394,7 +510,7 @@ export class FreeLlmCatalogCache {
       try {
         const got = await this.fetcher(cfg, apiKey, scope);
         this.write(cfg.id, got, scope, mySeq);
-        return { providerId: cfg.id, baseUrl: got.baseUrl, scope, models: got.models, fetchedAt: got.fetchedAt, fromCache: false };
+        return { providerId: cfg.id, baseUrl: got.baseUrl, scope, models: this.priced(cfg.id, got.baseUrl, got.models), fetchedAt: got.fetchedAt, fromCache: false };
       } catch (err) {
         const prev = this.cached(cfg.id, base.url, scope);
         if (prev) return { ...prev, refreshError: err instanceof Error ? err.message : String(err) };

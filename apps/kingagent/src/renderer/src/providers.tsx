@@ -120,7 +120,29 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
   const [result, setResult] = useState<ConnectionResult | null>(null);
   const [testing, setTesting] = useState(false);
   const testTicket = useRef(0);
+  const [tiers, setTiers] = useState<{ busy: boolean; message?: string; level?: "ok" | "error" }>({ busy: false });
   const { views, busy, errors, fetchScope } = catalog;
+
+  // Free-tier evidence from FreeLLMAPI's own catalog (desktop app only), then re-show the cached views with it.
+  const readFreeTiers = async () => {
+    setTiers({ busy: true });
+    try {
+      const r = await king.freellmapi.readFreeTiers(provider);
+      setTiers({
+        busy: false,
+        level: "ok",
+        message:
+          r.catalogModels === 0
+            ? `Read ${r.rows} catalog rows. Fetch all models to apply them.`
+            : `Classified ${r.classified} of ${r.catalogModels} models from FreeLLMAPI's catalog (${r.rows} rows). The rest stay Unknown.`,
+      });
+      for (const scope of ["all", "available"] as const) {
+        void king.freellmapi.cachedModels(provider, scope).then((v) => v && catalog.setViews((x) => ({ ...x, [scope]: v })));
+      }
+    } catch (e) {
+      setTiers({ busy: false, level: "error", message: errorText(e) });
+    }
+  };
   const all = views.all;
   const counts = all ? countCatalog(all.models) : null;
 
@@ -153,7 +175,20 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
         <button className="btn" disabled={busy.available} onClick={() => void fetchScope("available")} title="GET /v1/models?available=true: models that have an enabled upstream key">
           <Icon name="refresh" size={13} /> {busy.available ? "Fetching…" : "Fetch available models"}
         </button>
+        <button
+          className="btn"
+          disabled={tiers.busy}
+          onClick={() => void readFreeTiers()}
+          title="FreeLLMAPI desktop app only: signs in locally for a moment, reads the free-tier budget of each model from FreeLLMAPI's own catalog (GET /api/models), then signs out. Nothing is stored except the budgets."
+        >
+          {tiers.busy ? "Reading…" : "Read free tiers"}
+        </button>
       </div>
+      {tiers.message && (
+        <div className={`notice ${tiers.level === "error" ? "error" : ""}`} style={{ marginTop: 10, fontSize: 12 }}>
+          {tiers.message}
+        </div>
+      )}
       {result && (
         <div className={`notice ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`} style={{ marginTop: 10 }}>
           <span className={`chip ${LEVEL_CHIP[result.level]}`}>{LEVEL_WORD[result.level]}</span> {result.message}

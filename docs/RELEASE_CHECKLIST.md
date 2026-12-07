@@ -48,3 +48,20 @@ npm run dist:win          # → release\KingAgent-Setup-0.1.0.exe
 5. Open the terminal, run a command, close it.
 6. Restart KingAgent; confirm the session, transcript and token usage are restored.
 7. Uninstall from Windows Settings → Apps; confirm the app folder is removed (user data in `%APPDATA%\KingAgent-Alking` is kept by design).
+
+## Publishing a release and in-app updates
+
+Releases are built and published by GitHub Actions (`.github/workflows/release.yml`). Do not upload installers by hand.
+
+1. Set `"version"` in `apps/kingagent/package.json` (and `package-lock.json` with `npm version <x.y.z> --no-git-tag-version`), commit and push to `main`.
+2. Tag and push: `git tag v<x.y.z>` then `git push origin v<x.y.z>`. The workflow refuses a tag that does not match `package.json`.
+3. The workflow runs typecheck and tests, builds `KingAgent-Setup-<x.y.z>.exe`, and publishes it as a **normal (non-draft, non-pre-release) GitHub release** with `latest.yml` and the `.blockmap`. Edit the release notes on GitHub afterwards; the app shows them as plain text.
+
+In the installed app (`src/main/updater.ts`, electron-updater):
+
+- KingAgent checks GitHub Releases 15 seconds after start and then every 6 hours. **About → Check for updates** checks immediately.
+- When a newer version exists, a notice appears: **Download update** / **What's new** / **Later**. Nothing is downloaded without that click.
+- After the download: **Restart and update**, or the update installs when KingAgent next closes. Running tasks are stopped on restart.
+- The download is verified against the sha512 in `latest.yml`. Pre-releases and downgrades are ignored. Development builds never check.
+- The installer is unsigned, so Windows SmartScreen may still warn when it runs.
+- v0.2.0 and older have no updater: install the first version that has it once by hand. Later versions then update from inside the app.

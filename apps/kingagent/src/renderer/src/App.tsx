@@ -20,6 +20,7 @@ import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { AboutDialog, ApprovalDialog, SettingsDialog } from "./dialogs";
+import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView, TerminalPanel } from "./views";
@@ -65,6 +66,7 @@ function applyEvent(record: SessionRecord, ev: AgentEvent): SessionRecord {
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
+  const [update, setUpdate] = useUpdateStatus();
   const [project, setProject] = useState<Project | null>(null);
   const [side, setSide] = useState<Side | null>("explorer");
   const [tabs, setTabs] = useState<CenterTab[]>([{ id: "chat", kind: "chat" }]);
@@ -302,7 +304,8 @@ export function App() {
       {dialog === "settings" && (
         <SettingsDialog settings={settings} encryptionAvailable={info?.encryptionAvailable ?? false} onClose={() => setDialog(null)} onSaved={setSettings} />
       )}
-      {dialog === "about" && <AboutDialog info={info} onClose={() => setDialog(null)} />}
+      {dialog === "about" && <AboutDialog info={info} update={update} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
+      <UpdateBanner status={update} onChange={setUpdate} />
       {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.text}</div>}
     </>
   );

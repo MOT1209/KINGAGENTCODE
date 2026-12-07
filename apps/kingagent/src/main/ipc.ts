@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import type { UpdateController } from "./updater";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings } from "../shared/types";
 import { detectLocalServers, listModels } from "./providerTools";
@@ -26,6 +27,7 @@ import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./work
 
 export interface IpcDeps {
   window: () => BrowserWindow | null;
+  updates: UpdateController;
   settings: SettingsStore;
   sessions: SessionStore;
   agent: AgentManager;
@@ -77,6 +79,10 @@ export function registerIpc(d: IpcDeps): void {
     ipcMain.handle(channel, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
 
   handle("app:info", () => d.info());
+  handle("update:status", () => d.updates.get());
+  handle("update:check", () => d.updates.check());
+  handle("update:download", () => d.updates.download());
+  handle("update:install", () => d.updates.install());
   handle("app:openExternal", (url: string) => {
     if (typeof url === "string" && /^https:\/\//i.test(url)) return shell.openExternal(url);
     throw new Error("Only https links can be opened.");

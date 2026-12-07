@@ -1,4 +1,6 @@
 import path from "node:path";
+import { autoUpdater } from "electron-updater";
+import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
 import type { AppInfo } from "../shared/types";
 import { resolveLaunch } from "../rea/main/reaLauncher";
@@ -207,7 +209,10 @@ if (!app.requestSingleInstanceLock()) {
       userDataPath: userData,
     });
 
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, info });
+    // In-app updates (installed app only): notify, download and install only on the user's click.
+    const updates = new UpdateController(app.isPackaged ? autoUpdater : null, (s) => send("update:status", s));
+
+    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, info, updates });
     buildMenu();
     createSplash();
     mainWindow = createMainWindow();
@@ -217,8 +222,10 @@ if (!app.requestSingleInstanceLock()) {
 
     // Start MCP servers (including REA) in the background; the UI shows their status.
     void mcp.reconcile(settings.get(), app.getPath("home"));
+    updates.start();
 
     app.on("before-quit", () => {
+      updates.stop();
       agent.cancelAll();
       terminals.killAll();
       void mcp.closeAll();

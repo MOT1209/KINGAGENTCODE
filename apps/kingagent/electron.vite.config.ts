@@ -7,7 +7,7 @@ export default defineConfig({
     build: {
       rollupOptions: {
         // Native and heavy runtime modules stay in node_modules.
-        external: ["@lydell/node-pty", "electron"],
+        external: ["@lydell/node-pty", "electron", "electron-updater"],
       },
     },
   },

@@ -23,6 +23,13 @@ extraResources:
 # REA starts Python/Java/Swift bridges and worker scripts from its own package
 # directory, which cannot run from inside an asar archive.
 asar: false
+# In-app updates: electron-builder writes app-update.yml into the app and latest.yml next to
+# the installer; the app reads latest.yml from the newest GitHub release (not drafts or pre-releases).
+publish:
+  provider: github
+  owner: MOT1209
+  repo: KINGAGENTCODE
+  releaseType: release
 win:
   icon: build/icon.ico
   target:

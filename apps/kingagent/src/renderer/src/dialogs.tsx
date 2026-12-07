@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import type { UpdateStatus } from "../../shared/update";
+import { UpdateSection } from "./updates";
 import type { ApprovalRequest, AppInfo, McpServerConfig, PermissionMode, Settings, ToolPermissions } from "../../shared/types";
 import { errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
@@ -328,7 +330,17 @@ export function SettingsDialog({
 
 /* ---------- about ---------- */
 
-export function AboutDialog({ info, onClose }: { info: AppInfo | null; onClose: () => void }) {
+export function AboutDialog({
+  info,
+  update,
+  onUpdate,
+  onClose,
+}: {
+  info: AppInfo | null;
+  update: UpdateStatus;
+  onUpdate: (s: UpdateStatus) => void;
+  onClose: () => void;
+}) {
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog narrow" role="dialog" aria-modal="true" aria-label="About KingAgent">
@@ -351,6 +363,10 @@ export function AboutDialog({ info, onClose }: { info: AppInfo | null; onClose: 
             <dl className="kv">
               <dt>Version</dt>
               <dd>{info.version}</dd>
+              <dt>Updates</dt>
+              <dd>
+                <UpdateSection status={update} onChange={onUpdate} />
+              </dd>
               <dt>Electron / Chromium</dt>
               <dd>
                 {info.electron} / {info.chrome}

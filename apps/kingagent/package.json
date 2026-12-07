@@ -1,7 +1,7 @@
 {
   "name": "kingagent",
   "productName": "KingAgent",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "KingAgent — AI coding desktop by Alking.ai, with REA reverse-engineering built in.",
   "author": "Rashid (Alking.ai)",
   "license": "MIT",
@@ -23,6 +23,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "cross-spawn": "7.1.2",
     "diff": "^9.0.0",
+    "electron-updater": "6.8.11",
     "rea-agents": "7.0.0",
     "zod": "^4.1.0"
   },

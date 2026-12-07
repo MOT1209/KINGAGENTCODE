@@ -17,6 +17,7 @@ import type {
   Settings,
   ToolLogEntry,
 } from "../shared/types";
+import type { UpdateStatus } from "../shared/update";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
@@ -30,6 +31,7 @@ interface EventMap {
   "terminal:data": [number, string];
   "terminal:exit": [number, number];
   "menu:command": [string];
+  "update:status": [UpdateStatus];
 }
 
 const api = {
@@ -37,6 +39,12 @@ const api = {
     info: () => invoke<AppInfo>("app:info"),
     openExternal: (url: string) => invoke<void>("app:openExternal", url),
     openPath: (which: "logs" | "userData" | "licenses") => invoke<void>("app:openPath", which),
+  },
+  updates: {
+    status: () => invoke<UpdateStatus>("update:status"),
+    check: () => invoke<UpdateStatus>("update:check"),
+    download: () => invoke<UpdateStatus>("update:download"),
+    install: () => invoke<void>("update:install"),
   },
   settings: {
     get: () => invoke<Settings>("settings:get"),

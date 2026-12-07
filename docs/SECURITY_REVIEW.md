@@ -18,6 +18,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 - The preload exposes one object, `window.king`, with named `invoke` calls and a fixed list of 8 event channels; no `ipcRenderer`, `require`, or Node APIs reach the page.
 - Every IPC handler validates its arguments (`str`, `optStr`, `int`, `obj`, `oneOf` in `src/main/ipc.ts`): types, length limits, numeric ranges and enums. **Test** (`fixes.test.ts`).
 - Approvals accept only an explicit `approved === true`; anything else is a denial. **Code**.
+- Since 0.3.1 every handler first checks that the call comes from the main frame of KingAgent's own window (`isTrustedSender`); calls from any other frame or window are refused. **Test** (`review.test.ts`).
 - Trust model: the renderer is trusted, bundled UI. A compromised renderer could still change settings (e.g. set permissions to "allow" or add an MCP/ACP command) or run an MCP tool from the REA console, which is by design a user action. No remote content is loaded, which keeps this risk low.
 
 ## 3. User control over sensitive actions
@@ -39,6 +40,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 
 - All paths from the renderer and the model go through `resolveInWorkspace`, which canonicalizes the deepest existing ancestor (symlinks/junctions) and rejects anything outside the open folder, including other drives. **Test**.
 - Writes into any `.git` directory (top level, submodules, nested repositories) are refused. **Test**.
+- Since 0.3.1 an edit is not written if the file changed on disk while its diff waited for approval. **Test** (`review.test.ts`).
 - Residual risk: a race between the path check and the write (TOCTOU) is theoretical for a local single-user app.
 
 ## 5. Secrets
@@ -84,6 +86,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Critical | None found |
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
+| Medium (third party) | `rea-agents@7.0.0` bundles `cross-spawn@7.0.6` (critical in `npm audit`); used only by REA's own self-update command, which KingAgent does not call (see §7) |
 | Low | Packaged app accepts `--inspect` (main-process inspector for same-user processes; fix: disable the `EnableNodeCliInspectArguments` fuse, keep `RunAsNode`); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
 | Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
@@ -111,3 +114,16 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | OpenCode catalog rows name their own API base URL (external data). | — | **Mitigated by design.** A row is used only if its root is `https://opencode.ai` under the service's path, with no credentials, query, fragment or traversal. Other rows are unusable and the key is never sent. This is re-checked when the cache is loaded. Saved settings cannot set an OpenCode endpoint. |
 | Model-catalog cache file | — | No secrets stored. Untrusted on load: fields re-validated, pricing without its source downgraded, capped at 5,000 rows. |
 | Renderer exposure | — | New IPC (`providers:catalog`, `cachedCatalog`, `testConnection`, `testModel`, `testTools`) takes a draft config validated by `parseProviderDraft`, and returns only catalog rows and sanitized results; keys never cross IPC. |
+
+## 11. Repository review (v0.3.1, 2026-12-07)
+
+| Finding | Severity | Status |
+|---|---|---|
+| Opening a folder ran `git status` automatically; a `.git/config` with `core.fsmonitor` (for example from an archive) made git run that command. Clean/smudge filters and diff `textconv` drivers can do the same. | High | **Fixed.** Every git call passes `core.fsmonitor=false`; diffs use `--no-ext-diff --no-textconv`; a repository whose local config (includes followed) sets filters or diff drivers is refused with a clear message. Tests: `review.test.ts` R1. |
+| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Open (upstream).** npm `overrides` cannot replace a bundled dependency; documented in §7. |
+| `edit_file` / `write_file` built the change before approval and wrote it afterwards, overwriting changes made in between. | Medium | **Fixed.** The file is re-read after approval; if it changed, nothing is written. Tests: `review.test.ts` R4. |
+| `search_files` ran the model's regular expression on the Electron main thread; a backtracking pattern froze the app. | Medium | **Fixed.** Matching runs in a `vm` context with a 3 s limit per batch of files. Tests: `review.test.ts` R5. |
+| Atomic writes replaced the file without its permission bits. | Low | **Fixed.** The mode is copied to the replacement. Tests: `review.test.ts` R3. |
+| IPC handlers did not check the sender. | Low | **Fixed.** `isTrustedSender` (§2). Tests: `review.test.ts` R7. |
+| Release pipeline: actions referenced by tag; tag name spliced into a PowerShell script. | Low | **Fixed.** Actions pinned to commit SHAs; the tag is passed as an environment variable. |
+| Installer not code-signed; `npm ci` in the release job runs install scripts. | Medium | **Open.** Needs a code-signing certificate. |

@@ -44,6 +44,9 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 - **MCP server `env` values** are encrypted with DPAPI since Gate 4G (automatic migration); they stay in plain `settings.json` only when OS encryption is unavailable (the UI says so). **`v0.1.0` stores them in plain text.**
 - **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); verified in a locally installed build from `main`. **`v0.1.0` shows them.**
 - Starting the executable with `--remote-debugging-port` or `--inspect` exposes the UI / the main process to processes of the same user (fix planned: Electron fuse).
+- **Repositories with git filters or diff drivers** (since 0.3.1): if a repository's own `.git/config` sets clean/smudge/process filters (for example `git lfs install --local`) or diff `textconv`/`command` drivers, the Git panel and the agent's git tools refuse to run git there, because those settings start programs. Use the terminal for git in such repositories, or move the settings to your global git config.
+- **Search time limit** (since 0.3.1): a search pattern that takes more than 3 seconds to match a batch of files is stopped with an error asking for a simpler pattern.
+- **Bundled `cross-spawn`:** `rea-agents@7.0.0` ships `cross-spawn@7.0.6`, which `npm audit` reports as critical. KingAgent does not call the REA code that uses it (REA's self-update); the fix needs a new REA release.
 
 ## Gate 4J (providers, discovery, OpenCode)
 

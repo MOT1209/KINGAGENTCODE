@@ -174,11 +174,12 @@ npm run dist:dir     # unpacked build in release\win-unpacked\ for quick checks
 
 ### Release
 
-Bump `version` in `apps/kingagent/package.json`, commit, then push a matching tag:
+Bump `version` in `apps/kingagent/package.json`, add the version to [`CHANGELOG.md`](CHANGELOG.md), merge to `main`, then push a matching tag (example for 0.3.2):
 
 ```powershell
-git tag v0.3.1
-git push origin v0.3.1
+git fetch origin
+git tag v0.3.2 origin/main
+git push origin v0.3.2
 ```
 
 The [release workflow](.github/workflows/release.yml) checks that the tag matches `package.json`, runs the tests, builds the installer and publishes it with `latest.yml`, which the in-app updater reads.
@@ -208,6 +209,7 @@ The [release workflow](.github/workflows/release.yml) checks that the tag matche
 | Instructions for AI coding agents | [AGENT.md](AGENT.md) |
 | Provider validation | [PROVIDER_VALIDATION.md](docs/PROVIDER_VALIDATION.md) |
 | Test results | [TEST_RESULTS.md](docs/TEST_RESULTS.md) |
+| Changelog | [CHANGELOG.md](CHANGELOG.md) |
 | Release checklist | [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) |
 | Roadmap | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) |
 | Third-party licenses | [THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) |

@@ -78,7 +78,8 @@ describe("R1: git calls do not run programs named in the repository's config", (
     await initRepo();
     expect(await riskyRepoConfig(dir)).toEqual([]);
     expect((await gitStatus(dir)).files.map((f) => f.path)).toEqual(["a.txt"]);
-  });
+    // Several git processes; slow to start on Windows under load.
+  }, 30_000);
 });
 
 describe("R3: writeTextAtomic keeps permission bits", () => {
@@ -169,7 +170,9 @@ describe("R5: search patterns run with a time limit", () => {
     expect(some.hits).toHaveLength(250);
     const exact = await searchText(dir, "needle 7$", { caseSensitive: true });
     expect(exact.hits.map((h) => h.path)).toEqual(["f007.txt"]);
-  });
+    // Three searches over 450 files: on an antivirus-scanned Windows disk the file I/O alone
+    // took ~3 s per pass (measured), well past vitest's 5 s default.
+  }, 60_000);
 
   it("still rejects an invalid pattern with a readable message", async () => {
     await expect(searchText(dir, "(")).rejects.toThrow(/Invalid regular expression/);

@@ -63,6 +63,16 @@ jobs:
       - name: Tests (default suite)
         run: npm test
 
+      # electron-builder uploads its files in parallel; when no release exists yet, each upload can
+      # create its own release for the same tag (seen on v0.3.0). Create the one release first.
+      - name: Create the GitHub release (one release per tag)
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Passed as data, not spliced into the script (same as the tag check above).
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$env:TAG" --verify-tag --title "KingAgent $env:TAG" --generate-notes
+
       - name: Build and publish the installer and latest.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

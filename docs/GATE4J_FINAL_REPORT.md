@@ -4,7 +4,7 @@
 
 **Nothing was committed, pushed or released, and the version was not changed (still 0.3.0).** The pre-existing uncommitted change to `.github/workflows/release.yml` (a `gh release create` step) was not made in this gate. It was left untouched.
 
-**Gate status: PARTIALLY COMPLETE.** Everything that can be verified without credentials or a push has been implemented and verified. Three items are **BLOCKED** (keyed live API tests, Windows CI, visual UI inspection); see section 8.
+**Gate status: PARTIALLY COMPLETE.** Everything that can be verified without credentials or a push has been implemented and verified. Two items are **BLOCKED** (keyed live API tests, visual UI inspection). Windows CI has since passed; see section 8.
 
 ## 1. Summary
 
@@ -19,7 +19,7 @@
 | FreeLLMAPI validation (Phase 7) | Offline suites PASS; fake-key live check PASS; **keyed live suite BLOCKED** (no key) | `freellmapi.*.test.ts`; `[live] FreeLLMAPI fake key → auth-failed (HTTP 401)` |
 | UI audit (Phase 8) | Code review only; **visual inspection at different window sizes BLOCKED** (no UI automation in this session) | Section 6 |
 | Security audit (Phase 9) | 1 High, 1 Medium and 1 Low **fixed** | Section 5; `SECURITY_REVIEW.md` §10 |
-| Regression (Phase 10) | PASS locally; **Windows CI BLOCKED** (needs a push, not authorized) | Section 4 |
+| Regression (Phase 10) | PASS locally and on **Windows CI** (after the user authorized the merge to `main`) | Section 4; CI run [47898963672](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47898963672) on `7d4d5f1` |
 | Documentation (Phase 11) | DONE | Section 7 |
 
 ## 2. Capability matrix (after Gate 4J)
@@ -152,7 +152,7 @@ What the code does:
 | OpenCode Zen and Go keyed live tests (completion on each wire, tool round trip, Go usage meters) | Set `KINGAGENT_LIVE_OPENCODE_KEY` (and `KINGAGENT_LIVE_OPENCODE_SERVICE=go` for Go), then run `npx vitest run tests/opencode.live.test.ts` |
 | FreeLLMAPI keyed live suite | `KINGAGENT_LIVE_FREELLMAPI_URL` + `KINGAGENT_LIVE_FREELLMAPI_KEY` |
 | Anthropic / OpenAI live tests | `KINGAGENT_LIVE_KIND`, `KINGAGENT_LIVE_MODEL`, `KINGAGENT_LIVE_KEY` (and `KINGAGENT_LIVE_BASEURL`) |
-| Windows CI | Authorization to commit and push. No CI link exists for these changes. |
+| ~~Windows CI~~ | **Resolved:** merged to `main` as `7d4d5f1` (Gate 4J commit `b632706` + PR #1). CI passed: https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47898963672 |
 | Visual UI audit | A manual run, or a session with UI automation |
 
 ## 9. Known limitations
@@ -164,3 +164,10 @@ See `docs/KNOWN_LIMITATIONS.md` (Gate 4J section) and `docs/OPENCODE.md`. In sho
 - KingAgent is not on Go's validated-client list.
 - Google-only models are unusable.
 - Most providers report no pricing, so their models show Unknown.
+
+## 10. Follow-up after merge (2026-12-07)
+
+- With the user's authorization, Gate 4J (`b632706`) was merged with `origin/main` (PR #1: review and security fixes) into `7d4d5f1` and pushed. There were no conflicts.
+- Local run on the merged tree: typecheck exit 0, build exit 0, 320 passed and 1 failed. The failure was `review.test.ts` › R5 "finds matches across many files…": a timeout of about 5.2 s against vitest's 5 s default. It failed the same way on `24fb5e8` without Gate 4J, and it passes on the GitHub runner. Fix: that test now has a 60 s limit, and the git test "works normally in an ordinary repository" (which also timed out once, at 5.4 s) has a 30 s limit. On this machine, reading 450 small files took 3.1 s outside KingAgent (measured), so this is disk or antivirus slowness, not a search bug.
+- Windows CI on `7d4d5f1`: **success** (typecheck, tests, build; 2 min 14 s).
+- The previously uncommitted `release.yml` step ("create the GitHub release once per tag") was committed at the user's request. Its tag is passed through `env` instead of being spliced into the script, matching the rest of the hardened workflow. It runs only when a version tag is pushed; no tag or release was created.

@@ -3,6 +3,7 @@ name: Release
 # Builds the Windows installer and publishes it as a GitHub release, together with latest.yml,
 # which the in-app updater reads. Runs only when a version tag is pushed, e.g.:
 #   (bump "version" in apps/kingagent/package.json, commit)  git tag v0.3.0  &&  git push origin v0.3.0
+# Third-party actions are pinned to full commit SHAs (tag in the comment) because this job can write releases.
 on:
   push:
     tags: ["v*.*.*"]
@@ -25,7 +26,7 @@ jobs:
     timeout-minutes: 60
     steps:
       - name: Checkout (without submodules)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # See ci.yml: a recursive checkout fails on Windows because of REA's nested submodule.
           submodules: false
@@ -35,7 +36,7 @@ jobs:
         run: git submodule update --init --depth 1 rea
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 24
           cache: npm
@@ -43,10 +44,13 @@ jobs:
 
       - name: The tag must match package.json
         shell: pwsh
+        env:
+          # Passed as data, not spliced into the script, so a tag name cannot inject PowerShell.
+          TAG: ${{ github.ref_name }}
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          if ("v$version" -ne "${{ github.ref_name }}") {
-            Write-Error "Tag ${{ github.ref_name }} does not match package.json version $version."
+          if ("v$version" -ne $env:TAG) {
+            Write-Error "Tag $env:TAG does not match package.json version $version."
             exit 1
           }
 
@@ -65,7 +69,7 @@ jobs:
         run: npm run build && npx electron-builder --win --config electron-builder.yml --publish always
 
       - name: Keep the installer as a workflow artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: KingAgent-${{ github.ref_name }}
           path: |

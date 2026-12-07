@@ -1,9 +1,7 @@
-import Anthropic from "@anthropic-ai/sdk";
 import { fetchFreeLlmModels } from "./freellmapi";
-import { PROVIDER_PRESETS, unfilledPlaceholders } from "../shared/providerCatalog";
+import { PROVIDER_PRESETS } from "../shared/providerCatalog";
 import type { ProviderConfig } from "../shared/types";
-import { clientOptions } from "./agent/providers/anthropic";
-import { requestHeaders } from "./agent/providers/openaiCompatible";
+import { discoverModels } from "./modelDiscovery";
 
 export interface DetectedServer {
   presetId: string;
@@ -13,12 +11,6 @@ export interface DetectedServer {
 }
 
 const MODEL_CAP = 2000;
-
-function checkBase(cfg: ProviderConfig): string {
-  const missing = unfilledPlaceholders(cfg.baseUrl);
-  if (missing.length) throw new Error(`Fill in ${missing.map((m) => `{${m}}`).join(", ")} in the base URL first.`);
-  return (cfg.baseUrl ?? "").replace(/\/+$/, "");
-}
 
 /** Model ids from an OpenAI-style `{data:[{id}]}` or Ollama-style `{models:[{name}]}` body. */
 export function parseModelList(body: unknown): string[] {
@@ -32,35 +24,15 @@ export function parseModelList(body: unknown): string[] {
 
 /** List the models a configured provider offers. Throws a readable error when the endpoint has no list. */
 export async function listModels(cfg: ProviderConfig, apiKey: string | undefined, signal?: AbortSignal): Promise<string[]> {
-  if (cfg.kind === "anthropic") {
-    if (cfg.baseUrl) checkBase(cfg);
-    const client = new Anthropic(clientOptions(cfg, apiKey));
-    const ids: string[] = [];
-    for await (const m of client.models.list({ limit: 100 }, { signal })) {
-      ids.push(m.id);
-      if (ids.length >= MODEL_CAP) break;
-    }
-    return ids;
-  }
   if (cfg.kind === "freellmapi") {
     // Plain ids for generic callers; the FreeLLMAPI panel uses the full catalog (statuses, capabilities).
     const { models } = await fetchFreeLlmModels(cfg, apiKey, "all", signal);
     return models.map((m) => m.id);
   }
-  if (cfg.kind === "openai-compatible") {
-    const base = checkBase(cfg);
-    if (!/^https?:\/\//i.test(base)) throw new Error("Set an http(s) base URL first.");
-    const res = await fetch(`${base}/models`, {
-      headers: requestHeaders(cfg, apiKey),
-      signal: signal ?? AbortSignal.timeout(20_000),
-    });
-    if (!res.ok) {
-      const detail = (await res.text().catch(() => "")).slice(0, 300);
-      throw new Error(`${cfg.label} returned HTTP ${res.status} for /models. ${detail}`);
-    }
-    const ids = parseModelList(await res.json());
-    if (!ids.length) throw new Error(`${cfg.label} returned no models.`);
-    return ids;
+  if (cfg.kind === "anthropic" || cfg.kind === "openai-compatible" || cfg.kind === "opencode-zen" || cfg.kind === "opencode-go") {
+    // Same guarded path as the catalog (no redirects with the key, size cap, sanitized errors).
+    const ids = (await discoverModels(cfg, apiKey, signal)).map((m) => m.id);
+    return [...new Set(ids)].sort((a, b) => a.localeCompare(b)).slice(0, MODEL_CAP);
   }
   throw new Error("This provider chooses its model itself; set the model name manually if it accepts one.");
 }

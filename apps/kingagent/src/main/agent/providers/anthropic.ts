@@ -33,6 +33,9 @@ export function clientOptions(cfg: ProviderConfig, apiKey: string | undefined): 
   // With no key and no base URL the SDK resolves ANTHROPIC_API_KEY,
   // ANTHROPIC_AUTH_TOKEN or an `ant auth login` profile for api.anthropic.com.
   if (Object.keys(headers).length) opts.defaultHeaders = headers;
+  // Never follow redirects: fetch keeps the x-api-key header on a cross-origin redirect,
+  // which would hand the key to another host. A 3xx surfaces as an API error instead.
+  opts.fetchOptions = { redirect: "manual" };
   return opts;
 }
 

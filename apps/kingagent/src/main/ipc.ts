@@ -14,6 +14,9 @@ import {
 } from "./freellmapi";
 import { DASHBOARD_PRICING_SOURCE, type FreeTiersResult, type ModelTestResult } from "../shared/freellmapi";
 import { FreeLlmApiSession } from "./agent/providers/freellmapi";
+import type { ProviderTestResult } from "../shared/modelCatalog";
+import { isApiKind, keyForDraft, parseProviderDraft, testConnection, testSelectedModel, testToolSupport, type ModelCatalogCache } from "./modelDiscovery";
+import { testResultFromError } from "./opencode";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
 import { gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
@@ -36,6 +39,8 @@ export interface IpcDeps {
   log: ToolLog;
   terminals: TerminalManager;
   freellm: FreeLlmCatalogCache;
+  /** Catalogs of the other API providers (Anthropic, OpenAI-compatible, OpenCode). */
+  catalogs: ModelCatalogCache;
   info: () => AppInfo;
 }
 
@@ -106,7 +111,10 @@ export function registerIpc(d: IpcDeps): void {
     const saved = d.settings.update(obj(next, "settings") as unknown as Settings); // normalizeSettings sanitizes fields
     // Forget cached catalogs of providers that were removed.
     const after = new Set(saved.providers.map((p) => p.id));
-    if (before.some((id) => !after.has(id))) d.freellm.prune(after);
+    if (before.some((id) => !after.has(id))) {
+      d.freellm.prune(after);
+      d.catalogs.prune(after);
+    }
     void d.mcp.reconcile(saved, root ?? undefined);
     return saved;
   });
@@ -115,16 +123,48 @@ export function registerIpc(d: IpcDeps): void {
     return d.settings.get();
   });
 
-  // The renderer may pass an unsaved draft; the stored secret is looked up here and never leaves main.
+  // The renderer may pass an unsaved draft; the stored secret is looked up here and never leaves main,
+  // and it is only released to the base URL that is saved for that provider.
   handle("providers:listModels", (cfgRaw: unknown) => {
     const cfg = obj(cfgRaw, "provider") as unknown as ProviderConfig;
     if (cfg.kind === "freellmapi") {
       const draft = parseFreeLlmDraft(cfgRaw);
       return listModels(draft, freeLlmKey(draft));
     }
-    return listModels(cfg, d.settings.getSecret(str(cfg.id, "provider id", 200)));
+    const draft = parseProviderDraft(cfgRaw);
+    return listModels(draft, apiKey(draft));
   });
   handle("providers:detectLocal", () => detectLocalServers());
+
+  /* Unified discovery and tests for API providers (Anthropic, OpenAI-compatible, OpenCode Zen / Go). */
+  const apiKey = (draft: ProviderConfig) => keyForDraft(d.settings.get().providers, draft, (id) => d.settings.getSecret(id));
+  const openCodeResolver = (draft: ProviderConfig, key: string | undefined) => (signal: AbortSignal) => d.catalogs.findModel(draft, key, signal);
+  handle("providers:catalog", (raw: unknown) => {
+    const draft = parseProviderDraft(raw);
+    if (!isApiKind(draft.kind)) throw new Error("This provider has no model list; enter the model name manually.");
+    return d.catalogs.refresh(draft, apiKey(draft));
+  });
+  handle("providers:cachedCatalog", (raw: unknown) => {
+    const draft = parseProviderDraft(raw);
+    return isApiKind(draft.kind) ? d.catalogs.cached(draft) : null;
+  });
+  const unifiedTest = async (raw: unknown, kind: ProviderTestResult["kind"]): Promise<ProviderTestResult> => {
+    const draft = parseProviderDraft(raw);
+    const started = Date.now();
+    let key: string | undefined;
+    try {
+      key = apiKey(draft);
+    } catch (err) {
+      return testResultFromError(err, started, kind, draft.model || undefined);
+    }
+    if (kind === "connection") return testConnection(draft, key, isApiKind(draft.kind) ? d.catalogs : null);
+    const opts = { cfg: draft, apiKey: key, openCodeModel: openCodeResolver(draft, key), cwd: app.getPath("temp") };
+    return kind === "model" ? testSelectedModel(opts) : testToolSupport(opts);
+  };
+  // Explicit, user-clicked actions only. Connection is token-free; model and tools send one tiny request.
+  handle("providers:testConnection", (raw: unknown) => unifiedTest(raw, "connection"));
+  handle("providers:testModel", (raw: unknown) => unifiedTest(raw, "model"));
+  handle("providers:testTools", (raw: unknown) => unifiedTest(raw, "tools"));
 
   /* FreeLLMAPI: the renderer sends a draft; the key stays here and only goes to the saved base URL. */
   const freeLlmKey = (draft: ProviderConfig) => freeLlmKeyFor(d.settings.get().providers, draft, (id) => d.settings.getSecret(id));

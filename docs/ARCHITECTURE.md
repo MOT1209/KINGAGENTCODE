@@ -111,3 +111,12 @@ The REA panel offers guided analyses (application overview, Electron/JS app, fea
 | Team skills / maintainability | One language (TypeScript) end to end | TypeScript + Rust |
 
 Since KingAgent must run REA, a Node runtime is required either way; Electron provides it with less moving parts.
+
+## Provider ecosystem (Gate 4J)
+
+- `ProviderKind` adds `opencode-zen` and `opencode-go`. `OpenCodeSession` (`src/main/agent/providers/opencode.ts`) resolves the selected model from the catalog cache, then delegates to the existing transport for the model's wire: `OpenAICompatibleSession`, `OpenAIResponsesSession` or `AnthropicSession`. No transport code is duplicated. Its saved state is `{wire, state}`.
+- `src/main/modelDiscovery.ts` contains the unified discovery (Anthropic SDK, OpenAI `/models` with pagination, OpenCode catalogs), the `ModelCatalogCache` (`model-catalog.json` in userData), the key-release rule `keyForDraft`, and the unified tests (`testConnection`, `testSelectedModel`, `testToolSupport`).
+- `src/main/httpJson.ts` is a guarded JSON GET: manual redirects, a size cap, timeouts and sanitized errors.
+- `src/shared/modelCatalog.ts` holds the `CatalogModel` type, pricing classes, filters and status mapping. `src/shared/opencode.ts` holds the OpenCode constants, catalog parsing and the API-root guard.
+- Renderer: `catalogPicker.tsx` (`CatalogPicker`, `ProviderTests`) is used by every API provider. FreeLLMAPI keeps its own `ModelSelector`.
+- See `docs/MODEL_DISCOVERY.md` and `docs/OPENCODE.md`.

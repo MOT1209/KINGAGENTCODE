@@ -8,6 +8,8 @@ import { AgentManager } from "./agent/manager";
 import { ApprovalBroker } from "./approvals";
 import { registerIpc } from "./ipc";
 import { FreeLlmCatalogCache } from "./freellmapi";
+import { ModelCatalogCache } from "./modelDiscovery";
+import { setClientVersion } from "./opencode";
 import { McpManager } from "./mcp/manager";
 import { SessionStore } from "./sessions";
 import { SettingsStore } from "./settings";
@@ -173,6 +175,8 @@ if (!app.requestSingleInstanceLock()) {
     });
     const sessions = new SessionStore(path.join(userData, "sessions"));
     const freellm = new FreeLlmCatalogCache(path.join(userData, "freellmapi-catalog.json"));
+    const catalogs = new ModelCatalogCache(path.join(userData, "model-catalog.json"));
+    setClientVersion(app.getVersion());
     const log = new ToolLog(path.join(userData, "logs"), (entry) => send("log:entry", entry));
     const approvals = new ApprovalBroker(
       (req) => {
@@ -190,6 +194,7 @@ if (!app.requestSingleInstanceLock()) {
       getSettings: () => settings.get(),
       getSecret: (id) => settings.getSecret(id),
       freeLlmModel: (cfg) => freellm.findModel(cfg),
+      openCodeModel: (cfg, signal) => catalogs.findModel(cfg, settings.getSecret(cfg.id), signal),
       emit: (event) => send("agent:event", event),
     });
     const terminals = new TerminalManager(
@@ -212,7 +217,7 @@ if (!app.requestSingleInstanceLock()) {
     // In-app updates (installed app only): notify, download and install only on the user's click.
     const updates = new UpdateController(app.isPackaged ? autoUpdater : null, (s) => send("update:status", s));
 
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, info, updates });
+    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates });
     buildMenu();
     createSplash();
     mainWindow = createMainWindow();

@@ -99,3 +99,14 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | MCP permission policies | per-tool overrides and `mcpTools` permission routed through the approval broker (code review); ACP permission routing tested in `providers.test.ts` | PASS (code + tests) |
 | Process cancellation | `stability.test.ts` "kills a command when the task is cancelled"; `agent.e2e.test.ts` "cancels cleanly while waiting for approval"; REA orphan checks in `REA_RUNTIME_VALIDATION.md` | PASS |
 | Default test run after the changes | 106 tests: 98 passed, 0 failed, 8 skipped (opt-in) | PASS |
+
+## 10. Gate 4J recheck (2026-12-07)
+
+| Finding | Severity | Status |
+|---|---|---|
+| Keys in `x-api-key` / `api-key` headers followed cross-origin redirects. Node `fetch` keeps those headers; only `Authorization` is dropped. Affected OpenAI-compatible chat, the Responses API, the Anthropic SDK and model listing. A probe confirmed both headers reached a second server. | High | **Fixed.** Every keyed request uses `redirect: "manual"`, and a 3xx is reported as "set the final address". Tests: `modelDiscovery.test.ts` "redirects never forward the key" (discovery with bearer, x-api-key and api-key; chat; Responses; Anthropic SDK). |
+| Model listing sent the stored key to an *unsaved* draft base URL. | Medium | **Fixed.** `keyForDraft` releases the key only when the draft's kind and base URL match the saved provider. This now covers the catalog, all tests and listing. |
+| Non-2xx response bodies were shown verbatim and could echo the key. | Low | **Fixed.** `httpStatusError` reduces them to the message and scrubs the key and bearer tokens. |
+| OpenCode catalog rows name their own API base URL (external data). | — | **Mitigated by design.** A row is used only if its root is `https://opencode.ai` under the service's path, with no credentials, query, fragment or traversal. Other rows are unusable and the key is never sent. This is re-checked when the cache is loaded. Saved settings cannot set an OpenCode endpoint. |
+| Model-catalog cache file | — | No secrets stored. Untrusted on load: fields re-validated, pricing without its source downgraded, capped at 5,000 rows. |
+| Renderer exposure | — | New IPC (`providers:catalog`, `cachedCatalog`, `testConnection`, `testModel`, `testTools`) takes a draft config validated by `parseProviderDraft`, and returns only catalog rows and sanitized results; keys never cross IPC. |

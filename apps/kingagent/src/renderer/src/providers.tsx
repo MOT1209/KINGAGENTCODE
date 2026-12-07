@@ -25,6 +25,8 @@ import type { AnthropicFeatures, AuthStyle, ProviderConfig, Settings } from "../
 import { errorText, king, timeAgo } from "./api";
 import { Icon } from "./brand";
 import { ModelSelector } from "./modelSelector";
+import { CatalogPicker, ProviderTests } from "./catalogPicker";
+import { OPENCODE_SERVICES, serviceOfKind } from "../../shared/opencode";
 
 type Detected = Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>;
 
@@ -34,6 +36,8 @@ const KIND_LABEL: Record<ProviderConfig["kind"], string> = {
   "claude-cli": "Claude Code CLI",
   "acp-agent": "ACP agent",
   freellmapi: "FreeLLMAPI gateway",
+  "opencode-zen": "OpenCode Zen API",
+  "opencode-go": "OpenCode Go API",
 };
 
 const FEATURE_LABELS: Array<[keyof AnthropicFeatures, string]> = [
@@ -469,31 +473,17 @@ function Editor({
   const preset = findPreset(provider.presetId);
   const [keyInput, setKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
-  const [models, setModels] = useState<string[] | null>(null);
-  const [fetching, setFetching] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [headersText, setHeadersText] = useState(headersToText(provider.headers));
   const [bodyText, setBodyText] = useState(provider.extraBody ? JSON.stringify(provider.extraBody, null, 2) : "");
   const [bodyError, setBodyError] = useState<string | null>(null);
   const missing = unfilledPlaceholders(provider.baseUrl);
   const isFreeLlm = provider.kind === "freellmapi";
-  const usesKey = provider.kind === "anthropic" || provider.kind === "openai-compatible" || isFreeLlm;
+  const openCode = serviceOfKind(provider.kind);
+  /** Providers that use KingAgent's unified catalog picker and tests. */
+  const isApi = provider.kind === "anthropic" || provider.kind === "openai-compatible" || openCode !== null;
+  const usesKey = isApi || isFreeLlm;
   const features = provider.anthropicFeatures ?? (provider.baseUrl ? ANTHROPIC_COMPAT : ANTHROPIC_FULL);
-  const suggestions = [...new Set([...(preset?.models ?? []), ...(models ?? [])])];
-
-  const fetchModels = async () => {
-    setFetching(true);
-    setError(null);
-    try {
-      const list = await king.providers.listModels(provider);
-      setModels(list);
-      if (!provider.model && list[0]) onChange({ model: list[0] });
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setFetching(false);
-    }
-  };
 
   const storeKey = async (value: string | null) => {
     setError(null);
@@ -586,31 +576,29 @@ function Editor({
         </>
       )}
 
-      {provider.kind !== "acp-agent" && !isFreeLlm && (
+      {openCode && (
+        <div className="faint" style={{ fontSize: 12, marginBottom: 10, overflowWrap: "anywhere" }}>
+          Endpoint: <span className="mono">{OPENCODE_SERVICES[openCode].root}</span> (fixed). Each model is called over the API its catalog entry names.
+        </div>
+      )}
+
+      {provider.kind === "claude-cli" && (
         <label className="field">
           Model
-          <div className="row">
-            <input
-              type="text"
-              className="mono"
-              list={`models-${provider.id}`}
-              value={provider.model}
-              placeholder={provider.kind === "claude-cli" ? "(Claude Code default)" : "model id"}
-              onChange={(e) => onChange({ model: e.target.value.trim() })}
-            />
-            <datalist id={`models-${provider.id}`}>
-              {suggestions.map((m) => (
-                <option key={m} value={m} />
-              ))}
-            </datalist>
-            {usesKey && !isFreeLlm && (
-              <button className="btn" disabled={fetching || missing.length > 0} onClick={() => void fetchModels()} title="Ask the provider for its model list">
-                <Icon name="refresh" size={13} /> {fetching ? "Fetching…" : "Fetch models"}
-              </button>
-            )}
-          </div>
-          {models && <span className="faint">{models.length} models available — pick one from the list.</span>}
+          <input type="text" className="mono" value={provider.model} placeholder="(Claude Code default)" onChange={(e) => onChange({ model: e.target.value.trim() })} />
         </label>
+      )}
+
+      {isApi && (
+        <>
+          <ProviderTests provider={provider} />
+          <CatalogPicker
+            provider={provider}
+            suggestions={preset?.models ?? []}
+            autoLoad={openCode !== null}
+            onSelect={(id, model) => onChange({ model: id, ...(model?.contextWindow ? { contextLimit: model.contextWindow } : {}) })}
+          />
+        </>
       )}
 
       {usesKey && (
@@ -661,7 +649,7 @@ function Editor({
         </>
       )}
 
-      {usesKey && (
+      {usesKey && !openCode && (
         <details style={{ marginBottom: 12 }}>
           <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
             Advanced: extra headers{provider.kind === "openai-compatible" ? " and request body" : ""}

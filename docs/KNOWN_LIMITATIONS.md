@@ -44,3 +44,13 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 - **MCP server `env` values** are encrypted with DPAPI since Gate 4G (automatic migration); they stay in plain `settings.json` only when OS encryption is unavailable (the UI says so). **`v0.1.0` stores them in plain text.**
 - **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); verified in a locally installed build from `main`. **`v0.1.0` shows them.**
 - Starting the executable with `--remote-debugging-port` or `--inspect` exposes the UI / the main process to processes of the same user (fix planned: Electron fuse).
+
+## Gate 4J (providers, discovery, OpenCode)
+
+- **OpenCode Zen/Go not validated with a real key.** No key was available. Completions over each wire (chat-completions, responses, messages) are covered by offline tests only. The public catalogs and the invalid-key rejection were validated live.
+- **OpenCode free models:** classed *Trial*, never *Free*. Zen's free models are documented as OpenCode-client-only and may be refused for KingAgent. KingAgent is not on OpenCode Go's validated-client list.
+- **Google-only models** (OpenCode `generate-content`/`interactions`) cannot be used: KingAgent has no Gemini transport. They are listed as not usable.
+- **Pricing** is known only where the provider reports it (OpenRouter-style `/models`, OpenCode catalog, FreeLLMAPI's own catalog). Anthropic, OpenAI and most OpenAI-compatible servers report none, so their models show *Unknown*.
+- **Tool test "unverified"** means the model answered without calling the test tool. It does not prove the model lacks tool support.
+- **The UI was not inspected visually** in Gate 4J (no UI automation was available in the session). The picker and test panel are covered by typecheck and build only.
+- **Live tests for Anthropic, OpenAI-compatible and FreeLLMAPI with real keys** were not run: no credentials.

@@ -19,6 +19,7 @@ import type {
 } from "../shared/types";
 import type { UpdateStatus } from "../shared/update";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
+import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -55,6 +56,12 @@ const api = {
     listModels: (cfg: ProviderConfig) => invoke<string[]>("providers:listModels", cfg),
     detectLocal: () =>
       invoke<Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>>("providers:detectLocal"),
+    /** Full catalog with metadata (refreshes; on failure returns the saved copy with refreshError). */
+    catalog: (cfg: ProviderConfig) => invoke<CatalogView>("providers:catalog", cfg),
+    cachedCatalog: (cfg: ProviderConfig) => invoke<CatalogView | null>("providers:cachedCatalog", cfg),
+    testConnection: (cfg: ProviderConfig) => invoke<ProviderTestResult>("providers:testConnection", cfg),
+    testModel: (cfg: ProviderConfig) => invoke<ProviderTestResult>("providers:testModel", cfg),
+    testTools: (cfg: ProviderConfig) => invoke<ProviderTestResult>("providers:testTools", cfg),
   },
   freellmapi: {
     testConnection: (cfg: ProviderConfig) => invoke<ConnectionResult>("freellmapi:testConnection", cfg),

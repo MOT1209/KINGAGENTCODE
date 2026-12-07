@@ -4,6 +4,12 @@
 
 `main` at `9cd15d8` ("Gate 4I.1 phase 2"), which includes v0.2.0 (`b8f7aa0`). Phases 3–7 are uncommitted changes on top of it. Nothing was pushed and no release was published.
 
+> **Corrections (Gate 4J, 2026-12-07).**
+> 1. *Commit status:* phases 3–7 were later committed as `b11a2b6`. That commit is on `origin/main` and is part of the `v0.3.0` tag (`76f83bd`, "Release 0.3.0"). "Uncommitted" and "no release" above were true when this was written and are now outdated.
+> 2. *Scope of the security results (section 10):* "the key is released only to the saved provider and saved URL" and "does not follow redirects" applied to **FreeLLMAPI only**. Anthropic, OpenAI-compatible and Responses requests and model listing still followed redirects, and `x-api-key` / `api-key` keys survive a cross-origin redirect in Node's `fetch`. Model listing could also send the stored key to an unsaved draft URL. Both are fixed in Gate 4J (`docs/GATE4J_FINAL_REPORT.md`).
+> 3. *Test counts:* at `76f83bd` (v0.3.0) the suite measured **257 passed, 15 skipped** (15 files). Section 13's 249 / 15 describes the earlier tree.
+> 4. *Section 8:* the FreeLLMAPI live suite still has no recorded run with a real key. Gate 4J ran only the new key-free check (a fake key against the local desktop app, which returned `auth-failed`, HTTP 401).
+
 ## 2. Audit findings (Phase 1)
 
 FreeLLMAPI was already a separate provider kind (`freellmapi`) with its own session (`FreeLlmApiSession`), catalog client, cache and settings section. Gaps found:

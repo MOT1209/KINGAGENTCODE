@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderKind } from "../../../shared/types";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { errorDetail } from "../../freellmapi";
 
 interface OaiToolCall {
   id: string;
@@ -109,6 +110,19 @@ export function requestHeaders(cfg: ProviderConfig, apiKey: string | undefined):
   return headers;
 }
 
+/**
+ * A readable, key-free error for a non-2xx response of an OpenAI-style endpoint.
+ * Server text is reduced to its message and scrubbed of the key and bearer tokens.
+ */
+export function httpStatusError(label: string, status: number, body: string, apiKey: string | undefined): ProviderError {
+  const detail = errorDetail(body, apiKey);
+  if (status >= 300 && status < 400) {
+    return new ProviderError(`${label} redirected the request (HTTP ${status}). Set the final address as the base URL; KingAgent does not send your key to redirects.`);
+  }
+  if (status === 401 || status === 403) return new ProviderError(`${label} rejected the API key (HTTP ${status}).${detail ? ` ${detail}` : ""}`);
+  return new ProviderError(`${label} returned HTTP ${status}${detail ? `: ${detail}` : "."}`);
+}
+
 export function parseToolArguments(raw: string): unknown {
   try {
     return JSON.parse(raw);
@@ -170,18 +184,20 @@ export class OpenAICompatibleSession implements ProviderSession {
   /** Checks before any request; throw a ProviderError to refuse the turn. */
   protected beforeTurn(_tools: TurnArgs["tools"]): void {}
 
-  /** Base URL (without /chat/completions), headers and redirect policy for the request. */
+  /**
+   * Base URL (without /chat/completions), headers and redirect policy for the request.
+   * Redirects are never followed: fetch keeps x-api-key / api-key headers on a cross-origin
+   * redirect, which would hand the key to another host.
+   */
   protected requestTarget(): { base: string; headers: Record<string, string>; redirect?: RequestRedirect } {
     const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
     if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
-    return { base, headers: requestHeaders(this.cfg, this.apiKey) };
+    return { base, headers: requestHeaders(this.cfg, this.apiKey), redirect: "manual" };
   }
 
   /** The error for a non-2xx response; `body` is the raw response text. */
   protected httpError(status: number, body: string): ProviderError {
-    const detail = body.slice(0, 600);
-    if (status === 401 || status === 403) return new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${status}). ${detail}`);
-    return new ProviderError(`${this.cfg.label} returned HTTP ${status}: ${detail}`);
+    return httpStatusError(this.cfg.label, status, body, this.apiKey);
   }
 
   /** An in-stream error frame to raise instead of continuing; generic providers ignore such frames. */

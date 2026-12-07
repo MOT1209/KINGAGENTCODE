@@ -9,6 +9,7 @@ import type {
 } from "../../shared/types";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import type { FreeLlmModel } from "../../shared/freellmapi";
+import type { CatalogModel } from "../../shared/modelCatalog";
 import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
@@ -37,6 +38,8 @@ export interface AgentDeps {
   getSecret: (providerId: string) => string | undefined;
   /** FreeLLMAPI: cached catalog entry of the provider's selected model (capabilities). */
   freeLlmModel?: (cfg: ProviderConfig) => FreeLlmModel | undefined;
+  /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
+  openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
 }
 
@@ -171,6 +174,8 @@ export class AgentManager {
     }
     l.provider = createProviderSession(cfg, this.deps.getSecret(cfg.id), l.record.native, {
       freeLlmModel: this.deps.freeLlmModel ? () => this.deps.freeLlmModel!(cfg) : undefined,
+      openCodeModel: this.deps.openCodeModel ? (signal) => this.deps.openCodeModel!(cfg, signal) : undefined,
+      sessionId: l.record.id,
     });
     l.providerFingerprint = fp;
     l.record.providerId = cfg.id;

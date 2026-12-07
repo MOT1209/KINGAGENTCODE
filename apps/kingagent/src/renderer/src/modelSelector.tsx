@@ -178,7 +178,14 @@ export function ModelSelector({
         Models
       </h4>
       <div className="row" style={{ marginBottom: 8 }}>
-        <input type="text" placeholder="Search by id, name or provider" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="text" placeholder="Search by id, name or provider" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search models" style={{ minWidth: 0 }} />
+        <button
+          className={`btn ${filter === "free" ? "primary" : ""}`}
+          onClick={() => setFilter("free")}
+          title="Only models with verified zero pricing or a verified free tier (FreeLLMAPI's own catalog). Unknown pricing is never treated as free."
+        >
+          Find free models
+        </button>
         <button className="btn" disabled={refreshing} onClick={onRefresh} title="Fetch the catalog again">
           <Icon name="refresh" size={13} /> {refreshing ? "Refreshing…" : "Refresh"}
         </button>

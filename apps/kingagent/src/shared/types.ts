@@ -1,6 +1,10 @@
 // Types shared by the main process, the preload bridge and the renderer.
 
-export type ProviderKind = "anthropic" | "openai-compatible" | "claude-cli" | "acp-agent" | "freellmapi";
+/**
+ * opencode-zen / opencode-go: the hosted OpenCode model APIs (pay-as-you-go / subscription).
+ * Not the opencode CLI, which runs as an "acp-agent".
+ */
+export type ProviderKind = "anthropic" | "openai-compatible" | "claude-cli" | "acp-agent" | "freellmapi" | "opencode-zen" | "opencode-go";
 export type Effort = "low" | "medium" | "high" | "xhigh" | "max";
 /** How the API key is sent. */
 export type AuthStyle = "bearer" | "x-api-key" | "api-key" | "none";

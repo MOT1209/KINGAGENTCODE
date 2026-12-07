@@ -39,6 +39,14 @@ export function migrateProvider(p: ProviderConfig): ProviderConfig {
     const base = normalizeFreeLlmBaseUrl(out.baseUrl);
     if (base.ok) out.baseUrl = base.url;
   }
+  if (out.kind === "opencode-zen" || out.kind === "opencode-go") {
+    // The endpoint is fixed by the service and each model's catalog entry; nothing user-set may redirect the key.
+    out.presetId ??= out.kind;
+    out.authStyle = "bearer";
+    delete out.baseUrl;
+    delete out.wire;
+    delete out.extraBody;
+  }
   if (out.disabled !== true) delete out.disabled;
   return out;
 }

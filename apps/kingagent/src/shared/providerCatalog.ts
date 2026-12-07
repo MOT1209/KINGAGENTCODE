@@ -1,6 +1,7 @@
 // Provider presets researched 2026-12-05 (see reports/AI providers for KingAgent.md).
 // Model IDs change fast: they are editable suggestions; use "Fetch models" where supported.
 import { FREELLMAPI_DEFAULT_TIMEOUT_MS, FREELLMAPI_DOCS_URL, FREELLMAPI_PRESET_ID, FREELLMAPI_SUGGESTED_BASE_URLS } from "./freellmapi";
+import { OPENCODE_GO_PRESET_ID, OPENCODE_SERVICES, OPENCODE_ZEN_PRESET_ID } from "./opencode";
 import type { AnthropicFeatures, AuthStyle, OpenAIWire, ProviderConfig, ProviderKind } from "./types";
 
 export type ProviderCategory = "api" | "gateway" | "platform" | "cloud" | "asia" | "subscription" | "local" | "custom";
@@ -216,6 +217,44 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
     docsUrl: FREELLMAPI_DOCS_URL,
     notes:
       "A gateway you install and run yourself: it routes requests over the upstream provider keys you add in its dashboard. Use the unified API key from its Keys page. Not every model it lists is free or usable right now.",
+  },
+
+  {
+    presetId: OPENCODE_ZEN_PRESET_ID,
+    category: "gateway",
+    name: "OpenCode Zen (pay-as-you-go)",
+    kind: "opencode-zen",
+    authStyle: "bearer",
+    needsKey: true,
+    // No hardcoded catalog: models, their API and pricing come from GET /inference/v1/models.
+    models: [],
+    modelList: true,
+    maxTokens: 16_000,
+    contextLimit: 200_000,
+    docsUrl: OPENCODE_SERVICES.zen.docsUrl,
+    keyUrl: OPENCODE_SERVICES.zen.keyUrl,
+    notes:
+      "OpenCode's hosted model API, billed per request from your OpenCode console balance. Each model is called over the API its catalog entry names (Chat Completions, Responses or Anthropic Messages). Gemini, image and embedding models are listed but cannot be used here. Not the opencode CLI — that is the “opencode” ACP agent.",
+    terms:
+      "OpenCode documents its free Zen models as for the OpenCode client only; KingAgent marks them and does not offer them as free. KingAgent identifies itself with its own User-Agent.",
+  },
+  {
+    presetId: OPENCODE_GO_PRESET_ID,
+    category: "gateway",
+    name: "OpenCode Go (subscription)",
+    kind: "opencode-go",
+    authStyle: "bearer",
+    needsKey: true,
+    models: [],
+    modelList: true,
+    maxTokens: 16_000,
+    contextLimit: 200_000,
+    docsUrl: OPENCODE_SERVICES.go.docsUrl,
+    keyUrl: OPENCODE_SERVICES.go.keyUrl,
+    notes:
+      "OpenCode's subscription plan (Go / Go Plus / Go Teams). Usage draws from the plan's 5-hour, weekly and monthly allowances; Test connection shows them. Models and their APIs come from GET /inference/go/v1/models.",
+    terms:
+      "OpenCode Go is designed for OpenCode and similar coding agents and monitors abuse. KingAgent sends its own User-Agent and one stable x-opencode-session id per conversation, as OpenCode asks; it is not on OpenCode's list of validated clients.",
   },
 
   /* ---------- inference platforms & routers ---------- */

@@ -194,3 +194,15 @@ npm test                                   # 81 tests, REA runtime skipped
 $env:KINGAGENT_REA_TEST = "1"; npx vitest run tests/rea.runtime.test.ts   # real REA
 npm run build
 ```
+
+## 8. Gate 4J (2026-12-07)
+
+Base commit `76f83bd` plus the uncommitted Gate 4J changes. Full numbers and commands are in `docs/GATE4J_FINAL_REPORT.md`.
+
+| Command | Result |
+|---|---|
+| `npm run typecheck` | exit 0 |
+| `npm test` | 18 files (14 passed, 4 skipped); 330 tests: **308 passed, 22 skipped (opt-in live), 0 failed**. Baseline at `76f83bd`: 257 passed, 15 skipped. |
+| `npm run build` | exit 0 |
+| `KINGAGENT_REA_TEST=1 npx vitest run tests/rea.runtime.test.ts` | 4 passed |
+| `KINGAGENT_LIVE_OPENCODE=1 KINGAGENT_LIVE_FREELLMAPI_URL=http://127.0.0.1:31415/v1 npx vitest run tests/opencode.live.test.ts tests/freellmapi.live.test.ts` | 5 passed (live, no credentials), 8 skipped (need keys) |

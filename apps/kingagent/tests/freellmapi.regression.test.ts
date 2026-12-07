@@ -15,7 +15,9 @@ import { PROVIDER_PRESETS, findPreset, providerFromPreset } from "../src/shared/
 const MAIN_PRESET_COUNT = 59;
 const MAIN_PRESETS_SHA256 = "4d1fbaa16d03234f0574ba28d57583e3ccd4476e444bac4a175e21f0a27ca0a9";
 
-const existing = PROVIDER_PRESETS.filter((p) => p.presetId !== "freellmapi");
+// Presets added after 7f8ceee: FreeLLMAPI (Gate 4I), OpenCode Zen and Go (Gate 4J). Everything else must be untouched.
+const ADDED_LATER = new Set(["freellmapi", "opencode-zen", "opencode-go"]);
+const existing = PROVIDER_PRESETS.filter((p) => !ADDED_LATER.has(p.presetId));
 
 describe("existing providers are unchanged", () => {
   it("keeps every earlier preset byte-for-byte, in the same order", () => {

@@ -105,7 +105,8 @@ describe("auth styles", () => {
     expect(clientOptions({ ...a, authStyle: "api-key", baseUrl: "https://h" }, "k")).toMatchObject({ apiKey: "k", defaultHeaders: { "api-key": "k" } });
     // A third-party URL without a key must never pick up ANTHROPIC_API_KEY from the environment.
     expect(clientOptions({ ...a, baseUrl: "http://localhost:11434" }, undefined).apiKey).toBe("kingagent-no-key");
-    expect(clientOptions(a, undefined)).toEqual({});
+    // Gate 4J: redirects are never followed (fetch would keep x-api-key across origins).
+    expect(clientOptions(a, undefined)).toEqual({ fetchOptions: { redirect: "manual" } });
   });
 });
 

@@ -139,3 +139,14 @@ describe.skipIf(!enabled)("LIVE FreeLLMAPI", () => {
     expect(err?.message ?? "").not.toContain(KEY!);
   });
 });
+
+// Gate 4J: runs with only the URL set (no real key needed): a fake key must be rejected.
+describe.skipIf(!URL_)("LIVE FreeLLMAPI invalid-key check (URL only)", () => {
+  it("reports auth-failed for a fake key and never echoes it", async () => {
+    const fake = "freellmapi-kingagent-invalid-0000";
+    const { result: r } = await testFreeLlmConnection({ baseUrl: URL_ }, fake);
+    console.log(`[live] FreeLLMAPI fake key → ${r.outcome} (HTTP ${r.httpStatus ?? "-"})`);
+    expect(r.outcome).toBe("auth-failed");
+    expect(JSON.stringify(r)).not.toContain(fake);
+  }, T);
+});

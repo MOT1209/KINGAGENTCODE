@@ -1,5 +1,5 @@
 import type { ProviderConfig } from "../../../shared/types";
-import { requestHeaders, splitSse } from "./openaiCompatible";
+import { httpStatusError, requestHeaders, splitSse } from "./openaiCompatible";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 type InputItem = Record<string, unknown>;
@@ -136,15 +136,15 @@ export class OpenAIResponsesSession implements ProviderSession {
         headers: requestHeaders(this.cfg, this.apiKey),
         body: JSON.stringify(body),
         signal,
+        // Never follow redirects: fetch keeps api-key / x-api-key headers across origins.
+        redirect: "manual",
       });
     } catch (err) {
       if (signal.aborted) throw err;
       throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
     }
     if (!res.ok || !res.body) {
-      const detail = (await res.text().catch(() => "")).slice(0, 600);
-      if (res.status === 401 || res.status === 403) throw new ProviderError(`${this.cfg.label} rejected the API key (HTTP ${res.status}). ${detail}`);
-      throw new ProviderError(`${this.cfg.label} returned HTTP ${res.status}: ${detail}`);
+      throw httpStatusError(this.cfg.label, res.status, await res.text().catch(() => ""), this.apiKey);
     }
 
     const state: ResponsesStreamState = { completed: null, failure: null };

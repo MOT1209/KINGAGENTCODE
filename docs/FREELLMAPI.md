@@ -116,3 +116,8 @@ Under the selected model, **Test selected model** sends **one** tiny streamed re
 | Verified Free is empty | Click **Read free tiers** (desktop app). Server installs without the desktop sign-in keep Unknown. |
 | "cannot route … (HTTP 400)" | That routing mode is not available on your gateway. Use `auto`. |
 | "Save the provider first" | Test and fetch use the stored key only for the saved URL. Save after changing the URL. |
+
+## Gate 4J notes
+
+- The model panel has a **Find free models** button. It applies the *Verified free* filter, which shows only models FreeLLMAPI's own catalog reports as free or free tier; unknown pricing is never shown as free.
+- An opt-in live check that needs only the URL (`KINGAGENT_LIVE_FREELLMAPI_URL`) confirms that a fake key is rejected as `auth-failed`, and is not echoed back.

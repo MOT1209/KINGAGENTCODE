@@ -213,6 +213,15 @@ export function applyEdit(
   return { ok: true, content, count: replaceAll ? count : 1 };
 }
 
+/** Message when a file changed while its diff waited for approval; nothing is written then. */
+export const CHANGED_DURING_APPROVAL =
+  "The file changed on disk while this change waited for approval, so it was not written (that would discard the newer content). Read the file again and redo the change.";
+
+/** True when the file no longer has the content the approved diff was made from. */
+async function changedSince(abs: string, before: string | null): Promise<boolean> {
+  return (await readTextIfExists(abs)) !== before;
+}
+
 type GateResult = { ok: true; approved: boolean | null } | { ok: false; reason: string; approved: boolean | null };
 
 async function gate(mode: PermissionMode, req: Omit<ApprovalRequest, "id">, ctx: ToolContext): Promise<GateResult> {
@@ -347,6 +356,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const g = await proposeWrite(ctx, abs, before, after, before === null ? "Create file" : "Overwrite file");
         approved = g.approved;
         if (!g.ok) return deny(g.reason);
+        if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
         await writeTextAtomic(abs, after);
         return finish({
           content: `${before === null ? "Created" : "Wrote"} ${g.relPath} (${Buffer.byteLength(after)} bytes).`,
@@ -364,6 +374,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const g = await proposeWrite(ctx, abs, before, edit.content, "Edit file");
         approved = g.approved;
         if (!g.ok) return deny(g.reason);
+        if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
         await writeTextAtomic(abs, edit.content);
         return finish({ content: `Edited ${g.relPath} (${edit.count} replacement(s)).`, isError: false, status: "ok" });
       }

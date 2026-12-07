@@ -121,8 +121,11 @@ describe("MCP server management", () => {
 
 /* ---------- command runner ---------- */
 
+// These commands are PowerShell (the shell runShellCommand uses on Windows, KingAgent's target).
+const onWindows = process.platform === "win32";
+
 describe("command runner", () => {
-  it("captures output and exit codes", async () => {
+  it.skipIf(!onWindows)("captures output and exit codes", async () => {
     const ok = await runShellCommand("Write-Output kingagent-out", dir);
     expect(ok).toMatchObject({ exitCode: 0, timedOut: false, cancelled: false });
     expect(ok.output).toContain("kingagent-out");
@@ -130,14 +133,14 @@ describe("command runner", () => {
     expect(bad.exitCode).toBe(3);
   }, 30_000);
 
-  it("stops a command at its timeout", async () => {
+  it.skipIf(!onWindows)("stops a command at its timeout", async () => {
     const t0 = Date.now();
     const res = await runShellCommand("Start-Sleep -Seconds 30", dir, { timeoutMs: 1_500 });
     expect(res.timedOut).toBe(true);
     expect(Date.now() - t0).toBeLessThan(15_000);
   }, 30_000);
 
-  it("kills a command when the task is cancelled", async () => {
+  it.skipIf(!onWindows)("kills a command when the task is cancelled", async () => {
     const ac = new AbortController();
     setTimeout(() => ac.abort(), 800);
     const t0 = Date.now();
@@ -229,7 +232,7 @@ describe("git integration", { timeout: 30_000 }, () => {
 /* ---------- interactive terminal ---------- */
 
 describe("terminal", () => {
-  it("starts PowerShell in the workspace, runs input, and exits on kill", async () => {
+  it.skipIf(!onWindows)("starts PowerShell in the workspace, runs input, and exits on kill", async () => {
     let data = "";
     let exited = false;
     const tm = new TerminalManager(

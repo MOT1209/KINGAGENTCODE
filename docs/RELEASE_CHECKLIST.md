@@ -53,9 +53,10 @@ npm run dist:win          # → release\KingAgent-Setup-0.1.0.exe
 
 Releases are built and published by GitHub Actions (`.github/workflows/release.yml`). Do not upload installers by hand.
 
-1. Set `"version"` in `apps/kingagent/package.json` (and `package-lock.json` with `npm version <x.y.z> --no-git-tag-version`), commit and push to `main`.
-2. Tag and push: `git tag v<x.y.z>` then `git push origin v<x.y.z>`. The workflow refuses a tag that does not match `package.json`.
-3. The workflow runs typecheck and tests, builds `KingAgent-Setup-<x.y.z>.exe`, and publishes it as a **normal (non-draft, non-pre-release) GitHub release** with `latest.yml` and the `.blockmap`. Edit the release notes on GitHub afterwards; the app shows them as plain text.
+1. Set `"version"` in `apps/kingagent/package.json` (and `package-lock.json` with `npm version <x.y.z> --no-git-tag-version`), add the version to `CHANGELOG.md`, and merge to `main`.
+2. Tag the commit on `main` and push the tag: `git fetch origin && git tag v<x.y.z> origin/main` then `git push origin v<x.y.z>`. The workflow refuses a tag that does not match `package.json`. Check with `git ls-remote --tags origin v<x.y.z>` that the tag reached GitHub.
+3. The workflow runs typecheck and tests, creates **one** GitHub release for the tag (notes generated from merged pull requests), builds `KingAgent-Setup-<x.y.z>.exe`, and uploads it with `latest.yml` and the `.blockmap` as a **normal (non-draft, non-pre-release) release**. Do not create the release by hand first: the workflow's create step would fail. Edit the release notes on GitHub afterwards if needed; the app shows them as plain text.
+4. Check the release page: one release for the tag, three assets, and `latest.yml` naming the new version.
 
 In the installed app (`src/main/updater.ts`, electron-updater):
 

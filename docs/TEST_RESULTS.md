@@ -1,6 +1,32 @@
 # KingAgent — Test Results
 
-## Current status (re-measured in Gate 4G, 2026-12-06, revision `d529471`)
+## Current status — v0.3.1 (2026-12-07, revision `1f8b42c`)
+
+| Run | Result |
+|---|---|
+| Release workflow on Windows ([run 47917774096](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47917774096), tag `v0.3.1`) | typecheck, `npm test` (**321 passed, 23 skipped, 0 failed**; 19 files), build and installer: all green |
+| CI on `main` at `1f8b42c` ([run 47903282409](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47903282409)) | typecheck, tests, build and REA runtime tests: green |
+| Local, Linux | `npm test`: **318 passed, 26 skipped, 0 failed**. The 4 PowerShell tests in `stability.test.ts` are skipped off Windows; the file-mode test in `review.test.ts` is skipped on Windows. |
+
+| Suite | Tests | Default run | Notes |
+|---|---|---|---|
+| `core.test.ts` | 32 | yes | tools, approvals, path guard |
+| `stability.test.ts` | 31 | yes | MCP, commands, git, terminal, providers; 4 PowerShell tests run on Windows only |
+| `providers.test.ts` | 20 | yes | |
+| `fixes.test.ts` | 11 | yes | Gate 3 regressions, IPC validation |
+| `agent.e2e.test.ts` | 4 | yes | |
+| `updater.test.ts` | 8 | yes | in-app updates (0.3.0) |
+| `review.test.ts` | 14 | yes | repository-review fixes (0.3.1): git config, approval race, search time limit, IPC sender, file mode |
+| `modelDiscovery.test.ts` | 26 | yes | Gate 4J |
+| `opencode.test.ts` | 25 | yes | Gate 4J |
+| `freellmapi*.test.ts` (6 files) | 152 | yes (1 skipped) | Gate 4I / 4I.1 |
+| `rea.runtime.test.ts` | 4 | no (`KINGAGENT_REA_TEST=1`) | real REA server; runs in CI |
+| `providers.live.test.ts`, `opencode.live.test.ts`, `freellmapi.live.test.ts` | 17 | no (`KINGAGENT_LIVE_*`) | real providers |
+| **Total** | **344** | | |
+
+History of the default-suite totals: Gate 4G 98 → v0.3.0 257 → Gate 4J 308 → v0.3.1 321 on Windows. Sections below are historical and keep their own numbers.
+
+## Gate 4G status (2026-12-06, revision `d529471`)
 
 | Suite | Tests | Runs by default | Result |
 |---|---|---|---|
@@ -13,7 +39,7 @@
 | `providers.live.test.ts` (opt-in, `KINGAGENT_LIVE_*`, real model) | 4 | no | Ollama 3/3, Claude Code CLI 1/1 PASS; ACP BLOCKED (`PROVIDER_VALIDATION.md`) |
 | **Total** | **106** | **98** | `npm test`: **98 passed, 0 failed, 8 skipped** (local, Gate 4G Phase 9). CI run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) ran the earlier 108/100 set, all green |
 
-History of the totals: Gate 2 baseline 84 → Gate 3 95 (92 default + 3 REA) → Gate 4F 96 (93 + 3; Gemini thought-signature test) → Gate 4G 108 (100 + 8) → after the Phase 9 correction 106 (98 + 8; net Gate 4G additions: +5 security, +1 REA runtime, +4 live provider). Sections below are historical and keep their own numbers.
+History of the Gate 2–4G totals: Gate 2 baseline 84 → Gate 3 95 (92 default + 3 REA) → Gate 4F 96 (93 + 3; Gemini thought-signature test) → Gate 4G 108 (100 + 8) → after the Phase 9 correction 106 (98 + 8; net Gate 4G additions: +5 security, +1 REA runtime, +4 live provider). Sections below are historical and keep their own numbers.
 
 ---
 

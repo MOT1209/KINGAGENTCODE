@@ -22,7 +22,9 @@ import {
   type FreeLlmCatalogView,
 } from "../../shared/freellmapi";
 import type { AnthropicFeatures, AuthStyle, ProviderConfig, Settings } from "../../shared/types";
-import { errorText, king, timeAgo } from "./api";
+import { errorText, king } from "./api";
+import { useT } from "./i18n";
+import type { MessageKey } from "../../shared/i18n";
 import { Icon } from "./brand";
 import { ModelSelector } from "./modelSelector";
 import { CatalogPicker, ProviderTests } from "./catalogPicker";
@@ -30,23 +32,9 @@ import { OPENCODE_SERVICES, serviceOfKind } from "../../shared/opencode";
 
 type Detected = Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>;
 
-const KIND_LABEL: Record<ProviderConfig["kind"], string> = {
-  anthropic: "Anthropic Messages",
-  "openai-compatible": "OpenAI-compatible",
-  "claude-cli": "Claude Code CLI",
-  "acp-agent": "ACP agent",
-  freellmapi: "FreeLLMAPI gateway",
-  "opencode-zen": "OpenCode Zen API",
-  "opencode-go": "OpenCode Go API",
-};
+const kindKey = (k: ProviderConfig["kind"]) => `providers.kind.${k}` as MessageKey;
 
-const FEATURE_LABELS: Array<[keyof AnthropicFeatures, string]> = [
-  ["adaptiveThinking", "Adaptive thinking"],
-  ["effort", "Effort parameter"],
-  ["promptCaching", "Prompt caching"],
-  ["toolSearch", "Tool search for large MCP catalogs (REA)"],
-  ["eagerToolStreaming", "Eager tool-input streaming"],
-];
+const FEATURES: Array<keyof AnthropicFeatures> = ["adaptiveThinking", "effort", "promptCaching", "toolSearch", "eagerToolStreaming"];
 
 function headersToText(h: Record<string, string> | undefined): string {
   return Object.entries(h ?? {})
@@ -76,7 +64,6 @@ function openLink(url: string | undefined) {
 
 type Scope = FreeLlmCatalogScope;
 const LEVEL_CHIP: Record<ConnectionResult["level"], string> = { success: "ok", warning: "warn", danger: "err" };
-const LEVEL_WORD: Record<ConnectionResult["level"], string> = { success: "Connected", warning: "Warning", danger: "Failed" };
 
 function useFreeLlmCatalog(provider: ProviderConfig) {
   const [views, setViews] = useState<Partial<Record<Scope, FreeLlmCatalogView>>>({});
@@ -132,6 +119,7 @@ function useFreeLlmCatalog(provider: ProviderConfig) {
 }
 
 function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; catalog: ReturnType<typeof useFreeLlmCatalog> }) {
+  const { t, ago } = useT();
   const [result, setResult] = useState<ConnectionResult | null>(null);
   const [testing, setTesting] = useState(false);
   const testTicket = useRef(0);
@@ -148,8 +136,8 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
         level: "ok",
         message:
           r.catalogModels === 0
-            ? `Read ${r.rows} catalog rows. Fetch all models to apply them.`
-            : `Classified ${r.classified} of ${r.catalogModels} models from FreeLLMAPI's catalog (${r.rows} rows). The rest stay Unknown.`,
+            ? t("freellm.tiersRows", { rows: r.rows })
+            : t("freellm.tiersClassified", { classified: r.classified, total: r.catalogModels, rows: r.rows }),
       });
       for (const scope of ["all", "available"] as const) {
         void king.freellmapi.cachedModels(provider, scope).then((v) => v && catalog.setViews((x) => ({ ...x, [scope]: v })));
@@ -179,24 +167,24 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
 
   return (
     <div className="card" style={{ marginBottom: 12 }}>
-      <h3>Connection</h3>
+      <h3>{t("freellm.connection")}</h3>
       <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
-        <button className="btn" disabled={testing} onClick={() => void test()} title="One authenticated GET /v1/models. No completion is sent and no tokens are used.">
-          {testing ? "Testing…" : "Test connection"}
+        <button className="btn" disabled={testing} onClick={() => void test()} title={t("freellm.testConnectionHint")}>
+          {testing ? t("common.testing") : t("freellm.testConnection")}
         </button>
-        <button className="btn" disabled={busy.all} onClick={() => void fetchScope("all")} title="GET /v1/models: every model in the catalog, including ones you cannot call yet">
-          <Icon name="refresh" size={13} /> {busy.all ? "Fetching…" : "Fetch all models"}
+        <button className="btn" disabled={busy.all} onClick={() => void fetchScope("all")} title={t("freellm.fetchAllHint")}>
+          <Icon name="refresh" size={13} /> {busy.all ? t("common.fetching") : t("freellm.fetchAll")}
         </button>
-        <button className="btn" disabled={busy.available} onClick={() => void fetchScope("available")} title="GET /v1/models?available=true: models that have an enabled upstream key">
-          <Icon name="refresh" size={13} /> {busy.available ? "Fetching…" : "Fetch available models"}
+        <button className="btn" disabled={busy.available} onClick={() => void fetchScope("available")} title={t("freellm.fetchAvailableHint")}>
+          <Icon name="refresh" size={13} /> {busy.available ? t("common.fetching") : t("freellm.fetchAvailable")}
         </button>
         <button
           className="btn"
           disabled={tiers.busy}
           onClick={() => void readFreeTiers()}
-          title="FreeLLMAPI desktop app only: signs in locally for a moment, reads the free-tier budget of each model from FreeLLMAPI's own catalog (GET /api/models), then signs out. Nothing is stored except the budgets."
+          title={t("freellm.readTiersHint")}
         >
-          {tiers.busy ? "Reading…" : "Read free tiers"}
+          {tiers.busy ? t("freellm.readingTiers") : t("freellm.readTiers")}
         </button>
       </div>
       {tiers.message && (
@@ -206,42 +194,39 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
       )}
       {result && (
         <div className={`notice ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`} style={{ marginTop: 10 }}>
-          <span className={`chip ${LEVEL_CHIP[result.level]}`}>{LEVEL_WORD[result.level]}</span> {result.message}
+          <span className={`chip ${LEVEL_CHIP[result.level]}`}>{t(`freellm.level.${result.level}`)}</span> {result.message}
           {result.notes.map((n) => (
             <div key={n} className="faint" style={{ fontSize: 12, marginTop: 4 }}>
               {n}
             </div>
           ))}
           <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
-            Checked {timeAgo(result.checkedAt)}
+            {t("common.checked", { when: ago(result.checkedAt) })}
           </div>
         </div>
       )}
       {(["all", "available"] as const).map((scope) =>
         errors[scope] ? (
           <div key={scope} className="notice error" style={{ marginTop: 10 }}>
-            {scope === "all" ? "Fetch all models" : "Fetch available models"}: {errors[scope]}
+            {scope === "all" ? t("freellm.fetchAll") : t("freellm.fetchAvailable")}: {errors[scope]}
           </div>
         ) : views[scope]?.refreshError ? (
           <div key={scope} className="notice warn" style={{ marginTop: 10 }}>
-            Refresh failed ({views[scope]!.refreshError}). Showing the copy saved {timeAgo(views[scope]!.fetchedAt)}.
+            {t("freellm.refreshFailed", { error: views[scope]!.refreshError ?? "", when: ago(views[scope]!.fetchedAt) })}
           </div>
         ) : null,
       )}
       {counts && all && (
         <div className="row faint" style={{ fontSize: 12, marginTop: 10, flexWrap: "wrap", gap: 8 }}>
-          <span>{counts.models} models</span>
-          <span className="chip ok">{counts.ready} ready</span>
-          <span className="chip warn">{counts.needsKey} need a key</span>
-          <span className="chip err">{counts.exhausted} exhausted</span>
-          {counts.unknown > 0 && <span className="chip">{counts.unknown} unknown</span>}
-          <span>{counts.routers} routing modes</span>
-          <span>{counts.verifiedFree} verified free</span>
-          {views.available && <span>{views.available.models.filter((m) => m.entry === "model").length} available (keyed)</span>}
-          <span>
-            · {all.fromCache ? "saved copy from" : "fetched"} {timeAgo(all.fetchedAt)}
-            {all.fromCache ? " (may be out of date)" : ""}
-          </span>
+          <span>{t("freellm.countModels", { n: counts.models })}</span>
+          <span className="chip ok">{t("freellm.countReady", { n: counts.ready })}</span>
+          <span className="chip warn">{t("freellm.countNeedsKey", { n: counts.needsKey })}</span>
+          <span className="chip err">{t("freellm.countExhausted", { n: counts.exhausted })}</span>
+          {counts.unknown > 0 && <span className="chip">{t("freellm.countUnknown", { n: counts.unknown })}</span>}
+          <span>{t("freellm.countRouters", { n: counts.routers })}</span>
+          <span>{t("freellm.countFree", { n: counts.verifiedFree })}</span>
+          {views.available && <span>{t("freellm.countAvailable", { n: views.available.models.filter((m) => m.entry === "model").length })}</span>}
+          <span>{all.fromCache ? t("freellm.savedFrom", { when: ago(all.fetchedAt) }) : t("freellm.fetched", { when: ago(all.fetchedAt) })}</span>
         </div>
       )}
     </div>
@@ -259,6 +244,7 @@ function FreeLlmApiSection({
   onDisconnect: () => void;
   onDelete?: () => void;
 }) {
+  const { t } = useT();
   const catalog = useFreeLlmCatalog(provider);
   const shown = catalog.views.all ?? catalog.views.available;
 
@@ -272,20 +258,20 @@ function FreeLlmApiSection({
     <>
       <label className="check" style={{ marginBottom: 10 }}>
         <input type="checkbox" checked={!provider.disabled} onChange={(e) => onChange({ disabled: e.target.checked ? undefined : true })} />
-        Enabled
+        {t("common.enabled")}
       </label>
       <FreeLlmApiConnectionFields provider={provider} onChange={onChange} />
       <div className="row faint" style={{ fontSize: 12, marginBottom: 10, flexWrap: "wrap" }}>
-        <span>Unified API key: {provider.hasSecret ? "stored (encrypted)" : "not stored"}</span>
+        <span>{t("freellm.unifiedKey", { state: provider.hasSecret ? t("freellm.keyStored") : t("freellm.keyNotStored") })}</span>
         <span className="spacer" />
         {provider.hasSecret && (
-          <button className="btn sm" onClick={onDisconnect} title="Remove the stored key. The configuration and cached catalog stay.">
-            Disconnect
+          <button className="btn sm" onClick={onDisconnect} title={t("freellm.disconnectHint")}>
+            {t("freellm.disconnect")}
           </button>
         )}
         {onDelete && (
-          <button className="btn sm danger" onClick={onDelete} title="Remove this FreeLLMAPI configuration (its key and cached catalog are deleted on Save). Other providers and projects are not touched.">
-            Delete configuration
+          <button className="btn sm danger" onClick={onDelete} title={t("freellm.deleteConfigHint")}>
+            {t("freellm.deleteConfig")}
           </button>
         )}
       </div>
@@ -306,11 +292,12 @@ function FreeLlmApiSection({
 /* ---------- FreeLLMAPI connection settings ---------- */
 
 function FreeLlmApiConnectionFields({ provider, onChange }: { provider: ProviderConfig; onChange: (patch: Partial<ProviderConfig>) => void }) {
+  const { t } = useT();
   const check = normalizeFreeLlmBaseUrl(provider.baseUrl);
   return (
     <>
       <label className="field">
-        Base URL
+        {t("providers.baseUrl")}
         <input
           type="text"
           className="mono"
@@ -323,24 +310,24 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
         />
       </label>
       <div className="row faint" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, flexWrap: "wrap" }}>
-        Common setups:
+        {t("freellm.commonSetups")}
         {FREELLMAPI_SUGGESTED_BASE_URLS.map((s) => (
           <button key={s.url} className="btn sm" title={s.url} onClick={() => onChange({ baseUrl: s.url })}>
             {s.label}
           </button>
         ))}
-        <span>Your gateway may use another address or port.</span>
+        <span>{t("freellm.otherPort")}</span>
       </div>
       {!check.ok && <div className="notice error" style={{ marginBottom: 12 }}>{check.error}</div>}
       {check.ok && check.url !== provider.baseUrl && (
         <div className="faint" style={{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
-          Will be used as <span className="mono">{check.url}</span>
+          {t("freellm.usedAs", { url: check.url })}
         </div>
       )}
       {check.ok && check.warning && <div className="notice warn" style={{ marginBottom: 12 }}>{check.warning}</div>}
       <div className="grid-2">
         <label className="field">
-          Request timeout (seconds)
+          {t("freellm.timeout")}
           <input
             type="number"
             min={FREELLMAPI_MIN_TIMEOUT_MS / 1000}
@@ -352,7 +339,7 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
         <div>
           <label className="check" style={{ marginTop: 18 }}>
             <input type="checkbox" checked={provider.autoRefreshModels !== false} onChange={(e) => onChange({ autoRefreshModels: e.target.checked })} />
-            Refresh the model catalog automatically
+            {t("freellm.autoRefresh")}
           </label>
         </div>
       </div>
@@ -363,6 +350,7 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
 /* ---------- catalog picker ---------- */
 
 function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: { baseUrl: string; models: string[] }) => void; onCancel: () => void }) {
+  const { t, tx } = useT();
   const [query, setQuery] = useState("");
   const [detected, setDetected] = useState<Detected | null>(null);
   const [detecting, setDetecting] = useState(false);
@@ -388,33 +376,33 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
   return (
     <div>
       <div className="row" style={{ marginBottom: 12 }}>
-        <input type="text" autoFocus placeholder="Search providers" value={query} onChange={(e) => setQuery(e.target.value)} />
+        <input type="text" autoFocus placeholder={t("providers.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn" onClick={onCancel}>
-          Back
+          {t("common.back")}
         </button>
       </div>
       <div className="card" style={{ marginBottom: 14 }}>
         <div className="row">
           <Icon name="search" size={15} />
-          <b>Local servers</b>
+          <b>{t("providers.local")}</b>
           <span className="faint" style={{ fontSize: 12 }}>
-            Ollama, LM Studio, llama.cpp, Jan, vLLM…
+            {t("providers.localHint")}
           </span>
           <span className="spacer" />
           <button className="btn sm" disabled={detecting} onClick={() => void detect()}>
-            {detecting ? "Scanning…" : "Detect running servers"}
+            {detecting ? t("providers.scanning") : t("providers.detect")}
           </button>
         </div>
         {detected && (
           <div style={{ marginTop: 8 }}>
-            {detected.length === 0 && <div className="faint">No local server answered on its default port.</div>}
+            {detected.length === 0 && <div className="faint">{t("providers.noLocal")}</div>}
             {detected.map((d) => (
               <div key={d.baseUrl} className="list-item" style={{ padding: "6px 4px" }} onClick={() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models })}>
                 <span className="dot ok" />
                 <div className="grow">
                   <div className="title">{d.name}</div>
                   <div className="faint mono" style={{ fontSize: 11 }}>
-                    {d.baseUrl} · {d.models.length} model(s)
+                    {d.baseUrl} · {t("providers.modelsCount", { n: d.models.length })}
                   </div>
                 </div>
                 <Icon name="plus" size={14} />
@@ -426,17 +414,17 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
       {groups.map(([cat, presets]) => (
         <div key={cat} style={{ marginBottom: 14 }}>
           <h4 className="faint" style={{ margin: "0 0 6px", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
-            {CATEGORY_LABELS[cat]}
+            {tx(`providers.category.${cat}`, CATEGORY_LABELS[cat])}
           </h4>
           <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
             {presets.map((p) => (
-              <button key={p.presetId} className="btn" style={{ justifyContent: "flex-start", whiteSpace: "normal", textAlign: "left", height: "auto", padding: "8px 10px" }} onClick={() => onPick(p)}>
+              <button key={p.presetId} className="btn" style={{ justifyContent: "flex-start", whiteSpace: "normal", textAlign: "start", height: "auto", padding: "8px 10px" }} onClick={() => onPick(p)}>
                 <div>
                   <div style={{ fontWeight: 600 }}>
-                    {p.name} {p.terms && <span className="chip warn">terms</span>}
+                    {p.name} {p.terms && <span className="chip warn">{t("providers.terms")}</span>}
                   </div>
                   <div className="faint" style={{ fontSize: 11 }}>
-                    {KIND_LABEL[p.kind]}
+                    {t(kindKey(p.kind))}
                     {p.wire === "responses" ? " · Responses API" : ""}
                   </div>
                 </div>
@@ -470,6 +458,7 @@ function Editor({
   onRemove: () => void;
   onSecretsSaved: (saved: Settings) => void;
 }) {
+  const { t, tx } = useT();
   const preset = findPreset(provider.presetId);
   const [keyInput, setKeyInput] = useState("");
   const [showKey, setShowKey] = useState(false);
@@ -498,42 +487,42 @@ function Editor({
   return (
     <div>
       <div className="row" style={{ marginBottom: 10 }}>
-        <input type="text" value={provider.label} onChange={(e) => onChange({ label: e.target.value })} style={{ fontWeight: 600 }} />
+        <input type="text" dir="auto" value={provider.label} onChange={(e) => onChange({ label: e.target.value })} style={{ fontWeight: 600 }} />
         {isActive ? (
-          <span className="chip gold">active</span>
+          <span className="chip gold">{t("providers.active")}</span>
         ) : (
-          <button className="btn sm" disabled={provider.disabled} title={provider.disabled ? "Enable this provider first" : undefined} onClick={onActivate}>
-            Use this provider
+          <button className="btn sm" disabled={provider.disabled} title={provider.disabled ? t("providers.enableFirst") : undefined} onClick={onActivate}>
+            {t("providers.use")}
           </button>
         )}
-        {provider.disabled && <span className="chip warn">disabled</span>}
+        {provider.disabled && <span className="chip warn">{t("common.disabled")}</span>}
         {canRemove && (
-          <button className="icon-btn" title="Remove provider" onClick={onRemove}>
+          <button className="icon-btn" title={t("providers.removeProvider")} onClick={onRemove}>
             <Icon name="trash" size={15} />
           </button>
         )}
       </div>
       <div className="row faint" style={{ fontSize: 12, marginBottom: 10, flexWrap: "wrap" }}>
-        <span className="chip">{KIND_LABEL[provider.kind]}</span>
-        {preset && <span>{CATEGORY_LABELS[preset.category]}</span>}
+        <span className="chip">{t(kindKey(provider.kind))}</span>
+        {preset && <span>{tx(`providers.category.${preset.category}`, CATEGORY_LABELS[preset.category])}</span>}
         {preset?.docsUrl && (
           <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => openLink(preset.docsUrl)}>
-            Docs
+            {t("common.docs")}
           </a>
         )}
         {preset?.keyUrl && (
           <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => openLink(preset.keyUrl)}>
-            Get an API key
+            {t("providers.getKey")}
           </a>
         )}
       </div>
       {preset?.terms && (
         <div className="notice warn" style={{ marginBottom: 10 }}>
-          <b>Terms:</b> {preset.terms}
+          <b>{t("providers.termsLabel")}</b> <span dir="ltr">{preset.terms}</span>
         </div>
       )}
       {preset?.notes && (
-        <div className="notice" style={{ marginBottom: 12 }}>
+        <div className="notice" dir="ltr" style={{ marginBottom: 12 }}>
           {preset.notes}
         </div>
       )}
@@ -543,17 +532,17 @@ function Editor({
       {(provider.kind === "anthropic" || provider.kind === "openai-compatible") && (
         <>
           <label className="field">
-            Base URL{provider.kind === "anthropic" ? " (empty = api.anthropic.com)" : ""}
+            {provider.kind === "anthropic" ? t("providers.baseUrlAnthropic") : t("providers.baseUrl")}
             <input type="text" className="mono" value={provider.baseUrl ?? ""} onChange={(e) => onChange({ baseUrl: e.target.value.trim() || undefined })} />
           </label>
           {missing.length > 0 && (
             <div className="notice warn" style={{ marginTop: -6, marginBottom: 12 }}>
-              Replace {missing.map((m) => `{${m}}`).join(", ")} in the base URL.
+              {t("providers.replacePlaceholders", { names: missing.map((m) => `{${m}}`).join(", ") })}
             </div>
           )}
           <div className="grid-2">
             <label className="field">
-              Auth header
+              {t("providers.authHeader")}
               <select value={provider.authStyle ?? (provider.kind === "anthropic" ? "x-api-key" : "bearer")} onChange={(e) => onChange({ authStyle: e.target.value as AuthStyle })}>
                 <option value="bearer">Authorization: Bearer</option>
                 <option value="x-api-key">x-api-key</option>
@@ -563,7 +552,7 @@ function Editor({
             </label>
             {provider.kind === "openai-compatible" ? (
               <label className="field">
-                API
+                {t("providers.api")}
                 <select value={provider.wire ?? "chat-completions"} onChange={(e) => onChange({ wire: e.target.value as ProviderConfig["wire"] })}>
                   <option value="chat-completions">Chat Completions</option>
                   <option value="responses">Responses (GPT-6.x, xAI)</option>
@@ -578,14 +567,14 @@ function Editor({
 
       {openCode && (
         <div className="faint" style={{ fontSize: 12, marginBottom: 10, overflowWrap: "anywhere" }}>
-          Endpoint: <span className="mono">{OPENCODE_SERVICES[openCode].root}</span> (fixed). Each model is called over the API its catalog entry names.
+          {t("providers.endpoint", { root: OPENCODE_SERVICES[openCode].root })}
         </div>
       )}
 
       {provider.kind === "claude-cli" && (
         <label className="field">
-          Model
-          <input type="text" className="mono" value={provider.model} placeholder="(Claude Code default)" onChange={(e) => onChange({ model: e.target.value.trim() })} />
+          {t("providers.model")}
+          <input type="text" className="mono" value={provider.model} placeholder={t("providers.cliDefault")} onChange={(e) => onChange({ model: e.target.value.trim() })} />
         </label>
       )}
 
@@ -604,11 +593,11 @@ function Editor({
       {usesKey && (
         <div className="grid-2">
           <label className="field">
-            Max output tokens
+            {t("providers.maxTokens")}
             <input type="number" min={256} value={provider.maxTokens} onChange={(e) => onChange({ maxTokens: Number(e.target.value) || 0 })} />
           </label>
           <label className="field">
-            Context limit (tokens)
+            {t("providers.contextLimit")}
             <input type="number" min={1000} value={provider.contextLimit} onChange={(e) => onChange({ contextLimit: Number(e.target.value) || 0 })} />
           </label>
         </div>
@@ -617,21 +606,21 @@ function Editor({
       {provider.kind === "anthropic" && (
         <>
           <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
-            Anthropic features — turn off any that this endpoint rejects:
+            {t("providers.features")}
           </div>
           <div className="grid-2" style={{ marginBottom: 10 }}>
-            {FEATURE_LABELS.map(([key, label]) => (
+            {FEATURES.map((key) => (
               <label key={key} className="check" style={{ marginBottom: 4 }}>
                 <input type="checkbox" checked={features[key]} onChange={(e) => onChange({ anthropicFeatures: { ...features, [key]: e.target.checked } })} />
-                {label}
+                {t(`providers.feature.${key}`)}
               </label>
             ))}
           </div>
           {features.effort && (
             <label className="field">
-              Effort
+              {t("providers.effort")}
               <select value={provider.effort ?? ""} onChange={(e) => onChange({ effort: (e.target.value || undefined) as ProviderConfig["effort"] })}>
-                <option value="">model default</option>
+                <option value="">{t("providers.effortDefault")}</option>
                 <option value="low">low</option>
                 <option value="medium">medium</option>
                 <option value="high">high</option>
@@ -643,7 +632,7 @@ function Editor({
           {!provider.baseUrl && (
             <label className="check" style={{ marginBottom: 12 }}>
               <input type="checkbox" checked={provider.refusalFallback ?? false} onChange={(e) => onChange({ refusalFallback: e.target.checked })} />
-              Server-side refusal fallback (beta)
+              {t("providers.refusalFallback")}
             </label>
           )}
         </>
@@ -652,10 +641,10 @@ function Editor({
       {usesKey && !openCode && (
         <details style={{ marginBottom: 12 }}>
           <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
-            Advanced: extra headers{provider.kind === "openai-compatible" ? " and request body" : ""}
+            {provider.kind === "openai-compatible" ? t("providers.advancedBody") : t("providers.advanced")}
           </summary>
           <label className="field" style={{ marginTop: 8 }}>
-            Extra headers (Name: value per line)
+            {t("providers.extraHeaders")}
             <textarea
               className="mono"
               rows={3}
@@ -668,7 +657,7 @@ function Editor({
           </label>
           {provider.kind === "openai-compatible" && (
             <label className="field">
-              Extra JSON merged into every request (e.g. reasoning settings)
+              {t("providers.extraBody")}
               <textarea
                 className="mono"
                 rows={4}
@@ -682,7 +671,7 @@ function Editor({
                   }
                   try {
                     const parsed: unknown = JSON.parse(e.target.value);
-                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("Must be a JSON object.");
+                    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error(t("providers.mustBeObject"));
                     setBodyError(null);
                     onChange({ extraBody: parsed as Record<string, unknown> });
                   } catch (err) {
@@ -699,15 +688,15 @@ function Editor({
       {provider.kind === "claude-cli" && (
         <div className="grid-2">
           <label className="field">
-            Claude Code executable
-            <input type="text" value={provider.cliPath ?? "claude"} onChange={(e) => onChange({ cliPath: e.target.value })} />
+            {t("providers.cliPath")}
+            <input type="text" className="mono" value={provider.cliPath ?? "claude"} onChange={(e) => onChange({ cliPath: e.target.value })} />
           </label>
           <label className="field">
-            Claude Code permission mode
+            {t("providers.cliMode")}
             <select value={provider.cliPermissionMode ?? "default"} onChange={(e) => onChange({ cliPermissionMode: e.target.value as ProviderConfig["cliPermissionMode"] })}>
-              <option value="default">default (edits are refused in headless mode)</option>
-              <option value="acceptEdits">acceptEdits (Claude Code may edit files)</option>
-              <option value="plan">plan (read-only)</option>
+              <option value="default">{t("providers.cliMode.default")}</option>
+              <option value="acceptEdits">{t("providers.cliMode.acceptEdits")}</option>
+              <option value="plan">{t("providers.cliMode.plan")}</option>
             </select>
           </label>
         </div>
@@ -717,26 +706,26 @@ function Editor({
         <>
           <div className="grid-2">
             <label className="field">
-              Command
+              {t("providers.command")}
               <input type="text" className="mono" value={provider.command ?? ""} onChange={(e) => onChange({ command: e.target.value })} />
             </label>
             <label className="field">
-              Arguments (one per line)
+              {t("providers.args")}
               <textarea className="mono" rows={2} value={(provider.args ?? []).join("\n")} onChange={(e) => onChange({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
             </label>
           </div>
           <div className="notice" style={{ marginBottom: 12 }}>
-            The agent runs its own tools. Its permission requests open KingAgent's approval dialog and follow your Permissions settings.
+            {t("providers.acpNote")}
             {preset?.install && (
               <>
                 <br />
-                Install: <span className="mono">{preset.install}</span>
+                {t("providers.install")} <span className="mono">{preset.install}</span>
               </>
             )}
             {preset?.login && (
               <>
                 <br />
-                Sign in once in a terminal: <span className="mono">{preset.login}</span>
+                {t("providers.signIn")} <span className="mono">{preset.login}</span>
               </>
             )}
           </div>
@@ -745,36 +734,37 @@ function Editor({
 
       {usesKey && (
         <div className="card">
-          <h3>API key</h3>
+          <h3>{t("providers.apiKey")}</h3>
           <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>
-            {provider.hasSecret ? "A key is stored, encrypted with Windows DPAPI." : "No key stored."}{" "}
-            {provider.presetId === "anthropic" && !provider.hasSecret && "Without one, KingAgent uses ANTHROPIC_API_KEY or an `ant auth login` profile."}
-            {preset?.needsKey === false && !provider.hasSecret && "This server usually needs no key."}
+            {provider.hasSecret ? t("providers.keyStored") : t("providers.noKey")}{" "}
+            {provider.presetId === "anthropic" && !provider.hasSecret && t("providers.anthropicEnv")}
+            {preset?.needsKey === false && !provider.hasSecret && t("providers.noKeyNeeded")}
           </div>
-          {!encryptionAvailable && <div className="notice error">OS encryption is unavailable, so keys cannot be stored.</div>}
+          {!encryptionAvailable && <div className="notice error">{t("providers.noEncryption")}</div>}
           <div className="row">
             <input
               type={showKey ? "text" : "password"}
-              placeholder={isFreeLlm ? "Paste the unified key (dashboard → Keys)" : "Paste a new key"}
+              dir="ltr"
+              placeholder={isFreeLlm ? t("providers.pasteUnified") : t("providers.pasteKey")}
               value={keyInput}
               onChange={(e) => setKeyInput(e.target.value)}
               autoComplete="off"
               spellCheck={false}
             />
-            <button className="btn sm" disabled={!keyInput} onClick={() => setShowKey((v) => !v)} title="Show or hide the key you are typing (a stored key is never shown)">
-              {showKey ? "Hide" : "Show"}
+            <button className="btn sm" disabled={!keyInput} onClick={() => setShowKey((v) => !v)} title={t("providers.showKeyHint")}>
+              {showKey ? t("common.hide") : t("common.show")}
             </button>
             <button className="btn" disabled={!keyInput || !encryptionAvailable} onClick={() => void storeKey(keyInput)}>
-              Save key
+              {t("providers.saveKey")}
             </button>
             {provider.hasSecret && (
               <button className="btn danger" onClick={() => void storeKey(null)}>
-                Remove
+                {t("common.remove")}
               </button>
             )}
           </div>
           <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
-            A newly added provider must be saved (Save below) before its key can be used to fetch models.
+            {t("providers.saveFirst")}
           </div>
         </div>
       )}
@@ -798,6 +788,7 @@ export function ProvidersPane({
   setDraft: (fn: (d: Settings) => Settings) => void;
   encryptionAvailable: boolean;
 }) {
+  const { t } = useT();
   const [selected, setSelected] = useState(draft.activeProviderId);
   const [adding, setAdding] = useState(false);
   const provider = draft.providers.find((p) => p.id === selected) ?? draft.providers[0];
@@ -823,17 +814,17 @@ export function ProvidersPane({
     <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
       <div>
         <button className="btn primary sm" style={{ width: "100%", justifyContent: "center", marginBottom: 8 }} onClick={() => setAdding(true)}>
-          <Icon name="plus" size={13} /> Add provider
+          <Icon name="plus" size={13} /> {t("providers.add")}
         </button>
         {draft.providers.map((p) => (
           <div key={p.id} className={`list-item ${p.id === provider?.id ? "active" : ""}`} style={{ padding: "6px 8px", borderRadius: 8 }} onClick={() => setSelected(p.id)}>
             <span className={`dot ${p.id === draft.activeProviderId ? "ok" : ""}`} />
             <div className="grow">
-              <div className="title" style={{ fontSize: 12.5 }}>
+              <div className="title" dir="auto" style={{ fontSize: 12.5 }}>
                 {p.label}
               </div>
               <div className="faint" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                {p.model || KIND_LABEL[p.kind]}
+                {p.model || t(kindKey(p.kind))}
               </div>
             </div>
           </div>

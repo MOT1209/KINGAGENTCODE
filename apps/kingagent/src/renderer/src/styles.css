@@ -65,6 +65,36 @@ body {
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
+#root {
+  /* Settings → General → Text size. */
+  zoom: var(--font-scale, 1);
+}
+html[lang="ar"] body {
+  /* Segoe UI covers Arabic on Windows; Tahoma and Noto are fallbacks elsewhere. */
+  font-family: "Segoe UI", Tahoma, "Noto Sans Arabic", "Noto Naskh Arabic", system-ui, sans-serif;
+  line-height: 1.6;
+}
+html[lang="ar"] .panel-head,
+html[lang="ar"] .settings-pane h4 {
+  letter-spacing: 0 !important;
+}
+/* Code, paths, commands, keys and the terminal always read left to right. */
+code,
+pre,
+.mono,
+.codeview,
+.cmd-box,
+.terminal-host,
+.xterm {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+.codeview {
+  text-align: left;
+}
+[dir="rtl"] .flip-rtl {
+  transform: scaleX(-1);
+}
 code,
 pre,
 .mono,
@@ -329,7 +359,7 @@ label.check {
   gap: 4px;
   padding: 8px 0;
   background: var(--panel);
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
 }
 .activitybar button {
   position: relative;
@@ -354,7 +384,7 @@ label.check {
 .activitybar .badge {
   position: absolute;
   top: 4px;
-  right: 4px;
+  inset-inline-end: 4px;
   min-width: 14px;
   height: 14px;
   padding: 0 3px;
@@ -375,10 +405,10 @@ label.check {
   overflow: hidden;
 }
 .sidepanel {
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
 }
 .rightpanel {
-  border-left: 1px solid var(--border);
+  border-inline-start: 1px solid var(--border);
 }
 .panel-head {
   display: flex;
@@ -429,8 +459,9 @@ label.check {
   display: flex;
   align-items: center;
   gap: 6px;
-  padding: 0 10px 0 12px;
-  border-right: 1px solid var(--border);
+  padding-block: 0;
+  padding-inline: 12px 10px;
+  border-inline-end: 1px solid var(--border);
   color: var(--muted);
   cursor: pointer;
   white-space: nowrap;
@@ -517,7 +548,7 @@ label.check {
   gap: 2px;
 }
 .recent button {
-  text-align: left;
+  text-align: start;
   border: none;
   background: transparent;
   padding: 7px 8px;
@@ -537,7 +568,7 @@ label.check {
 }
 .steps {
   margin: 0;
-  padding-left: 18px;
+  padding-inline-start: 18px;
   color: var(--muted);
 }
 .steps li {
@@ -550,7 +581,7 @@ label.check {
   align-items: center;
   gap: 5px;
   height: 24px;
-  padding-right: 8px;
+  padding-inline-end: 8px;
   cursor: pointer;
   white-space: nowrap;
   color: var(--text);
@@ -568,6 +599,9 @@ label.check {
 }
 .tree-row .chev.open {
   transform: rotate(90deg);
+}
+[dir="rtl"] .chev:not(.open) {
+  transform: scaleX(-1);
 }
 .tree-row .name {
   overflow: hidden;
@@ -638,7 +672,10 @@ label.check {
   max-width: 82%;
   background: var(--panel-3);
   border: 1px solid var(--border);
-  border-radius: 14px 14px 4px 14px;
+  border-start-start-radius: 14px;
+  border-start-end-radius: 14px;
+  border-end-end-radius: 4px;
+  border-end-start-radius: 14px;
   padding: 9px 14px;
   white-space: pre-wrap;
   word-break: break-word;
@@ -659,8 +696,8 @@ label.check {
   margin-bottom: 2px;
 }
 .msg-thinking {
-  border-left: 2px solid var(--border-strong);
-  padding-left: 12px;
+  border-inline-start: 2px solid var(--border-strong);
+  padding-inline-start: 12px;
   color: var(--muted);
 }
 .msg-thinking summary {
@@ -792,7 +829,7 @@ label.check {
 .md ul,
 .md ol {
   margin: 0.35em 0;
-  padding-left: 1.5em;
+  padding-inline-start: 1.5em;
 }
 .md code {
   background: var(--panel-3);
@@ -818,8 +855,8 @@ label.check {
 }
 .md blockquote {
   margin: 0.4em 0;
-  padding-left: 10px;
-  border-left: 3px solid var(--border-strong);
+  padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--border-strong);
   color: var(--muted);
 }
 
@@ -1020,18 +1057,23 @@ label.check {
 }
 .settings-layout {
   display: grid;
-  grid-template-columns: 170px 1fr;
+  grid-template-columns: 200px minmax(0, 1fr);
   min-height: 460px;
+  flex: 1;
+  overflow: hidden;
 }
 .settings-nav {
-  border-right: 1px solid var(--border);
+  border-inline-end: 1px solid var(--border);
   padding: 10px;
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 .settings-nav button {
-  text-align: left;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: start;
   border: none;
   background: transparent;
   padding: 7px 10px;
@@ -1092,7 +1134,7 @@ label.check {
 .toast {
   position: fixed;
   bottom: 36px;
-  right: 18px;
+  inset-inline-end: 18px;
   max-width: 420px;
   padding: 10px 14px;
   border-radius: 10px;
@@ -1104,4 +1146,72 @@ label.check {
 .toast.error {
   border-color: var(--err);
   color: var(--err);
+}
+
+/* ---------- settings dialog ---------- */
+.dialog.settings-dialog {
+  width: min(980px, 95vw);
+  height: min(680px, 90vh);
+}
+.settings-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--panel-2, transparent);
+}
+.settings-search input {
+  border: none;
+  background: transparent;
+  padding: 6px 0;
+  outline: none;
+  min-width: 0;
+}
+.settings-noresults {
+  padding: 8px 4px;
+  font-size: 12px;
+}
+.settings-pane-head {
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+.settings-pane-head h3 {
+  margin: 0 0 2px;
+  font-size: 16px;
+}
+.settings-pane-head p {
+  margin: 0;
+  font-size: 12.5px;
+}
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 12px 0;
+  border-bottom: 1px dashed var(--border);
+}
+.setting-row > div:first-child {
+  min-width: 0;
+  flex: 1;
+}
+.setting-row select {
+  width: auto;
+  min-width: 220px;
+}
+.setting-label {
+  font-weight: 600;
+}
+.setting-hint {
+  font-size: 12px;
+  margin-top: 2px;
+}
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DirEntry, GitCommit, GitStatus, SessionMeta, ToolLogEntry } from "../../shared/types";
-import { errorText, king, timeAgo } from "./api";
+import { errorText, king } from "./api";
+import { useT } from "./i18n";
 import { Icon } from "./brand";
 
 /* ---------- explorer ---------- */
@@ -38,16 +39,16 @@ function TreeNode({
     <>
       <div
         className={`tree-row ${selected === entry.path ? "selected" : ""}`}
-        style={{ paddingLeft: 8 + depth * 14 }}
+        style={{ paddingInlineStart: 8 + depth * 14 }}
         onClick={() => (isDir ? setOpen(!open) : onOpen(entry.path))}
         title={entry.path}
       >
         {isDir ? <Icon name="chevron" size={12} className={`chev ${open ? "open" : ""}`} /> : <span style={{ width: 12 }} />}
         <Icon name={isDir ? "folder" : "file"} size={14} className="faint" />
-        <span className="name">{entry.name}</span>
+        <span className="name" dir="auto">{entry.name}</span>
       </div>
       {open && error && (
-        <div className="error-text" style={{ paddingLeft: 30 + depth * 14, fontSize: 12 }}>
+        <div className="error-text" style={{ paddingInlineStart: 30 + depth * 14, fontSize: 12 }}>
           {error}
         </div>
       )}
@@ -60,6 +61,7 @@ function TreeNode({
 }
 
 export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: string; selected: string | null; onOpen: (path: string, line?: number) => void }) {
+  const { t } = useT();
   const [entries, setEntries] = useState<DirEntry[]>([]);
   const [refreshKey, setRefreshKey] = useState(0);
   const [query, setQuery] = useState("");
@@ -82,16 +84,16 @@ export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: 
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        Explorer <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {projectName}</span>
+        {t("explorer.title")} <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {projectName}</span>
         <span className="spacer" />
-        <button className="icon-btn" title="Refresh" onClick={() => setRefreshKey((k) => k + 1)}>
+        <button className="icon-btn" title={t("common.refresh")} onClick={() => setRefreshKey((k) => k + 1)}>
           <Icon name="refresh" size={14} />
         </button>
       </div>
       <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
         <input
           type="text"
-          placeholder="Search in files (regex) — Enter"
+          placeholder={t("explorer.search")}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
@@ -102,10 +104,10 @@ export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: 
       </div>
       <div className="panel-body">
         {error && <div className="empty error-text">{error}</div>}
-        {searching && <div className="empty">Searching…</div>}
+        {searching && <div className="empty">{t("explorer.searching")}</div>}
         {hits ? (
           hits.length === 0 ? (
-            <div className="empty">No matches.</div>
+            <div className="empty">{t("explorer.noMatches")}</div>
           ) : (
             hits.map((h, i) => (
               <div key={i} className="list-item" onClick={() => onOpen(h.path, h.line)} title={h.text}>
@@ -143,25 +145,26 @@ export function SessionsPanel({
   onNew: () => void;
   onDelete: (id: string) => void;
 }) {
+  const { t, ago } = useT();
   const [confirmId, setConfirmId] = useState<string | null>(null);
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        Sessions
+        {t("sessions.title")}
         <span className="spacer" />
-        <button className="icon-btn" title="New session" onClick={onNew}>
+        <button className="icon-btn" title={t("sessions.new")} onClick={onNew}>
           <Icon name="plus" size={15} />
         </button>
       </div>
       <div className="panel-body">
-        {sessions.length === 0 && <div className="empty">No sessions for this project yet.</div>}
+        {sessions.length === 0 && <div className="empty">{t("sessions.empty")}</div>}
         {sessions.map((s) => (
           <div key={s.id} className={`list-item ${s.id === activeId ? "active" : ""}`} onClick={() => onOpen(s.id)}>
             <Icon name="chat" size={14} className="faint" />
             <div className="grow">
-              <div className="title">{s.title}</div>
+              <div className="title" dir="auto">{s.title}</div>
               <div className="faint" style={{ fontSize: 11 }}>
-                {s.mode} · {s.providerId} · {timeAgo(s.updatedAt)}
+                {t(`chat.mode.${s.mode}`)} · {s.providerId} · {ago(s.updatedAt)}
               </div>
             </div>
             {confirmId === s.id ? (
@@ -173,12 +176,12 @@ export function SessionsPanel({
                   setConfirmId(null);
                 }}
               >
-                Delete?
+                {t("sessions.deleteConfirm")}
               </button>
             ) : (
               <button
                 className="icon-btn"
-                title="Delete session"
+                title={t("sessions.delete")}
                 onClick={(e) => {
                   e.stopPropagation();
                   setConfirmId(s.id);
@@ -207,6 +210,7 @@ export function GitPanel({
   onOpenDiff: (path?: string) => void;
   notify: (text: string, error?: boolean) => void;
 }) {
+  const { t, ago } = useT();
   const [message, setMessage] = useState("");
   const [log, setLog] = useState<GitCommit[]>([]);
   const [confirm, setConfirm] = useState<string | null>(null);
@@ -214,12 +218,12 @@ export function GitPanel({
   useEffect(() => {
     if (status?.isRepo) king.git.log().then(setLog).catch(() => setLog([]));
   }, [status]);
-  if (!status) return <div className="sidepanel"><div className="empty">Loading…</div></div>;
+  if (!status) return <div className="sidepanel"><div className="empty">{t("common.loading")}</div></div>;
   if (!status.isRepo) {
     return (
       <div className="sidepanel">
-        <div className="panel-head">Source control</div>
-        <div className="empty">This folder is not a git repository. KingAgent can still edit files, but cannot show a diff of all changes.</div>
+        <div className="panel-head">{t("git.title")}</div>
+        <div className="empty">{t("git.notRepo")}</div>
       </div>
     );
   }
@@ -229,7 +233,7 @@ export function GitPanel({
       await king.git.commit(message);
       setMessage("");
       setConfirm(null);
-      notify("Committed locally. Nothing was pushed.");
+      notify(t("git.committed"));
       onRefresh();
     } catch (e) {
       notify(errorText(e), true);
@@ -240,9 +244,9 @@ export function GitPanel({
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        Source control
+        {t("git.title")}
         <span className="spacer" />
-        <button className="icon-btn" title="Refresh" onClick={onRefresh}>
+        <button className="icon-btn" title={t("common.refresh")} onClick={onRefresh}>
           <Icon name="refresh" size={14} />
         </button>
       </div>
@@ -250,28 +254,28 @@ export function GitPanel({
         <div className="section">
           <div className="row">
             <Icon name="git" size={14} />
-            <b>{status.branch ?? "(no branch)"}</b>
+            <b dir="ltr">{status.branch ?? t("git.noBranch")}</b>
             {status.ahead > 0 && <span className="chip">↑{status.ahead}</span>}
             {status.behind > 0 && <span className="chip">↓{status.behind}</span>}
           </div>
         </div>
         <div className="section">
           <div className="row" style={{ marginBottom: 6 }}>
-            <h4 style={{ margin: 0 }}>Changes ({status.files.length})</h4>
+            <h4 style={{ margin: 0 }}>{t("git.changes", { n: status.files.length })}</h4>
             <span className="spacer" />
             {status.files.length > 0 && (
               <button className="btn sm" onClick={() => onOpenDiff()}>
-                <Icon name="diff" size={13} /> Review all
+                <Icon name="diff" size={13} /> {t("git.reviewAll")}
               </button>
             )}
           </div>
-          {status.files.length === 0 && <div className="faint">Working tree clean.</div>}
+          {status.files.length === 0 && <div className="faint">{t("activity.clean")}</div>}
           {status.files.map((f) => {
             const badge = f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim();
             return (
               <div key={f.path} className="tree-row" onClick={() => onOpenDiff(f.path)}>
                 <span className={`git-badge ${badge}`}>{badge}</span>
-                <span className="name grow">{f.path}</span>
+                <span className="name grow" dir="ltr">{f.path}</span>
                 {confirm === `discard:${f.path}` ? (
                   <button
                     className="btn danger sm"
@@ -279,7 +283,7 @@ export function GitPanel({
                       e.stopPropagation();
                       try {
                         await king.git.discard(f.path);
-                        notify(`Discarded changes in ${f.path}`);
+                        notify(t("git.discarded", { path: f.path }));
                         onRefresh();
                       } catch (err) {
                         notify(errorText(err), true);
@@ -287,12 +291,12 @@ export function GitPanel({
                       setConfirm(null);
                     }}
                   >
-                    Discard?
+                    {t("git.discardConfirm")}
                   </button>
                 ) : (
                   <button
                     className="icon-btn"
-                    title="Discard changes in this file"
+                    title={t("git.discard")}
                     onClick={(e) => {
                       e.stopPropagation();
                       setConfirm(`discard:${f.path}`);
@@ -307,39 +311,39 @@ export function GitPanel({
         </div>
         {status.files.length > 0 && (
           <div className="section">
-            <h4>Commit (local only)</h4>
-            <textarea rows={3} placeholder="Commit message" value={message} onChange={(e) => setMessage(e.target.value)} />
+            <h4>{t("git.commitTitle")}</h4>
+            <textarea rows={3} dir="auto" placeholder={t("git.commitMessage")} value={message} onChange={(e) => setMessage(e.target.value)} />
             <div className="row" style={{ marginTop: 8 }}>
               {confirm === "commit" ? (
                 <>
-                  <span className="faint" style={{ fontSize: 12 }}>Stage all {status.files.length} files and commit?</span>
+                  <span className="faint" style={{ fontSize: 12 }}>{t("git.stageConfirm", { n: status.files.length })}</span>
                   <span className="spacer" />
                   <button className="btn sm" onClick={() => setConfirm(null)}>
-                    Cancel
+                    {t("common.cancel")}
                   </button>
                   <button className="btn primary sm" disabled={busy} onClick={commit}>
-                    Commit
+                    {t("git.commit")}
                   </button>
                 </>
               ) : (
                 <button className="btn primary sm" disabled={!message.trim()} onClick={() => setConfirm("commit")}>
-                  <Icon name="check" size={13} /> Commit all
+                  <Icon name="check" size={13} /> {t("git.commitAll")}
                 </button>
               )}
             </div>
             <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
-              KingAgent never pushes or publishes. Push from your own terminal when you are ready.
+              {t("git.neverPushes")}
             </div>
           </div>
         )}
         <div className="section">
-          <h4>Recent commits</h4>
-          {log.length === 0 && <div className="faint">No commits yet.</div>}
+          <h4>{t("git.recent")}</h4>
+          {log.length === 0 && <div className="faint">{t("git.noCommits")}</div>}
           {log.slice(0, 15).map((c) => (
             <div key={c.hash} style={{ padding: "4px 0", borderBottom: "1px dashed var(--border)" }}>
-              <div style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.subject}</div>
+              <div dir="auto" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.subject}</div>
               <div className="faint mono" style={{ fontSize: 11 }}>
-                {c.hash.slice(0, 8)} · {c.author} · {timeAgo(c.date)}
+                {c.hash.slice(0, 8)} · {c.author} · {ago(c.date)}
               </div>
             </div>
           ))}
@@ -352,19 +356,20 @@ export function GitPanel({
 /* ---------- tool execution log ---------- */
 
 export function LogsPanel({ entries }: { entries: ToolLogEntry[] }) {
+  const { t, time } = useT();
   const [open, setOpen] = useState<string | null>(null);
   const list = [...entries].reverse();
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        Tool log
+        {t("logs.title")}
         <span className="spacer" />
-        <button className="btn ghost sm" onClick={() => void king.app.openPath("logs")} title="Show the JSONL log file">
-          Open file
+        <button className="btn ghost sm" onClick={() => void king.app.openPath("logs")} title={t("logs.openFileHint")}>
+          {t("logs.openFile")}
         </button>
       </div>
       <div className="panel-body">
-        {list.length === 0 && <div className="empty">No tool executions yet. Every agent and manual tool run is recorded here and on disk.</div>}
+        {list.length === 0 && <div className="empty">{t("logs.empty")}</div>}
         {list.map((e) => (
           <div key={e.id}>
             <div className="list-item" onClick={() => setOpen(open === e.id ? null : e.id)}>
@@ -375,8 +380,8 @@ export function LogsPanel({ entries }: { entries: ToolLogEntry[] }) {
                   {e.tool}
                 </div>
                 <div className="faint" style={{ fontSize: 11 }}>
-                  {new Date(e.time).toLocaleTimeString()} · {e.durationMs} ms · {e.source}
-                  {e.approved === true ? " · approved" : e.approved === false ? " · declined" : ""}
+                  {time(e.time)} · {e.durationMs} ms · {e.source}
+                  {e.approved === true ? t("logs.approved") : e.approved === false ? t("logs.declined") : ""}
                 </div>
               </div>
             </div>

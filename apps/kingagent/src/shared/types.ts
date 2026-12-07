@@ -88,6 +88,14 @@ export interface McpServerConfig {
 
 export interface Settings {
   theme: "dark" | "light";
+  /** Interface language; "system" follows the OS locale. */
+  language: "system" | "en" | "ar";
+  /** Language the agent replies in; "auto" follows the interface language. */
+  agentLanguage: "auto" | "en" | "ar";
+  /** Interface text scale (0.9–1.25). */
+  fontScale: number;
+  /** Mode new sessions start in. */
+  defaultSessionMode: SessionMode;
   activeProviderId: string;
   providers: ProviderConfig[];
   permissions: ToolPermissions;
@@ -253,4 +261,6 @@ export interface AppInfo {
   platform: string;
   encryptionAvailable: boolean;
   userDataPath: string;
+  /** OS locale (app.getLocale()), used when the language setting is "system". */
+  systemLocale: string;
 }

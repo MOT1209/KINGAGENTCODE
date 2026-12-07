@@ -4,24 +4,26 @@ import { FitAddon } from "@xterm/addon-fit";
 import type { FileContent } from "../../shared/types";
 import { king } from "./api";
 import { Icon } from "./brand";
+import { useT } from "./i18n";
 
 /* ---------- file preview ---------- */
 
 export function CodeView({ file }: { file: FileContent }) {
+  const { t, num } = useT();
   const lines = useMemo(() => file.content.split(/\r?\n/), [file.content]);
   if (file.binary) {
     return (
       <div className="codeview">
         <div className="meta">{file.path}</div>
-        <div className="empty">Binary file ({file.size.toLocaleString()} bytes) — no text preview.</div>
+        <div className="empty">{t("views.binary", { size: num(file.size) })}</div>
       </div>
     );
   }
   return (
     <div className="codeview mono">
       <div className="meta">
-        {file.path} · {lines.length.toLocaleString()} lines · {file.size.toLocaleString()} bytes
-        {file.truncated ? " · preview truncated at 2 MB" : ""}
+        {file.path} · {t("views.fileMeta", { lines: num(lines.length), size: num(file.size) })}
+        {file.truncated ? t("views.truncated") : ""}
       </div>
       <table>
         <tbody>
@@ -69,12 +71,13 @@ export function parseUnifiedDiff(diff: string): DiffLine[] {
 }
 
 export function DiffView({ diff, title }: { diff: string; title?: string }) {
+  const { t } = useT();
   const lines = useMemo(() => parseUnifiedDiff(diff), [diff]);
   const stats = useMemo(
     () => ({ add: lines.filter((l) => l.kind === "add").length, del: lines.filter((l) => l.kind === "del").length }),
     [lines],
   );
-  if (!diff.trim()) return <div className="empty">No changes.</div>;
+  if (!diff.trim()) return <div className="empty">{t("views.noChanges")}</div>;
   return (
     <div className="codeview diff mono">
       <div className="meta">
@@ -113,6 +116,7 @@ export function DiffView({ diff, title }: { diff: string; title?: string }) {
 /* ---------- terminal ---------- */
 
 export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; onClose: () => void; cwdLabel: string }) {
+  const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const styles = getComputedStyle(document.documentElement);
@@ -172,13 +176,13 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
   return (
     <div className="terminal-wrap" style={{ height }}>
       <div className="panel-head">
-        <Icon name="terminal" size={14} /> Terminal <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {cwdLabel}</span>
+        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {cwdLabel}</span>
         <span className="spacer" />
-        <button className="icon-btn" title="Close terminal" onClick={onClose}>
+        <button className="icon-btn" title={t("views.closeTerminal")} onClick={onClose}>
           <Icon name="close" size={14} />
         </button>
       </div>
-      <div className="terminal-host" ref={host} />
+      <div className="terminal-host" dir="ltr" ref={host} />
     </div>
   );
 }
@@ -270,5 +274,9 @@ export function Markdown({ text }: { text: string }) {
     }
     return nodes;
   }, [text]);
-  return <div className="md">{blocks}</div>;
+  return (
+    <div className="md" dir="auto">
+      {blocks}
+    </div>
+  );
 }

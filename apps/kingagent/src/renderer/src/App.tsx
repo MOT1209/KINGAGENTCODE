@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import type {
   AgentEvent,
   AgentStatus,
@@ -19,7 +19,11 @@ import { ReaPanel } from "../../rea/renderer/ReaPanel";
 import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
-import { AboutDialog, ApprovalDialog, SettingsDialog } from "./dialogs";
+import { AboutDialog, ApprovalDialog } from "./dialogs";
+import { SettingsDialog } from "./settings";
+import { I18nProvider, makeI18n } from "./i18n";
+import { resolveLang } from "../../shared/i18n";
+import type { MessageKey } from "../../shared/i18n";
 import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
@@ -37,13 +41,13 @@ interface Project {
   summary: ProjectSummary;
 }
 
-const SIDE_ITEMS: Array<{ id: Side; icon: string; label: string }> = [
-  { id: "explorer", icon: "files", label: "Explorer" },
-  { id: "sessions", icon: "history", label: "Sessions" },
-  { id: "git", icon: "git", label: "Source control" },
-  { id: "rea", icon: "rea", label: "Reverse engineering (REA)" },
-  { id: "mcp", icon: "plug", label: "MCP tools" },
-  { id: "logs", icon: "logs", label: "Tool log" },
+const SIDE_ITEMS: Array<{ id: Side; icon: string; label: MessageKey }> = [
+  { id: "explorer", icon: "files", label: "side.explorer" },
+  { id: "sessions", icon: "history", label: "side.sessions" },
+  { id: "git", icon: "git", label: "side.git" },
+  { id: "rea", icon: "rea", label: "side.rea" },
+  { id: "mcp", icon: "plug", label: "side.mcp" },
+  { id: "logs", icon: "logs", label: "side.logs" },
 ];
 
 function applyEvent(record: SessionRecord, ev: AgentEvent): SessionRecord {
@@ -84,7 +88,10 @@ export function App() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const [draft, setDraft] = useState("");
+  /** Unsaved General-tab values previewed while the Settings dialog is open. */
+  const [preview, setPreview] = useState<Partial<Settings> | null>(null);
   const sessionRef = useRef<SessionRecord | null>(null);
+  const tabTitleAll = useRef("Δ All changes");
   sessionRef.current = session;
 
   const notify = useCallback((text: string, error = false) => {
@@ -136,9 +143,10 @@ export function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const theme = preview?.theme ?? settings?.theme;
   useEffect(() => {
-    if (settings) document.documentElement.dataset.theme = settings.theme;
-  }, [settings]);
+    if (theme) document.documentElement.dataset.theme = theme;
+  }, [theme]);
 
   const refreshGit = useCallback(async () => {
     try {
@@ -196,8 +204,9 @@ export function App() {
     setStatus(running ? "thinking" : "idle");
     setActiveTab("chat");
   };
-  const newSession = async (mode: SessionMode = "plan") => {
+  const newSession = async (mode?: SessionMode) => {
     if (!project) return null;
+    mode ??= settings?.defaultSessionMode ?? "plan";
     const rec = await king.sessions.create(mode);
     setSession(rec);
     setUsage({ input: 0, output: 0 });
@@ -259,7 +268,7 @@ export function App() {
   const openDiff = async (path?: string) => {
     try {
       const diff = await king.git.diff(path);
-      openTab({ id: `diff:${path ?? "*"}`, kind: "diff", title: path ? `Δ ${basename(path)}` : "Δ All changes", diff });
+      openTab({ id: `diff:${path ?? "*"}`, kind: "diff", title: path ? `Δ ${basename(path)}` : tabTitleAll.current, diff });
     } catch (e) {
       notify(errorText(e), true);
     }
@@ -286,6 +295,11 @@ export function App() {
   };
 
   if (!settings) return null;
+  const lang = resolveLang(preview?.language ?? settings.language, info?.systemLocale ?? navigator.language);
+  const fontScale = preview?.fontScale ?? settings.fontScale;
+  const { t } = makeI18n(lang);
+  tabTitleAll.current = t("tabs.allChanges");
+  const stateWord = (state: string | undefined) => t(`common.status.${state ?? "off"}` as MessageKey);
   const provider = settings.providers.find((p) => p.id === settings.activeProviderId);
   const running = session ? runningIds.has(session.id) : false;
   const approval = approvals[0];
@@ -302,7 +316,19 @@ export function App() {
     <>
       {approval && <ApprovalDialog request={approval} queued={approvals.length - 1} onRespond={(a, f) => void respond(a, f)} />}
       {dialog === "settings" && (
-        <SettingsDialog settings={settings} encryptionAvailable={info?.encryptionAvailable ?? false} onClose={() => setDialog(null)} onSaved={setSettings} />
+        <SettingsDialog
+          settings={settings}
+          info={info}
+          update={update}
+          onUpdate={setUpdate}
+          encryptionAvailable={info?.encryptionAvailable ?? false}
+          onPreview={setPreview}
+          onClose={() => {
+            setPreview(null);
+            setDialog(null);
+          }}
+          onSaved={setSettings}
+        />
       )}
       {dialog === "about" && <AboutDialog info={info} update={update} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
       <UpdateBanner status={update} onChange={setUpdate} />
@@ -315,7 +341,7 @@ export function App() {
       <LogoMark size={26} />
       <Wordmark />
       <span className="faint" style={{ fontSize: 11.5 }}>
-        by {BRAND.company}
+        {t("brand.by", { company: BRAND.company })}
       </span>
       {project && (
         <div className="project" title={project.root}>
@@ -326,14 +352,14 @@ export function App() {
               <Icon name="git" size={11} /> {git.branch}
             </span>
           )}
-          <button className="icon-btn" style={{ width: 22, height: 22 }} title="Switch project" onClick={() => void openFolder()}>
+          <button className="icon-btn" style={{ width: 22, height: 22 }} title={t("topbar.switchProject")} onClick={() => void openFolder()}>
             <Icon name="refresh" size={12} />
           </button>
         </div>
       )}
       <span className="spacer" />
       <select
-        title="AI provider"
+        title={t("topbar.provider")}
         value={settings.activeProviderId}
         onChange={(e) => void saveSettings({ ...settings, activeProviderId: e.target.value })}
       >
@@ -341,26 +367,26 @@ export function App() {
           <option key={p.id} value={p.id} disabled={p.disabled && p.id !== settings.activeProviderId}>
             {p.label}
             {p.model ? ` · ${p.model}` : ""}
-            {p.disabled ? " (disabled)" : ""}
+            {p.disabled ? ` ${t("topbar.providerDisabled")}` : ""}
           </option>
         ))}
       </select>
       {project && (
-        <button className={`icon-btn ${terminalOpen ? "active" : ""}`} title="Toggle terminal (Ctrl+`)" onClick={() => setTerminalOpen((o) => !o)}>
+        <button className={`icon-btn ${terminalOpen ? "active" : ""}`} title={t("topbar.toggleTerminal")} onClick={() => setTerminalOpen((o) => !o)}>
           <Icon name="terminal" />
         </button>
       )}
       <button
         className="icon-btn"
-        title="Toggle theme"
+        title={t("topbar.toggleTheme")}
         onClick={() => void saveSettings({ ...settings, theme: settings.theme === "dark" ? "light" : "dark" })}
       >
         <Icon name={settings.theme === "dark" ? "sun" : "moon"} />
       </button>
-      <button className="icon-btn" title="Settings (Ctrl+,)" onClick={() => setDialog("settings")}>
+      <button className="icon-btn" title={t("topbar.settings")} onClick={() => setDialog("settings")}>
         <Icon name="settings" />
       </button>
-      <button className="icon-btn" title={`About ${BRAND.name}`} onClick={() => setDialog("about")}>
+      <button className="icon-btn" title={t("topbar.about", { name: BRAND.name })} onClick={() => setDialog("about")}>
         <LogoMark size={18} />
       </button>
     </header>
@@ -371,18 +397,24 @@ export function App() {
       <span className="brand">
         {BRAND.name} {info?.version}
       </span>
-      <span>{BRAND.company} · Developed by {BRAND.developer}</span>
+      <span>{t("brand.developedBy", { company: BRAND.company, developer: BRAND.developer })}</span>
       <span className="spacer" />
       <span className="row" style={{ gap: 5 }}>
         <span className={`dot ${reaServer?.state === "connected" ? "ok" : reaServer?.state === "connecting" ? "busy" : reaServer?.state === "error" ? "err" : ""}`} />
-        REA {reaServer?.state === "connected" ? `· ${reaServer.tools.length} tools` : reaServer?.state ?? "off"}
+        {reaServer?.state === "connected" ? t("status.reaTools", { n: reaServer.tools.length }) : t("status.rea", { state: stateWord(reaServer?.state) })}
       </span>
-      <span>{provider ? `${provider.label}${provider.model ? ` · ${provider.model}` : ""}` : "no provider"}</span>
+      <span dir="auto">{provider ? `${provider.label}${provider.model ? ` · ${provider.model}` : ""}` : t("status.noProvider")}</span>
     </footer>
   );
 
+  const wrap = (node: ReactNode) => (
+    <I18nProvider lang={lang} fontScale={fontScale}>
+      {node}
+    </I18nProvider>
+  );
+
   if (!project) {
-    return (
+    return wrap(
       <div className="shell" style={{ gridTemplateRows: "46px 1fr 24px" }}>
         {topbar}
         <div className="welcome">
@@ -393,47 +425,47 @@ export function App() {
                 <h1>
                   <Wordmark />
                 </h1>
-                <p>{BRAND.tagline}</p>
+                <p>{t("brand.tagline")}</p>
               </div>
             </div>
             <div className="welcome-grid">
               <div className="card">
-                <h3>Start</h3>
+                <h3>{t("welcome.start")}</h3>
                 <button className="btn primary" onClick={() => void openFolder()}>
-                  <Icon name="folder" size={15} /> Open a project folder
+                  <Icon name="folder" size={15} /> {t("welcome.openFolder")}
                 </button>
-                <h3 style={{ marginTop: 18 }}>Recent projects</h3>
+                <h3 style={{ marginTop: 18 }}>{t("welcome.recent")}</h3>
                 <div className="recent">
-                  {settings.recentProjects.length === 0 && <span className="faint">None yet.</span>}
+                  {settings.recentProjects.length === 0 && <span className="faint">{t("welcome.noRecent")}</span>}
                   {settings.recentProjects.map((r) => (
                     <button key={r} onClick={() => void openRecent(r)} title={r}>
                       {basename(r)}
-                      <span className="path">{r}</span>
+                      <span className="path" dir="ltr">{r}</span>
                     </button>
                   ))}
                 </div>
               </div>
               <div className="card">
-                <h3>How it works</h3>
+                <h3>{t("welcome.howItWorks")}</h3>
                 <ol className="steps">
-                  <li>Open a local repository; KingAgent analyzes it.</li>
-                  <li>Describe a task — the agent plans first (read-only).</li>
-                  <li>Approve the plan; the agent edits files and runs tests.</li>
-                  <li>You approve every change and command, with diffs.</li>
-                  <li>Review the final report and all changes, then commit.</li>
+                  <li>{t("welcome.step1")}</li>
+                  <li>{t("welcome.step2")}</li>
+                  <li>{t("welcome.step3")}</li>
+                  <li>{t("welcome.step4")}</li>
+                  <li>{t("welcome.step5")}</li>
                 </ol>
-                <h3 style={{ marginTop: 14 }}>Status</h3>
+                <h3 style={{ marginTop: 14 }}>{t("welcome.status")}</h3>
                 <div className="row" style={{ marginBottom: 4 }}>
                   <span className={`dot ${provider?.hasSecret || provider?.kind !== "anthropic" ? "ok" : ""}`} />
                   {provider?.label}
-                  {provider?.kind === "anthropic" && !provider.hasSecret && <span className="faint">· uses ANTHROPIC_API_KEY if set</span>}
+                  {provider?.kind === "anthropic" && !provider.hasSecret && <span className="faint">{t("welcome.usesEnvKey")}</span>}
                 </div>
                 <div className="row">
                   <span className={`dot ${reaServer?.state === "connected" ? "ok" : reaServer?.state === "connecting" ? "busy" : reaServer?.state === "error" ? "err" : ""}`} />
-                  REA reverse engineering · {reaServer?.state === "connected" ? `${reaServer.tools.length} tools` : reaServer?.state ?? "off"}
+                  {t("welcome.reaStatus", { state: reaServer?.state === "connected" ? t("common.toolsCount", { n: reaServer.tools.length }) : stateWord(reaServer?.state) })}
                 </div>
                 <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => setDialog("settings")}>
-                  <Icon name="settings" size={13} /> Configure providers
+                  <Icon name="settings" size={13} /> {t("welcome.configure")}
                 </button>
               </div>
             </div>
@@ -441,7 +473,7 @@ export function App() {
         </div>
         {statusbar}
         {dialogs}
-      </div>
+      </div>,
     );
   }
 
@@ -485,35 +517,35 @@ export function App() {
     }
   })();
 
-  return (
+  return wrap(
     <div className="shell">
       {topbar}
       <div className={`body ${side ? "" : "no-side"}`}>
         <nav className="activitybar">
           {SIDE_ITEMS.map((item) => (
-            <button key={item.id} className={side === item.id ? "active" : ""} title={item.label} onClick={() => setSide(side === item.id ? null : item.id)}>
+            <button key={item.id} className={side === item.id ? "active" : ""} title={t(item.label)} onClick={() => setSide(side === item.id ? null : item.id)}>
               <Icon name={item.icon} size={20} />
               {item.id === "git" && git?.files.length ? <span className="badge">{git.files.length}</span> : null}
             </button>
           ))}
           <span className="spacer" />
-          <button title="Settings" onClick={() => setDialog("settings")}>
+          <button title={t("side.settings")} onClick={() => setDialog("settings")}>
             <Icon name="settings" size={20} />
           </button>
         </nav>
         {side ? sidePanel : <div />}
         <main className="center">
           <div className="tabs">
-            {tabs.map((t) => (
-              <div key={t.id} className={`tab ${t.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(t.id)}>
-                <Icon name={t.kind === "chat" ? "chat" : t.kind === "diff" ? "diff" : t.kind === "result" ? "rea" : "file"} size={14} />
-                <span className="label">{t.kind === "chat" ? (session ? session.title : "Agent") : t.title}</span>
-                {t.kind !== "chat" && (
+            {tabs.map((tb) => (
+              <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tb.id)}>
+                <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : "file"} size={14} />
+                <span className="label" dir="auto">{tb.kind === "chat" ? (session ? session.title : t("tabs.agent")) : tb.title}</span>
+                {tb.kind !== "chat" && (
                   <button
                     className="icon-btn"
                     onClick={(e) => {
                       e.stopPropagation();
-                      closeTab(t.id);
+                      closeTab(tb.id);
                     }}
                   >
                     <Icon name="close" size={12} />
@@ -528,7 +560,7 @@ export function App() {
                 session={session}
                 running={running}
                 status={status}
-                providerLabel={provider?.label ?? "no provider"}
+                providerLabel={provider?.label ?? t("status.noProvider")}
                 onSend={(t) => void send(t)}
                 onCancel={() => session && void king.sessions.cancel(session.id)}
                 onSetMode={(m) => void setMode(m)}
@@ -543,7 +575,7 @@ export function App() {
               <div className="codeview mono">
                 <div className="meta" style={{ color: tab.isError ? "var(--err)" : undefined }}>
                   {tab.title}
-                  {tab.isError ? " · tool reported an error" : ""}
+                  {tab.isError ? t("tabs.toolError") : ""}
                 </div>
                 <pre style={{ margin: 0, padding: 12, whiteSpace: "pre-wrap" }}>{tab.text}</pre>
               </div>
@@ -564,6 +596,6 @@ export function App() {
       </div>
       {statusbar}
       {dialogs}
-    </div>
+    </div>,
   );
 }

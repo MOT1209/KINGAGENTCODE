@@ -120,3 +120,19 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
 - `src/shared/modelCatalog.ts` holds the `CatalogModel` type, pricing classes, filters and status mapping. `src/shared/opencode.ts` holds the OpenCode constants, catalog parsing and the API-root guard.
 - Renderer: `catalogPicker.tsx` (`CatalogPicker`, `ProviderTests`) is used by every API provider. FreeLLMAPI keeps its own `ModelSelector`.
 - See `docs/MODEL_DISCOVERY.md` and `docs/OPENCODE.md`.
+
+## Localization (i18n) and RTL
+
+- Dictionaries live in `apps/kingagent/src/shared/i18n/`: `en.ts` is the source, `ar.ts` must define every key
+  (enforced by its type and by `tests/i18n.test.ts`, which also checks that `{placeholders}` match).
+  No i18n library is used.
+- `Settings.language` (`system` | `en` | `ar`) picks the UI language; `system` follows `app.getLocale()`
+  (any `ar-*` locale → Arabic). `Settings.agentLanguage` (`auto` | `en` | `ar`) adds a "reply in Arabic"
+  section to the system prompt (`main/agent/systemPrompt.ts`). `fontScale` and `defaultSessionMode` complete
+  the General/Agent settings; `normalizeSettings()` fills defaults for older settings files.
+- Renderer: `renderer/src/i18n.tsx` provides `useT()` (`t`, `tx` for runtime keys with an English fallback,
+  number/time formatting) and sets `<html lang dir>` and `--font-scale`. The application menu is translated in
+  `main/index.ts` and rebuilt when the language setting changes.
+- RTL: `styles.css` uses logical properties (`*-inline-*`); code, diffs, paths, commands and the terminal are
+  forced LTR, and user/agent text uses `dir="auto"`. Text produced by the main process (errors, approval
+  details, provider catalog notes) is not translated.

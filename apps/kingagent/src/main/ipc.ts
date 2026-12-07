@@ -42,6 +42,8 @@ export interface IpcDeps {
   /** Catalogs of the other API providers (Anthropic, OpenAI-compatible, OpenCode). */
   catalogs: ModelCatalogCache;
   info: () => AppInfo;
+  /** Called after settings are saved (e.g. to rebuild the translated menu). */
+  onSettingsSaved?: (saved: Settings) => void;
 }
 
 /* ---------- IPC argument validation: the renderer is trusted UI, but every input is still checked. ---------- */
@@ -140,6 +142,7 @@ export function registerIpc(d: IpcDeps): void {
       d.catalogs.prune(after);
     }
     void d.mcp.reconcile(saved, root ?? undefined);
+    d.onSettingsSaved?.(saved);
     return saved;
   });
   handle("settings:setSecret", (providerId: unknown, secret: unknown) => {

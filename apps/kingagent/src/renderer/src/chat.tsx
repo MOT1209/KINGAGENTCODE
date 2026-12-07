@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { AgentStatus, GitStatus, McpServerStatus, SessionMode, SessionRecord, TranscriptItem } from "../../shared/types";
 import { Icon, LogoMark } from "./brand";
 import { Markdown } from "./views";
+import { useT } from "./i18n";
+import type { MessageKey } from "../../shared/i18n";
 
 export function toolSummary(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -17,31 +19,32 @@ export function prettyToolName(name: string): string {
   return m ? `${m[1]} · ${m[2]}` : name;
 }
 
-const STATUS_LABEL: Record<AgentStatus, string> = {
-  idle: "Ready",
-  thinking: "Thinking…",
-  "running-tool": "Running tool…",
-  "awaiting-approval": "Waiting for your approval",
-  error: "Error",
-};
+const statusKey = (s: AgentStatus) => `chat.status.${s}` as MessageKey;
 
 function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> }) {
+  const { t } = useT();
   const chip =
     item.status === "running" ? (
       <span className="chip gold">
-        <span className="dot busy" /> running
+        <span className="dot busy" /> {t("chat.tool.running")}
       </span>
     ) : item.status === "ok" ? (
-      <span className="chip ok">done</span>
+      <span className="chip ok">{t("chat.tool.done")}</span>
     ) : item.status === "denied" ? (
-      <span className="chip warn">declined</span>
+      <span className="chip warn">{t("chat.tool.declined")}</span>
     ) : (
-      <span className="chip err">failed</span>
+      <span className="chip err">{t("chat.tool.failed")}</span>
     );
   return (
     <details className="toolcard">
       <summary>
-        <Icon name={item.name.startsWith("mcp__rea") ? "rea" : item.name === "run_command" ? "terminal" : "chevron"} size={14} />
+        {item.name.startsWith("mcp__rea") ? (
+          <Icon name="rea" size={14} />
+        ) : item.name === "run_command" ? (
+          <Icon name="terminal" size={14} />
+        ) : (
+          <Icon name="chevron" size={14} className="flip-rtl" />
+        )}
         <span className="tname">{prettyToolName(item.name)}</span>
         <span className="targ mono">{toolSummary(item.name, item.input)}</span>
         {chip}
@@ -55,19 +58,20 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> })
 }
 
 function TranscriptView({ items }: { items: TranscriptItem[] }) {
+  const { t } = useT();
   return (
     <>
       {items.map((item, i) => {
         switch (item.kind) {
           case "user":
             return (
-              <div key={i} className="msg-user">
+              <div key={i} className="msg-user" dir="auto">
                 {item.text}
               </div>
             );
           case "assistant":
             return (
-              <div key={i} className="msg-assistant">
+              <div key={i} className="msg-assistant" dir="auto">
                 <div className="who">
                   <LogoMark size={14} /> KingAgent
                 </div>
@@ -77,15 +81,15 @@ function TranscriptView({ items }: { items: TranscriptItem[] }) {
           case "thinking":
             return item.text.trim() ? (
               <details key={i} className="msg-thinking">
-                <summary>Reasoning</summary>
-                <div className="body-text">{item.text}</div>
+                <summary>{t("chat.reasoning")}</summary>
+                <div className="body-text" dir="auto">{item.text}</div>
               </details>
             ) : null;
           case "tool":
             return <ToolCard key={i} item={item} />;
           case "notice":
             return (
-              <div key={i} className={`notice ${item.level}`}>
+              <div key={i} className={`notice ${item.level}`} dir="auto">
                 {item.text}
               </div>
             );
@@ -109,6 +113,7 @@ export interface ChatPanelProps {
 }
 
 export function ChatPanel(p: ChatPanelProps) {
+  const { t } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const items = p.session?.transcript ?? [];
@@ -131,9 +136,9 @@ export function ChatPanel(p: ChatPanelProps) {
     return (
       <div className="empty" style={{ paddingTop: 80 }}>
         <LogoMark size={48} />
-        <p>Start a session to work with the agent on this project.</p>
+        <p>{t("chat.empty")}</p>
         <button className="btn primary" onClick={p.onNewSession}>
-          <Icon name="plus" size={14} /> New session
+          <Icon name="plus" size={14} /> {t("chat.newSession")}
         </button>
       </div>
     );
@@ -152,19 +157,19 @@ export function ChatPanel(p: ChatPanelProps) {
         <div className="transcript-inner">
           {items.length === 0 && (
             <div className="card">
-              <h3>How KingAgent works</h3>
+              <h3>{t("chat.howTitle")}</h3>
               <ol className="steps">
-                <li>Describe a task. In <b>Plan</b> mode the agent only reads code and proposes a plan.</li>
-                <li>Approve the plan to switch to <b>Build</b>: the agent edits files and runs tests.</li>
-                <li>Every file change and command waits for your approval, with a diff.</li>
-                <li>Review all changes in the Git panel, then commit yourself.</li>
+                <li>{t("chat.how1")}</li>
+                <li>{t("chat.how2")}</li>
+                <li>{t("chat.how3")}</li>
+                <li>{t("chat.how4")}</li>
               </ol>
             </div>
           )}
           <TranscriptView items={items} />
           {p.running && (
             <div className="row muted">
-              <span className="dot busy" /> {STATUS_LABEL[p.status]}
+              <span className="dot busy" /> {t(statusKey(p.status))}
             </div>
           )}
         </div>
@@ -174,23 +179,24 @@ export function ChatPanel(p: ChatPanelProps) {
           {showPlanApproval && (
             <div className="plan-banner">
               <Icon name="check" size={16} />
-              <span className="grow">Plan ready. Approve it to let the agent implement it (edits and commands still ask first).</span>
+              <span className="grow">{t("chat.planReady")}</span>
               <span className="spacer" />
               <button
                 className="btn primary sm"
                 onClick={() => {
                   p.onSetMode("build");
-                  p.onSend("The plan is approved. Implement it now, validate the result, and finish with the final report.");
+                  p.onSend(t("chat.approvePlanMessage"));
                 }}
               >
-                Approve plan & build
+                {t("chat.approvePlan")}
               </button>
             </div>
           )}
           <div className="composer-box">
             <textarea
+              dir="auto"
               value={p.draft}
-              placeholder={p.running ? "The agent is working…" : `Ask KingAgent (${p.providerLabel}) — Enter to send, Shift+Enter for a new line`}
+              placeholder={p.running ? t("chat.working") : t("chat.placeholder", { provider: p.providerLabel })}
               onChange={(e) => p.setDraft(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === "Enter" && !e.shiftKey) {
@@ -201,25 +207,25 @@ export function ChatPanel(p: ChatPanelProps) {
               rows={2}
             />
             <div className="row">
-              <div className="segmented" title="Plan mode is read-only; Build mode can edit files and run commands (with approval).">
+              <div className="segmented" title={t("chat.modeHint")}>
                 <button className={p.session.mode === "plan" ? "active" : ""} onClick={() => p.onSetMode("plan")} disabled={p.running}>
-                  Plan
+                  {t("chat.mode.plan")}
                 </button>
                 <button className={p.session.mode === "build" ? "active" : ""} onClick={() => p.onSetMode("build")} disabled={p.running}>
-                  Build
+                  {t("chat.mode.build")}
                 </button>
               </div>
               <span className="faint" style={{ fontSize: 11.5 }}>
-                {p.session.mode === "plan" ? "Read-only: the agent investigates and plans." : "The agent may edit files and run commands — each asks first."}
+                {p.session.mode === "plan" ? t("chat.planHint") : t("chat.buildHint")}
               </span>
               <span className="spacer" />
               {p.running ? (
                 <button className="btn danger" onClick={p.onCancel}>
-                  <Icon name="stop" size={14} /> Stop
+                  <Icon name="stop" size={14} /> {t("chat.stop")}
                 </button>
               ) : (
                 <button className="btn primary" onClick={send} disabled={!p.draft.trim()}>
-                  <Icon name="send" size={14} /> Send
+                  <Icon name="send" size={14} /> {t("chat.send")}
                 </button>
               )}
             </div>
@@ -242,6 +248,7 @@ export function ActivityPanel(props: {
   onOpenDiff: (path?: string) => void;
   onRefreshGit: () => void;
 }) {
+  const { t, num, time } = useT();
   const tools = (props.session?.transcript ?? []).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool");
   const counts = {
     ok: tools.filter((t) => t.status === "ok").length,
@@ -253,20 +260,20 @@ export function ActivityPanel(props: {
   return (
     <div className="rightpanel">
       <div className="panel-head">
-        <Icon name="chat" size={14} /> Agent activity
+        <Icon name="chat" size={14} /> {t("activity.title")}
       </div>
       <div className="panel-body">
         <div className="section">
           <div className="row" style={{ marginBottom: 10 }}>
             <span className={`dot ${props.running ? "busy" : props.status === "error" ? "err" : "ok"}`} />
-            <b>{STATUS_LABEL[props.status]}</b>
+            <b>{t(statusKey(props.status))}</b>
             <span className="spacer" />
-            {props.session && <span className={`chip ${props.session.mode === "plan" ? "" : "gold"}`}>{props.session.mode}</span>}
+            {props.session && <span className={`chip ${props.session.mode === "plan" ? "" : "gold"}`}>{t(`chat.mode.${props.session.mode}`)}</span>}
           </div>
           <div className="stat-grid">
             <div className="stat">
               <b>{tools.length}</b>
-              <span>tool calls</span>
+              <span>{t("activity.toolCalls")}</span>
             </div>
             <div className="stat">
               <b>
@@ -276,77 +283,77 @@ export function ActivityPanel(props: {
                   0
                 )}
               </b>
-              <span>failed / declined</span>
+              <span>{t("activity.failedDeclined")}</span>
             </div>
             <div className="stat">
-              <b>{props.usage.input.toLocaleString()}</b>
-              <span>input tokens (session)</span>
+              <b>{num(props.usage.input)}</b>
+              <span>{t("activity.inputTokens")}</span>
             </div>
             <div className="stat">
-              <b>{props.usage.output.toLocaleString()}</b>
-              <span>output tokens (session)</span>
+              <b>{num(props.usage.output)}</b>
+              <span>{t("activity.outputTokens")}</span>
             </div>
           </div>
         </div>
         <div className="section">
           <div className="row" style={{ marginBottom: 6 }}>
-            <h4 style={{ margin: 0 }}>Changed files</h4>
+            <h4 style={{ margin: 0 }}>{t("activity.changedFiles")}</h4>
             <span className="spacer" />
-            <button className="icon-btn" title="Refresh" onClick={props.onRefreshGit}>
+            <button className="icon-btn" title={t("common.refresh")} onClick={props.onRefreshGit}>
               <Icon name="refresh" size={14} />
             </button>
           </div>
           {!props.git?.isRepo ? (
-            <div className="faint">Not a git repository — changes cannot be listed.</div>
+            <div className="faint">{t("activity.notRepo")}</div>
           ) : props.git.files.length === 0 ? (
-            <div className="faint">Working tree clean.</div>
+            <div className="faint">{t("activity.clean")}</div>
           ) : (
             <>
               {props.git.files.slice(0, 40).map((f) => (
-                <div key={f.path} className="tree-row" onClick={() => props.onOpenDiff(f.path)} title="Review diff">
+                <div key={f.path} className="tree-row" onClick={() => props.onOpenDiff(f.path)} title={t("activity.reviewDiff")}>
                   <span className={`git-badge ${f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}`}>
                     {f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}
                   </span>
-                  <span className="name">{f.path}</span>
+                  <span className="name" dir="ltr">{f.path}</span>
                 </div>
               ))}
               <button className="btn sm" style={{ marginTop: 8 }} onClick={() => props.onOpenDiff()}>
-                <Icon name="diff" size={13} /> Review all changes
+                <Icon name="diff" size={13} /> {t("activity.reviewAll")}
               </button>
             </>
           )}
         </div>
         <div className="section">
-          <h4>Tool timeline</h4>
+          <h4>{t("activity.timeline")}</h4>
           {tools.length === 0 ? (
-            <div className="faint">No tool calls yet.</div>
+            <div className="faint">{t("activity.noTools")}</div>
           ) : (
             <div className="timeline">
               {!showAll && tools.length > 25 && (
                 <button className="btn ghost sm" onClick={() => setShowAll(true)}>
-                  Show all {tools.length}
+                  {t("activity.showAll", { n: tools.length })}
                 </button>
               )}
-              {shown.map((t, i) => (
-                <div key={`${t.id}-${i}`} className="titem" title={toolSummary(t.name, t.input)}>
-                  <span className={`dot ${t.status === "running" ? "busy" : t.status === "ok" ? "ok" : "err"}`} />
-                  <span className="tname">{prettyToolName(t.name)}</span>
-                  <span className="faint">{new Date(t.at).toLocaleTimeString()}</span>
+              {shown.map((tc, i) => (
+                <div key={`${tc.id}-${i}`} className="titem" title={toolSummary(tc.name, tc.input)}>
+                  <span className={`dot ${tc.status === "running" ? "busy" : tc.status === "ok" ? "ok" : "err"}`} />
+                  <span className="tname">{prettyToolName(tc.name)}</span>
+                  <span className="faint">{time(tc.at)}</span>
                 </div>
               ))}
             </div>
           )}
         </div>
         <div className="section">
-          <h4>Tool servers</h4>
-          {props.mcp.length === 0 && <div className="faint">No MCP servers configured.</div>}
+          <h4>{t("activity.servers")}</h4>
+          {props.mcp.length === 0 && <div className="faint">{t("activity.noServers")}</div>}
           {props.mcp.map((s) => (
             <div key={s.id} className="row" style={{ padding: "3px 0" }}>
               <span className={`dot ${s.state === "connected" ? "ok" : s.state === "connecting" ? "busy" : s.state === "error" ? "err" : ""}`} />
               <span className="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {s.name}
               </span>
-              <span className="faint">{s.state === "connected" ? `${s.tools.length} tools` : s.state}</span>
+              <span className="faint">{s.state === "connected" ? t("common.toolsCount", { n: s.tools.length }) : t(`common.status.${s.state}` as MessageKey)}</span>
             </div>
           ))}
         </div>

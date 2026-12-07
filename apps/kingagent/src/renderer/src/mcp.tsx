@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 import type { McpServerStatus, PermissionMode, Settings } from "../../shared/types";
 import { errorText, king } from "./api";
 import { Icon } from "./brand";
+import { useT } from "./i18n";
+import type { MessageKey } from "../../shared/i18n";
 
 export function stateDot(state: McpServerStatus["state"]): string {
   return state === "connected" ? "ok" : state === "connecting" ? "busy" : state === "error" ? "err" : "";
@@ -20,6 +22,7 @@ export function McpPanel({
   openSettings: () => void;
   notify: (text: string, error?: boolean) => void;
 }) {
+  const { t: tr } = useT();
   const [openServer, setOpenServer] = useState<string | null>(status[0]?.id ?? null);
   const [filter, setFilter] = useState("");
   const [schemaOf, setSchemaOf] = useState<string | null>(null);
@@ -33,17 +36,17 @@ export function McpPanel({
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        MCP tools
+        {tr("mcp.title")}
         <span className="spacer" />
-        <button className="btn ghost sm" onClick={openSettings} title="Add or edit servers">
-          <Icon name="plus" size={13} /> Servers
+        <button className="btn ghost sm" onClick={openSettings} title={tr("mcp.serversHint")}>
+          <Icon name="plus" size={13} /> {tr("mcp.servers")}
         </button>
       </div>
       <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
-        <input type="text" placeholder="Filter tools" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input type="text" placeholder={tr("mcp.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="panel-body">
-        {status.length === 0 && <div className="empty">No MCP servers. Add one in Settings → MCP servers.</div>}
+        {status.length === 0 && <div className="empty">{tr("mcp.empty")}</div>}
         {status.map((s) => {
           const cfg = settings.mcpServers.find((c) => c.id === s.id);
           const tools = s.tools.filter((t) => !filter || t.name.toLowerCase().includes(filter.toLowerCase()));
@@ -56,12 +59,16 @@ export function McpPanel({
                 <div className="grow">
                   <div className="title">{s.name}</div>
                   <div className="faint" style={{ fontSize: 11 }}>
-                    {s.state === "connected" ? `${enabledCount}/${s.tools.length} tools enabled` : s.state === "connecting" ? "starting… (first start can take a minute)" : s.state}
+                    {s.state === "connected"
+                      ? tr("mcp.toolsEnabled", { enabled: enabledCount, total: s.tools.length })
+                      : s.state === "connecting"
+                        ? tr("mcp.starting")
+                        : tr(`common.status.${s.state}` as MessageKey)}
                   </div>
                 </div>
                 <button
                   className="icon-btn"
-                  title="Restart server"
+                  title={tr("mcp.restart")}
                   onClick={(e) => {
                     e.stopPropagation();
                     king.mcp.restart(s.id).catch((err) => notify(errorText(err), true));
@@ -80,22 +87,22 @@ export function McpPanel({
                         checked={cfg?.enabled ?? false}
                         onChange={(e) => void updateServer(s.id, (c) => ({ ...c, enabled: e.target.checked }))}
                       />
-                      Enabled
+                      {tr("common.enabled")}
                     </label>
                     <span className="spacer" />
                     <button className="btn ghost sm" onClick={() => setShowLog(showLog === s.id ? null : s.id)}>
-                      {showLog === s.id ? "Hide log" : "Server log"}
+                      {showLog === s.id ? tr("mcp.hideLog") : tr("mcp.serverLog")}
                     </button>
                   </div>
                   {showLog === s.id && (
-                    <pre className="schema mono">{s.stderrTail.length ? s.stderrTail.join("\n") : "(no output)"}</pre>
+                    <pre className="schema mono">{s.stderrTail.length ? s.stderrTail.join("\n") : tr("common.noOutput")}</pre>
                   )}
                   {tools.map((t) => (
                     <div key={t.name} style={{ padding: "6px 0", borderTop: "1px dashed var(--border)" }}>
                       <div className="row">
                         <input
                           type="checkbox"
-                          title="Offer this tool to the agent"
+                          title={tr("mcp.offerTool")}
                           checked={t.enabled}
                           onChange={(e) =>
                             void updateServer(s.id, (c) => ({
@@ -110,7 +117,7 @@ export function McpPanel({
                         <select
                           style={{ width: 84, padding: "2px 4px", fontSize: 11.5 }}
                           value={cfg?.toolPermissions[t.name] ?? ""}
-                          title="Permission for this tool"
+                          title={tr("mcp.toolPermission")}
                           onChange={(e) =>
                             void updateServer(s.id, (c) => {
                               const perms = { ...c.toolPermissions };
@@ -120,17 +127,17 @@ export function McpPanel({
                             })
                           }
                         >
-                          <option value="">default</option>
-                          <option value="ask">ask</option>
-                          <option value="allow">allow</option>
-                          <option value="deny">deny</option>
+                          <option value="">{tr("common.default")}</option>
+                          <option value="ask">{tr("common.ask")}</option>
+                          <option value="allow">{tr("common.allow")}</option>
+                          <option value="deny">{tr("common.deny")}</option>
                         </select>
                       </div>
-                      <div className="faint" style={{ fontSize: 11.5, margin: "2px 0 0 22px" }}>
+                      <div className="faint" style={{ fontSize: 11.5, marginTop: 2, marginInlineStart: 22 }}>
                         {t.description.slice(0, 220)}
                         {t.description.length > 220 ? "…" : ""}{" "}
                         <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => setSchemaOf(schemaOf === `${s.id}/${t.name}` ? null : `${s.id}/${t.name}`)}>
-                          {schemaOf === `${s.id}/${t.name}` ? "hide schema" : "schema"}
+                          {schemaOf === `${s.id}/${t.name}` ? tr("common.hideSchema") : tr("common.schema")}
                         </a>
                       </div>
                       {schemaOf === `${s.id}/${t.name}` && <SchemaView schema={t.inputSchema} description={t.description} />}
@@ -149,7 +156,7 @@ export function McpPanel({
 export function SchemaView({ schema, description }: { schema: unknown; description: string }) {
   const text = useMemo(() => JSON.stringify(schema, null, 2), [schema]);
   return (
-    <div style={{ marginLeft: 22 }}>
+    <div style={{ marginInlineStart: 22 }}>
       <pre className="schema mono">{`${description}\n\n${text}`}</pre>
     </div>
   );

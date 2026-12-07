@@ -18,6 +18,7 @@ import { summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
 import { buildSystemPrompt } from "./systemPrompt";
+import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor } from "./tools";
 
 const MAX_TURNS = 80;
@@ -35,6 +36,8 @@ export interface AgentDeps {
   log: ToolLog;
   mcp: McpManager;
   getSettings: () => Settings;
+  /** OS locale, for the "system" interface language (defaults to English). */
+  systemLocale?: () => string;
   getSecret: (providerId: string) => string | undefined;
   /** FreeLLMAPI: cached catalog entry of the provider's selected model (capabilities). */
   freeLlmModel?: (cfg: ProviderConfig) => FreeLlmModel | undefined;
@@ -212,7 +215,9 @@ export class AgentManager {
             this.notice(l, "info", `This provider gets ${mcpTools.length} MCP tools (REA core set) to keep requests small.`);
           }
         }
+        const prefs = this.deps.getSettings();
         const system = buildSystemPrompt({
+          replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
           mode: l.record.mode,
           reaAvailable: mcpTools.some((t) => t.serverId === REA_SERVER_ID),

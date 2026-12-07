@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
+import vm from "node:vm";
 import type { DirEntry, FileContent, ProjectSummary } from "../shared/types";
 import { canonicalize, resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
 
@@ -99,8 +100,19 @@ export async function readTextIfExists(absPath: string): Promise<string | null> 
 export async function writeTextAtomic(absPath: string, content: string): Promise<void> {
   await fsp.mkdir(path.dirname(absPath), { recursive: true });
   const tmp = `${absPath}.kingagent-${process.pid}.tmp`;
+  // The rename replaces the file, so carry its permission bits over (e.g. an executable script stays executable).
+  const mode = await fsp.stat(absPath).then(
+    (s) => s.mode & 0o7777,
+    () => null,
+  );
   await fsp.writeFile(tmp, content, "utf8");
-  await fsp.rename(tmp, absPath);
+  try {
+    if (mode !== null) await fsp.chmod(tmp, mode);
+    await fsp.rename(tmp, absPath);
+  } catch (err) {
+    await fsp.rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 /** Walk the workspace, skipping ignored directories, up to `limit` files. */
@@ -134,20 +146,98 @@ export interface SearchHit {
   text: string;
 }
 
+/** Longest a search may spend matching one batch of files before it is stopped. */
+export const SEARCH_BATCH_TIMEOUT_MS = 3_000;
+const SEARCH_BATCH_FILES = 200;
+const SEARCH_BATCH_CHARS = 4 * 1024 * 1024;
+
+export class SearchTimeout extends Error {
+  constructor() {
+    super(
+      "The search pattern took too long to match (it likely backtracks catastrophically, e.g. nested quantifiers like (a+)+). Simplify the pattern.",
+    );
+    this.name = "SearchTimeout";
+  }
+}
+
+/**
+ * Matcher that runs the user's or the model's regular expression in a separate
+ * V8 context with a time limit. A pathological pattern on the main thread would
+ * otherwise freeze the whole app; vm's timeout interrupts the regex engine.
+ * Files are matched in batches because each timed call has a fixed cost.
+ */
+function createMatcher(pattern: string, flags: string) {
+  const ctx = vm.createContext({ pattern, flags, files: [] as string[], limit: 0 });
+  vm.runInContext(
+    `var re = new RegExp(pattern, flags);
+     function scan() {
+       var out = [];
+       for (var f = 0; f < files.length; f++) {
+         var lines = files[f].split(/\\r?\\n/);
+         for (var i = 0; i < lines.length; i++) {
+           if (re.test(lines[i])) { out.push(f, i); if (out.length / 2 >= limit) return out; }
+         }
+       }
+       return out;
+     }`,
+    ctx,
+    { timeout: SEARCH_BATCH_TIMEOUT_MS },
+  );
+  return (files: string[], limit: number): Array<[number, number]> => {
+    ctx.files = files;
+    ctx.limit = limit;
+    let flat: number[];
+    try {
+      flat = vm.runInContext("scan()", ctx, { timeout: SEARCH_BATCH_TIMEOUT_MS }) as number[];
+    } catch (err) {
+      if ((err as { code?: string }).code === "ERR_SCRIPT_EXECUTION_TIMEOUT") throw new SearchTimeout();
+      throw err;
+    } finally {
+      ctx.files = [];
+    }
+    const pairs: Array<[number, number]> = [];
+    for (let k = 0; k < flat.length; k += 2) pairs.push([flat[k]!, flat[k + 1]!]);
+    return pairs;
+  };
+}
+
 export async function searchText(
   root: string,
   pattern: string,
   opts: { glob?: string; maxResults?: number; caseSensitive?: boolean } = {},
 ): Promise<{ hits: SearchHit[]; truncated: boolean }> {
-  let re: RegExp;
+  const flags = opts.caseSensitive ? "" : "i";
   try {
-    re = new RegExp(pattern, opts.caseSensitive ? "" : "i");
+    new RegExp(pattern, flags);
   } catch (err) {
     throw new Error(`Invalid regular expression: ${(err as Error).message}`);
   }
+  const match = createMatcher(pattern, flags);
   const globRe = opts.glob ? globToRegExp(opts.glob) : null;
   const max = Math.min(opts.maxResults ?? 200, 1000);
   const hits: SearchHit[] = [];
+  let batch: { rel: string; text: string }[] = [];
+  let batchChars = 0;
+
+  /** Match the pending batch; true once `max` hits are collected. */
+  const flush = (): boolean => {
+    if (!batch.length) return false;
+    const files = batch;
+    batch = [];
+    batchChars = 0;
+    const pairs = match(
+      files.map((f) => f.text),
+      max - hits.length,
+    );
+    const lineCache = new Map<number, string[]>();
+    for (const [f, i] of pairs) {
+      let lines = lineCache.get(f);
+      if (!lines) lineCache.set(f, (lines = files[f]!.text.split(/\r?\n/)));
+      hits.push({ path: files[f]!.rel, line: i + 1, text: lines[i]!.slice(0, 300) });
+    }
+    return hits.length >= max;
+  };
+
   for await (const file of walkFiles(root, 50_000)) {
     const rel = toWorkspaceRelative(root, file);
     if (globRe && !globRe.test(rel)) continue;
@@ -160,14 +250,12 @@ export async function searchText(
       continue;
     }
     if (looksBinary(buf)) continue;
-    const lines = buf.toString("utf8").split(/\r?\n/);
-    for (let i = 0; i < lines.length; i++) {
-      if (re.test(lines[i]!)) {
-        hits.push({ path: rel, line: i + 1, text: lines[i]!.slice(0, 300) });
-        if (hits.length >= max) return { hits, truncated: true };
-      }
-    }
+    const text = buf.toString("utf8");
+    batch.push({ rel, text });
+    batchChars += text.length;
+    if ((batch.length >= SEARCH_BATCH_FILES || batchChars >= SEARCH_BATCH_CHARS) && flush()) return { hits, truncated: true };
   }
+  if (flush()) return { hits, truncated: true };
   return { hits, truncated: false };
 }
 

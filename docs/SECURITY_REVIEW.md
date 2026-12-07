@@ -72,6 +72,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 ## 7. Supply chain
 
 - Dependencies pinned by `package-lock.json`; `rea-agents`, `cross-spawn` and `@lydell/node-pty` pinned exactly.
+- Known exception: `rea-agents@7.0.0` bundles its own `cross-spawn@7.0.6` (`bundleDependencies`), which `npm audit` reports as critical (Windows command/argument injection, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). npm `overrides` cannot replace a bundled dependency. In REA 7.0.0 that copy is used only by REA's own self-update command (`UpdateRuntime` / `UpdateCommandRunner`), which KingAgent does not call through the REA MCP server. Fix upstream: a REA release that bundles `cross-spawn` ≥ 7.1.2.
 - npm 11 install-script allow-list: only `frida@17.23.2` (needed by REA). `electron-winstaller`'s script stays unapproved (unused).
 - REA is MIT; its third-party notices ship with the installer.
 - The Electron `RunAsNode` fuse must stay enabled because REA runs on Electron's Node; enabling fuse hardening later would break REA.

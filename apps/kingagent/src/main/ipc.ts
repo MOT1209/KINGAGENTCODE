@@ -66,6 +66,27 @@ export function oneOf<T extends string>(v: unknown, name: string, allowed: reado
   return v as T;
 }
 
+/** The parts of an IPC event and window that `isTrustedSender` looks at (fakes in tests). */
+export interface SenderEvent {
+  sender: unknown;
+  senderFrame: unknown;
+}
+export interface SenderWindow {
+  isDestroyed(): boolean;
+  webContents: { mainFrame: unknown };
+}
+
+/**
+ * Only the main frame of KingAgent's own window may call into main. The
+ * renderer is the app's own UI, but this keeps an embedded frame, a window
+ * opened some other way, or a page the window navigated to from reaching
+ * file, git, terminal or settings handlers.
+ */
+export function isTrustedSender(e: SenderEvent, win: SenderWindow | null): boolean {
+  if (!win || win.isDestroyed()) return false;
+  return e.sender === win.webContents && e.senderFrame != null && e.senderFrame === win.webContents.mainFrame;
+}
+
 /** The only bridge between the renderer and the system. Every file path is confined to the open workspace. */
 export function registerIpc(d: IpcDeps): void {
   let root: string | null = null;
@@ -81,7 +102,10 @@ export function registerIpc(d: IpcDeps): void {
     return { root, summary: await summarizeProject(root) };
   };
   const handle = (channel: string, fn: (...args: never[]) => unknown) =>
-    ipcMain.handle(channel, (_e, ...args) => (fn as (...a: unknown[]) => unknown)(...args));
+    ipcMain.handle(channel, (e, ...args) => {
+      if (!isTrustedSender(e, d.window())) throw new Error("This request did not come from KingAgent's window.");
+      return (fn as (...a: unknown[]) => unknown)(...args);
+    });
 
   handle("app:info", () => d.info());
   handle("update:status", () => d.updates.get());

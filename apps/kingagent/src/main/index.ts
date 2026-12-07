@@ -141,7 +141,10 @@ function buildMenu(): void {
 // Keep our settings, secrets, sessions and the single-instance lock separate.
 // Must run before requestSingleInstanceLock(), which is tied to userData.
 export const USER_DATA_DIR = "KingAgent-Alking";
-app.setPath("userData", path.join(app.getPath("appData"), USER_DATA_DIR));
+// Development only: KINGAGENT_USER_DATA points a dev build at a separate profile (UI checks,
+// tests) so it neither touches nor locks the installed app's data. Ignored when packaged.
+const devUserData = !app.isPackaged ? process.env.KINGAGENT_USER_DATA : undefined;
+app.setPath("userData", devUserData ? path.resolve(devUserData) : path.join(app.getPath("appData"), USER_DATA_DIR));
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();

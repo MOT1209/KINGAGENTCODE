@@ -162,6 +162,11 @@ export class OpenAICompatibleSession implements ProviderSession {
 
   /* Hooks for providers that reuse this transport (FreeLLMAPI). */
 
+  /** The message when no model is configured. */
+  protected missingModelMessage(): string {
+    return `Set a model name for "${this.cfg.label}" in Settings → Providers.`;
+  }
+
   /** Checks before any request; throw a ProviderError to refuse the turn. */
   protected beforeTurn(_tools: TurnArgs["tools"]): void {}
 
@@ -185,7 +190,7 @@ export class OpenAICompatibleSession implements ProviderSession {
   }
 
   async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
-    if (!this.cfg.model) throw new ProviderError(`Set a model name for "${this.cfg.label}" in Settings → Providers.`);
+    if (!this.cfg.model) throw new ProviderError(this.missingModelMessage());
     this.beforeTurn(tools);
     const { base, headers, redirect } = this.requestTarget();
     const body: Record<string, unknown> = {

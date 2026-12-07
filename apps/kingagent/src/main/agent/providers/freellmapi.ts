@@ -20,14 +20,24 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
     super(cfg, apiKey, state, "freellmapi");
   }
 
+  protected override missingModelMessage(): string {
+    return `No model is selected for "${this.cfg.label}". In Settings → Providers, pick a model marked “tools” or a routing mode such as auto.`;
+  }
+
+  /** Router entries (auto, auto:<x>, fusion, gateway-owned aliases) pick a model per request. */
+  private isRouter(info: FreeLlmModel | undefined): boolean {
+    return info?.entry === "router" || isRoutingAliasId(this.cfg.model);
+  }
+
   protected override beforeTurn(tools: TurnArgs["tools"]): void {
     if (!this.apiKey) {
       throw new ProviderError(`No unified API key is stored for "${this.cfg.label}". Copy it from the Keys page of the FreeLLMAPI dashboard into Settings → Providers.`);
     }
     // Never pretend tools worked: a model the gateway lists without "tools" support is refused
-    // up front. Routing aliases are exempt: the router itself skips models without tools.
+    // up front. Routers are exempt (by catalog entry or alias id): the router skips models
+    // without tools when a request carries tools.
     const info = this.modelInfo();
-    if (tools.length && info?.supportsTools === false && !isRoutingAliasId(this.cfg.model)) {
+    if (tools.length && info?.supportsTools === false && !this.isRouter(info)) {
       throw new ProviderError(
         `"${this.cfg.model}" does not support tool calls (FreeLLMAPI lists no "tools" in its supported_parameters), and KingAgent's agent needs tools. ` +
           `Choose a model marked “tools” or a routing mode such as auto in Settings → Providers.`,
@@ -64,6 +74,11 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
       return new ProviderError(`${label} redirected the request (HTTP ${status}). Set the final address as the base URL; the key is not sent to redirects.`);
     }
     if (status === 401 || status === 403) return new ProviderError(`${label} rejected the unified API key (HTTP ${status}).${said}`);
+    if (status === 400 && this.isRouter(this.modelInfo())) {
+      return new ProviderError(
+        `${label} cannot route "${this.cfg.model}" (HTTP 400): this routing mode or profile is not available on this gateway, or no enabled model can serve it. Refresh the catalog or use auto.${said}`,
+      );
+    }
     if (status === 404) return new ProviderError(`${label} does not know the model "${this.cfg.model}" (HTTP 404). Refresh the catalog and pick another model.${said}`);
     if (status === 429 || status === 503) {
       return new ProviderError(

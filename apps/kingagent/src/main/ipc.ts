@@ -7,10 +7,12 @@ import {
   fetchDashboardBudgets,
   freeLlmKeyFor,
   parseFreeLlmDraft,
+  sanitizeErrorText,
   testFreeLlmConnection,
   type FreeLlmCatalogCache,
 } from "./freellmapi";
-import { DASHBOARD_PRICING_SOURCE, type FreeTiersResult } from "../shared/freellmapi";
+import { DASHBOARD_PRICING_SOURCE, type FreeTiersResult, type ModelTestResult } from "../shared/freellmapi";
+import { FreeLlmApiSession } from "./agent/providers/freellmapi";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
 import { gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
@@ -140,6 +142,38 @@ export function registerIpc(d: IpcDeps): void {
   handle("freellmapi:cachedModels", (raw: unknown, scope: unknown) => {
     const draft = parseFreeLlmDraft(raw);
     return d.freellm.cached(draft.id, draft.baseUrl, scopeOf(scope));
+  });
+  // "Test selected model": one tiny streamed completion through the FreeLLMAPI session itself,
+  // only when the user clicks it. No tools, at most 16 output tokens, never another model.
+  handle("freellmapi:testModel", async (raw: unknown): Promise<ModelTestResult> => {
+    const draft = parseFreeLlmDraft(raw);
+    const key = freeLlmKey(draft);
+    const started = Date.now();
+    const done = (ok: boolean, message: string, reply?: string): ModelTestResult => ({
+      model: draft.model,
+      ok,
+      message,
+      ...(reply !== undefined ? { reply: reply.slice(0, 200) } : {}),
+      ms: Date.now() - started,
+      checkedAt: new Date().toISOString(),
+    });
+    const session = new FreeLlmApiSession({ ...draft, maxTokens: 16 }, key, undefined, () => d.freellm.findModel(draft));
+    session.addUserMessage("Reply with exactly the word: ok");
+    let reply = "";
+    try {
+      const res = await session.runTurn({
+        system: "This is a connectivity check. Reply with exactly the word: ok",
+        tools: [],
+        cwd: app.getPath("temp"),
+        signal: AbortSignal.timeout(60_000),
+        cb: { onText: (t) => (reply += t), onThinking: () => {}, onUsage: () => {}, onNotice: () => {} },
+      });
+      if (!reply.trim()) return done(false, `"${draft.model}" answered with no text (stop: ${res.stop}).`, reply);
+      return done(true, `"${draft.model}" answered through FreeLLMAPI.`, reply.trim());
+    } catch (err) {
+      const e = err as Error;
+      return done(false, e.name === "TimeoutError" ? `"${draft.model}" did not answer within 60 s.` : sanitizeErrorText(e.message, [key]));
+    }
   });
   // Free-tier evidence from FreeLLMAPI's own catalog via the desktop app's local sign-in.
   // The short-lived dashboard session never leaves fetchDashboardBudgets.

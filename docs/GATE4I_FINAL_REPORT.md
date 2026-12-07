@@ -1,6 +1,6 @@
 # Gate 4I — Native FreeLLMAPI Provider: Final Report
 
-**Branch:** `gate-4i-freellmapi`. Not merged, and no release was published.
+**Branch:** `gate-4i-freellmapi`. *Correction (Gate 4I.1):* this branch was later merged into `main` and released as the v0.2.0 pre-release (commit `b8f7aa0`). The statement originally written here, "Not merged, and no release was published", was true when this report was written and became outdated. Follow-up work is in `docs/GATE4I1_FINAL_REPORT.md`.
 **User guide:** [FREELLMAPI.md](FREELLMAPI.md)
 
 ## Verification
@@ -80,7 +80,7 @@ No Electron security setting was changed: context isolation, sandbox and CSP are
 
 ## Limitations
 
-- **Free cannot be verified on FreeLLMAPI v0.16.x.** `/v1/models` carries no pricing, and `/api/free-tier` needs a dashboard session. Every model therefore shows Unknown.
+- *(Superseded in Gate 4I.1 by "Read free tiers".)* **Free cannot be verified on FreeLLMAPI v0.16.x.** `/v1/models` carries no pricing, and `/api/free-tier` needs a dashboard session. Every model therefore shows Unknown.
 - **Status is a snapshot from the last refresh**, not a live view. The gateway's live answer always wins.
 - **Generic OpenAI-compatible providers still ignore in-stream `{error}` frames.** This behaviour predates the gate and was deliberately not changed here.
 - **Not verified:** the UI visually, and a run against a live FreeLLMAPI instance.

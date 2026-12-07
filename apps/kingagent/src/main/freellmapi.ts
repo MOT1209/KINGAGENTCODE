@@ -6,6 +6,7 @@ import {
   clampTimeoutMs,
   countCatalog,
   isLoopbackHost,
+  MAX_CATALOG_ENTRIES,
   normalizeFreeLlmBaseUrl,
   parseDashboardBudgets,
   parseFreeLlmCatalog,
@@ -379,6 +380,7 @@ export function parseFreeLlmDraft(raw: unknown): ProviderConfig {
   if (r.kind !== "freellmapi") throw new Error("Not a FreeLLMAPI provider.");
   if (typeof r.id !== "string" || !r.id || r.id.length > 200) throw new Error("Invalid provider id.");
   if (r.baseUrl !== undefined && (typeof r.baseUrl !== "string" || r.baseUrl.length > 2048)) throw new Error("Invalid base URL.");
+  if (r.model !== undefined && (typeof r.model !== "string" || r.model.length > 300)) throw new Error("Invalid model id.");
   let headers: Record<string, string> | undefined;
   if (r.headers !== undefined && r.headers !== null) {
     if (typeof r.headers !== "object" || Array.isArray(r.headers)) throw new Error("Invalid headers.");
@@ -394,7 +396,7 @@ export function parseFreeLlmDraft(raw: unknown): ProviderConfig {
     id: r.id,
     kind: "freellmapi",
     label: typeof r.label === "string" ? r.label.slice(0, 200) : "FreeLLMAPI",
-    model: "",
+    model: typeof r.model === "string" ? r.model.trim() : "",
     baseUrl: r.baseUrl as string | undefined,
     headers,
     requestTimeoutMs: clampTimeoutMs(r.requestTimeoutMs),
@@ -423,6 +425,41 @@ interface CacheFile {
 
 type Fetcher = typeof fetchFreeLlmModels;
 
+const ENTRIES = new Set(["model", "router"]);
+const STORED_STATUS = new Set(["ready", "needsKey", "exhausted", "unknown"]);
+const STORED_PRICING = new Set(["free", "free-tier", "trial", "paid", "unknown"]);
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : undefined);
+
+/**
+ * Re-validate a model read from the cache file. The file is local but not trusted: a field
+ * of the wrong type is dropped, and pricing on disk is reset to what the gateway itself
+ * reported (free/paid with a gateway source); free-tier evidence lives in `pricing`, never here.
+ */
+function storedModel(raw: unknown): FreeLlmModel | null {
+  const m = raw as Record<string, unknown> | null;
+  if (!m || typeof m.id !== "string" || !m.id || m.id.length > 300) return null;
+  const gatewayPriced = (m.pricing === "free" || m.pricing === "paid") && typeof m.pricingSource === "string" && m.pricingSource.startsWith("pricing reported by the gateway");
+  const out: FreeLlmModel = {
+    id: m.id,
+    entry: ENTRIES.has(m.entry as string) ? (m.entry as FreeLlmModel["entry"]) : "model",
+    status: STORED_STATUS.has(m.status as string) ? (m.status as FreeLlmModel["status"]) : "unknown",
+    pricing: gatewayPriced && STORED_PRICING.has(m.pricing as string) ? (m.pricing as FreeLlmModel["pricing"]) : "unknown",
+  };
+  if (gatewayPriced) out.pricingSource = str(m.pricingSource, 200);
+  const name = str(m.name, 300);
+  if (name) out.name = name;
+  const description = str(m.description, 1000);
+  if (description) out.description = description;
+  const ownedBy = str(m.ownedBy, 100);
+  if (ownedBy) out.ownedBy = ownedBy;
+  if (typeof m.available === "boolean") out.available = m.available;
+  const reason = str(m.unavailableReason, 100);
+  if (reason) out.unavailableReason = reason;
+  if (typeof m.contextWindow === "number" && Number.isFinite(m.contextWindow) && m.contextWindow > 0) out.contextWindow = Math.floor(m.contextWindow);
+  if (typeof m.supportsTools === "boolean") out.supportsTools = m.supportsTools;
+  return out;
+}
+
 function readCache(file: string | null): CacheFile {
   const empty: CacheFile = { version: 1, providers: {} };
   if (!file) return empty;
@@ -434,7 +471,7 @@ function readCache(file: string | null): CacheFile {
       if (!e || typeof e.baseUrl !== "string") continue;
       const slot = (s: CacheSlot | undefined) =>
         s && Array.isArray(s.models) && typeof s.fetchedAt === "string"
-          ? { fetchedAt: s.fetchedAt, models: s.models.filter((m) => m && typeof m.id === "string") }
+          ? { fetchedAt: s.fetchedAt, models: s.models.slice(0, MAX_CATALOG_ENTRIES).map(storedModel).filter((m): m is FreeLlmModel => m !== null) }
           : undefined;
       const pricing =
         e.pricing && Array.isArray(e.pricing.rows) && typeof e.pricing.checkedAt === "string"

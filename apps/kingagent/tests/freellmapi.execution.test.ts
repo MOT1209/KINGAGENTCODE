@@ -334,3 +334,67 @@ describe("FreeLLMAPI in-stream errors", () => {
     expect(await turn(s).p).toEqual({ stop: "end", toolCalls: [] });
   });
 });
+
+/* ---------- Gate 4I.1 phase 4: routing and capability fixes ---------- */
+
+describe("FreeLLMAPI routing and capability handling", () => {
+  it("exempts gateway router entries from the tool check by catalog entry, not only by alias name", async () => {
+    replies.push(textReply("ok"));
+    const alias = parseFreeLlmModel({ id: "claude-sonnet-4-5", owned_by: "freellmapi", supported_parameters: ["temperature"] })!;
+    expect(alias.entry).toBe("router");
+    const s = new FreeLlmApiSession(provider({ model: "claude-sonnet-4-5" }), KEY, undefined, () => alias);
+    s.addUserMessage("hi");
+    await turn(s).p;
+    expect(requests[0]!.body.model).toBe("claude-sonnet-4-5");
+  });
+  it("still refuses an ordinary model without tools", async () => {
+    const s = new FreeLlmApiSession(provider({ model: "x" }), KEY, undefined, () => model({ id: "x", supported_parameters: [] }));
+    s.addUserMessage("hi");
+    await expect(turn(s).p).rejects.toThrow(/does not support tool calls/);
+    expect(requests).toHaveLength(0);
+  });
+  it("says to pick a model or a routing mode when none is selected", async () => {
+    const s = new FreeLlmApiSession(provider({ model: "" }), KEY, undefined);
+    s.addUserMessage("hi");
+    await expect(turn(s).p).rejects.toThrow(/No model is selected .* routing mode such as auto/);
+    expect(requests).toHaveLength(0);
+  });
+  it("explains an unavailable routing mode (HTTP 400) and sends the alias unchanged", async () => {
+    replies.push(statusReply(400, { error: { message: "Profile 'nope' not found. Use 'auto' for the default profile." } }));
+    const s = new FreeLlmApiSession(provider({ model: "auto:nope" }), KEY, undefined);
+    s.addUserMessage("hi");
+    await expect(turn(s).p).rejects.toThrow(/cannot route "auto:nope" \(HTTP 400\).*Profile 'nope' not found/);
+    expect(requests[0]!.body.model).toBe("auto:nope");
+  });
+  it("keeps a plain HTTP 400 for ordinary models", async () => {
+    replies.push(statusReply(400, { error: { message: "max_tokens too large" } }));
+    const s = new FreeLlmApiSession(provider(), KEY, undefined, () => model({}));
+    s.addUserMessage("hi");
+    await expect(turn(s).p).rejects.toThrow(/returned HTTP 400\. Gateway said: max_tokens too large/);
+  });
+  it("parses several tool calls in one response and malformed arguments", async () => {
+    replies.push((_req, _b, res) =>
+      sse(res, [
+        { choices: [{ delta: { tool_calls: [{ index: 0, id: "a", function: { name: "read_file", arguments: '{"path":"x"}' } }] } }] },
+        { choices: [{ delta: { tool_calls: [{ index: 1, id: "b", function: { name: "read_file", arguments: "{not json" } }] } }] },
+        { choices: [{ delta: {}, finish_reason: "tool_calls" }] },
+      ]),
+    );
+    const s = new FreeLlmApiSession(provider(), KEY, undefined);
+    s.addUserMessage("read two");
+    const r = await turn(s).p;
+    expect(r.toolCalls).toEqual([
+      { id: "a", name: "read_file", input: { path: "x" } },
+      { id: "b", name: "read_file", input: { __invalid_json: "{not json" } },
+    ]);
+    // A failed tool goes back to the model marked as an error, and the turn continues.
+    replies.push(textReply("done"));
+    s.addToolResults([
+      { id: "a", content: "x", isError: false },
+      { id: "b", content: "invalid arguments", isError: true },
+    ]);
+    await turn(s).p;
+    const tools = (requests[1]!.body.messages as Array<{ role: string; content: string }>).filter((m) => m.role === "tool");
+    expect(tools.map((t) => t.content)).toEqual(["x", "ERROR: invalid arguments"]);
+  });
+});

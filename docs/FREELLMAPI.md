@@ -57,30 +57,52 @@ The panel shows the counts (models, routers, ready, needs key, exhausted) and th
 
 - **Fetch all models** lists the whole catalog. **Fetch available models** asks for `?available=true`.
 - Statuses come from the gateway's `execution_status`: **ready**, **needs key**, **exhausted** or **unknown**. They are a snapshot from the last refresh, not live.
-- Filters: All Models · Available Now · Free · Requires Configuration · Temporarily Unavailable. A search box matches id, name and platform.
+- Filters: All Models · Available Now · Verified Free · Paid · Unknown Pricing · Requires Configuration · Temporarily Unavailable. A search box matches id, name and platform.
 - The **tools** chip means the gateway lists `tools` in the model's `supported_parameters`.
-- The catalog is cached per provider and URL. When a refresh fails, the last good copy is kept and marked stale.
+- The catalog is cached per provider and URL. When a refresh fails, the last good copy is kept and marked stale. The cache file is re-validated when it is read; pricing written into it by hand is ignored.
+- In Unify mode a gateway-owned entry shows "unified group (several providers)" instead of a platform.
+
+### Free tiers (evidence-based)
+
+`/v1/models` reports no pricing, so every model starts as **Unknown pricing**. Nothing is ever marked free from its name.
+
+**Read free tiers** (FreeLLMAPI desktop app, loopback only) signs in to FreeLLMAPI's local dashboard for a moment (`POST /api/auth/desktop-session`), reads its model catalog (`GET /api/models`, the `monthlyTokenBudget` column), and signs out (`POST /api/auth/logout`). The session token is never stored or shown. Each catalog model is matched by id **and** platform:
+
+| Budget label | Shown as |
+|---|---|
+| `~6M`, `~50-100M`, `free·…` | Free tier (quota), with the label |
+| `credits`, `trial`, `promo` | Trial / credits |
+| empty, `~? (anon)`, anything else | Unknown pricing |
+
+Routing modes are never classified. The chip's tooltip names the source and the time it was read. A free tier still has quotas, and an upstream key on a paid plan is still billed by its provider. These labels are FreeLLMAPI's own catalog estimates, not a guarantee.
 
 ## 6. Routing modes
 
-The **Routing mode** section offers `auto`, `auto:balanced`, `auto:smart`, `auto:fast`, `auto:reliable` and `auto:cheap`, plus any router entries the gateway lists. FreeLLMAPI picks the actual model for each request.
+The **Routing mode** section (confirmed against FreeLLMAPI 0.16.66) offers `auto`, `auto:balanced`, `auto:smart`, `auto:fast`, `auto:reliable` and `auto:cheap`, plus any router entries the gateway lists. FreeLLMAPI picks the actual model for each request.
 
 ## 7. Running
 
 KingAgent sends OpenAI Chat Completions to `<base>/chat/completions`, with streaming, tools, the system prompt and the full history. The model id is sent unchanged.
 
-- **Tool capability is enforced.** The agent needs tools. A model the catalog lists *without* `tools` is refused before any request, with a message telling you to choose another model or a routing mode. Routing modes are exempt, because the router skips models without tools on its own. A model whose capabilities are unknown is allowed to run.
+- **Tool capability is enforced.** The agent needs tools. A model the catalog lists *without* `tools` is refused before any request, with a message telling you to choose another model or a routing mode. Routers (catalog entries owned by `freellmapi`, and `auto`/`auto:<x>`/`fusion`) are exempt, because the router skips models without tools on its own. A model whose capabilities are unknown is allowed to run.
+- **No model selected:** the run is refused with "pick a model marked tools or a routing mode such as auto". No request is sent.
+- **Never silently replaced:** KingAgent sends the model id you chose and never switches to another model or provider.
 - **Errors**
 
   | Error | Message |
   |---|---|
   | 401 / 403 | The unified key was rejected |
+  | 400 on a routing mode | The mode or profile is not available on this gateway; the gateway's reason is shown |
   | 404 | The model is unknown; refresh the catalog |
   | 429 / 503 | Upstream keys are rate-limited, out of quota or missing |
   | Error frame after streaming started | Shown as an error, not silently dropped |
 
   The key is removed from every message.
 - **Stop** cancels the request mid-stream.
+
+### Test selected model
+
+Under the selected model, **Test selected model** sends **one** tiny streamed request (no tools, at most 16 output tokens) to that exact model through FreeLLMAPI, and shows the time and the reply. It runs only when you click it, and it may use a little quota. Test connection never generates text.
 
 ## Troubleshooting
 
@@ -91,5 +113,6 @@ KingAgent sends OpenAI Chat Completions to `<base>/chat/completions`, with strea
 | Upstream configuration required | Add provider keys in the FreeLLMAPI dashboard. |
 | Every model is exhausted | Wait for the quota to reset, add more keys, or use `auto`. |
 | "does not support tool calls" | Pick a model marked **tools**, or a routing mode. |
-| The Free filter is empty | Expected. Your FreeLLMAPI version reports no pricing. |
+| Verified Free is empty | Click **Read free tiers** (desktop app). Server installs without the desktop sign-in keep Unknown. |
+| "cannot route … (HTTP 400)" | That routing mode is not available on your gateway. Use `auto`. |
 | "Save the provider first" | Test and fetch use the stored key only for the saved URL. Save after changing the URL. |

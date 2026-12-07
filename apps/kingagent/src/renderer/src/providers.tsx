@@ -84,6 +84,11 @@ function useFreeLlmCatalog(provider: ProviderConfig) {
   useEffect(() => {
     let live = true;
     setViews({});
+    setErrors({});
+    setBusy({});
+    // Invalidate requests still running for the previous provider or URL: their answers
+    // describe another gateway and must not appear under this one.
+    latest.current = { all: latest.current.all + 1, available: latest.current.available + 1 };
     for (const scope of ["all", "available"] as const) {
       king.freellmapi
         .cachedModels(provider, scope)
@@ -113,7 +118,13 @@ function useFreeLlmCatalog(provider: ProviderConfig) {
     }
   };
 
-  return { views, busy, errors, fetchScope, setViews };
+  /** Show a catalog that just arrived by another path (test connection) and drop the scope's stale error. */
+  const showFresh = (scope: Scope, view: FreeLlmCatalogView) => {
+    setViews((x) => ({ ...x, [scope]: view }));
+    setErrors((x) => ({ ...x, [scope]: undefined }));
+  };
+
+  return { views, busy, errors, fetchScope, setViews, showFresh };
 }
 
 function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; catalog: ReturnType<typeof useFreeLlmCatalog> }) {
@@ -154,7 +165,7 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
       if (ticket !== testTicket.current) return;
       setResult(r);
       // A successful test stored the full catalog; show it.
-      if (r.counts) void king.freellmapi.cachedModels(provider, "all").then((v) => v && catalog.setViews((x) => ({ ...x, all: v })));
+      if (r.counts) void king.freellmapi.cachedModels(provider, "all").then((v) => v && catalog.showFresh("all", v));
     } catch (e) {
       if (ticket === testTicket.current) setResult({ outcome: "network-error", level: "danger", message: errorText(e), notes: [], checkedAt: new Date().toISOString() });
     } finally {
@@ -282,6 +293,7 @@ function FreeLlmApiSection({
         error={catalog.errors.all}
         onRefresh={() => void catalog.fetchScope("all")}
         onSelect={({ id, model }) => onChange({ model: id, ...(model?.contextWindow ? { contextLimit: model.contextWindow } : {}) })}
+        onTest={() => king.freellmapi.testModel(provider)}
       />
     </>
   );
@@ -820,7 +832,7 @@ export function ProvidersPane({
   if (adding) return <Catalog onPick={add} onCancel={() => setAdding(false)} />;
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "200px 1fr", gap: 16 }}>
+    <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
       <div>
         <button className="btn primary sm" style={{ width: "100%", justifyContent: "center", marginBottom: 8 }} onClick={() => setAdding(true)}>
           <Icon name="plus" size={13} /> Add provider

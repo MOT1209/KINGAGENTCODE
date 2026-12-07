@@ -435,7 +435,7 @@ describe("FreeLLMAPI key release", () => {
   });
   it("validates renderer input and keeps only what the client needs", () => {
     const d = parseFreeLlmDraft({ id: "freellmapi", kind: "freellmapi", label: "F", model: "x", baseUrl: base, requestTimeoutMs: 5, headers: { "X-A": "1" }, extraBody: { evil: true } });
-    expect(d).toEqual({ id: "freellmapi", kind: "freellmapi", label: "F", model: "", baseUrl: base, headers: { "X-A": "1" }, requestTimeoutMs: 1000, maxTokens: 0, contextLimit: 0 });
+    expect(d).toEqual({ id: "freellmapi", kind: "freellmapi", label: "F", model: "x", baseUrl: base, headers: { "X-A": "1" }, requestTimeoutMs: 1000, maxTokens: 0, contextLimit: 0 });
     expect(() => parseFreeLlmDraft({ id: "x", kind: "openai-compatible" })).toThrow(/Not a FreeLLMAPI/);
     expect(() => parseFreeLlmDraft({ id: "x".repeat(201), kind: "freellmapi" })).toThrow(/id/);
     expect(() => parseFreeLlmDraft({ id: "x", kind: "freellmapi", baseUrl: 5 })).toThrow(/base URL/);
@@ -506,5 +506,15 @@ describe("FreeLLMAPI selector filters", () => {
   });
   it("offers routing modes even before a catalog is fetched", () => {
     expect(routingTargets([]).map((x) => x.id)).toEqual(FREELLMAPI_ROUTING_MODES.map((m) => m.id));
+  });
+});
+
+describe("draft model id (Gate 4I.1)", () => {
+  it("carries the selected model for Test selected model, and validates it", async () => {
+    const { parseFreeLlmDraft } = await import("../src/main/freellmapi");
+    expect(parseFreeLlmDraft({ id: "f", kind: "freellmapi", model: " auto:fast " }).model).toBe("auto:fast");
+    expect(parseFreeLlmDraft({ id: "f", kind: "freellmapi" }).model).toBe("");
+    expect(() => parseFreeLlmDraft({ id: "f", kind: "freellmapi", model: "x".repeat(301) })).toThrow(/Invalid model id/);
+    expect(() => parseFreeLlmDraft({ id: "f", kind: "freellmapi", model: 5 })).toThrow(/Invalid model id/);
   });
 });

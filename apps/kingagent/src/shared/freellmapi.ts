@@ -135,6 +135,16 @@ export function applyDashboardPricing(models: FreeLlmModel[], rows: DashboardBud
   });
 }
 
+/** Result of the explicit "Test selected model" action: one tiny completion. */
+export interface ModelTestResult {
+  model: string;
+  ok: boolean;
+  message: string;
+  reply?: string;
+  ms: number;
+  checkedAt: string;
+}
+
 /** What "Read free tiers" reports back to the renderer (counts only, never a token). */
 export interface FreeTiersResult {
   checkedAt: string;

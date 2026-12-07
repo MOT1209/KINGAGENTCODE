@@ -12,6 +12,7 @@
 ![Electron](https://img.shields.io/badge/Electron-45-47848F?style=flat-square&logo=electron&logoColor=white)
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&logo=react&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&logo=typescript&logoColor=white)
+[![License](https://img.shields.io/badge/license-proprietary-B91C1C?style=flat-square)](LICENSE)
 
 [**Download**](#-download) · [Features](#-features) · [Providers](#-ai-providers) · [Security](#-security-model) · [Build from source](#-build-from-source) · [Docs](#-documentation)
 
@@ -220,11 +221,21 @@ The [release workflow](.github/workflows/release.yml) checks that the tag matche
 
 </details>
 
+## ⚖️ License
+
+KingAgent is **proprietary software**. Copyright © 2026 Alking.ai (developed by Rashid). All rights reserved.
+
+- You may install and use the official releases published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases).
+- The source code in this repository is **not** licensed for use, copying, modification or redistribution without written permission from Alking.ai.
+- Bundled third-party components, including REA (MIT), keep their own licenses — see [third-party licenses](docs/THIRD_PARTY_LICENSES.md).
+
+Full terms: [`LICENSE`](LICENSE).
+
 ---
 
 <div align="center">
 
-**KingAgent** · © 2026 Alking.ai · Developed by Rashid<br/>
+**KingAgent** · © 2026 Alking.ai · Developed by Rashid · All rights reserved<br/>
 Reverse-engineering engine: [REA](https://github.com/morluto/rea) (MIT)
 
 </div>

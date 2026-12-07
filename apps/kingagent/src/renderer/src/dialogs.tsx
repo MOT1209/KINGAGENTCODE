@@ -382,7 +382,7 @@ export function AboutDialog({
             </dl>
           )}
           <p className="faint" style={{ fontSize: 12, marginBottom: 0 }}>
-            KingAgent is an independent product of {BRAND.company}. It is not affiliated with or endorsed by Anthropic. Reverse-engineering features are
+            © 2026 {BRAND.company}. All rights reserved. KingAgent is an independent product of {BRAND.company}. It is not affiliated with or endorsed by Anthropic. Reverse-engineering features are
             powered by REA (MIT License, © morluto); third-party components keep their own licenses.
           </p>
         </div>

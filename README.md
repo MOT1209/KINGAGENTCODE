@@ -99,12 +99,12 @@ Transcripts and token usage survive restarts; every tool call is written to a lo
 
 ## 🔌 AI providers
 
-Pick a preset in **Settings → AI providers**, add a key (or none for local models) and use **Fetch models** to load the current model list.
+Pick a preset in **Settings → AI providers**, add a key (or none for local models) and **Fetch models**. The model picker shows context size, tool support and pricing reported by the provider, has a **Find free models** filter (verified pricing only, never guessed from names), and **Test connection / Test selected model / Test tool support** buttons — see [model discovery](docs/MODEL_DISCOVERY.md).
 
 | Category | Examples |
 |---|---|
 | Model labs (API key) | Anthropic, OpenAI, Google Gemini, xAI, Mistral, Cohere, Perplexity |
-| Gateways & aggregators | [FreeLLMAPI](docs/FREELLMAPI.md) (self-hosted), OpenRouter |
+| Gateways & aggregators | [FreeLLMAPI](docs/FREELLMAPI.md) (self-hosted), [OpenCode Zen and OpenCode Go](docs/OPENCODE.md), OpenRouter |
 | Inference platforms & routers | Groq, Together AI, Fireworks, Cerebras, DeepInfra, Hugging Face, Vercel AI Gateway, … |
 | Enterprise cloud | Azure OpenAI, Microsoft Foundry, AWS Bedrock, Google Vertex AI |
 | China & Asia | DeepSeek, Alibaba Qwen, Moonshot Kimi, Z.ai GLM, MiniMax, StepFun, Baidu ERNIE, … |
@@ -203,6 +203,9 @@ The [release workflow](.github/workflows/release.yml) checks that the tag matche
 | Security review | [SECURITY_REVIEW.md](docs/SECURITY_REVIEW.md) |
 | Known limitations | [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) |
 | FreeLLMAPI gateway | [FREELLMAPI.md](docs/FREELLMAPI.md) |
+| OpenCode Zen and Go | [OPENCODE.md](docs/OPENCODE.md) |
+| Model discovery and provider tests | [MODEL_DISCOVERY.md](docs/MODEL_DISCOVERY.md) |
+| Instructions for AI coding agents | [AGENT.md](AGENT.md) |
 | Provider validation | [PROVIDER_VALIDATION.md](docs/PROVIDER_VALIDATION.md) |
 | Test results | [TEST_RESULTS.md](docs/TEST_RESULTS.md) |
 | Release checklist | [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) |
@@ -218,6 +221,7 @@ The [release workflow](.github/workflows/release.yml) checks that the tag matche
 | Stabilization & dependencies | [FINAL_STABILIZATION_AUDIT.md](docs/FINAL_STABILIZATION_AUDIT.md) · [GATE4_DEPENDENCY_AUDIT.md](docs/GATE4_DEPENDENCY_AUDIT.md) |
 | Gate 4G | [Audit](docs/GATE4G_AUDIT.md) · [Windows release](docs/WINDOWS_RELEASE_REPORT.md) · [REA runtime](docs/REA_RUNTIME_VALIDATION.md) · [CI](docs/CI_VALIDATION.md) · [Final report](docs/GATE4G_FINAL_REPORT.md) |
 | Gate 4I (FreeLLMAPI) | [Final report](docs/GATE4I_FINAL_REPORT.md) · [4I.1 final report](docs/GATE4I1_FINAL_REPORT.md) |
+| Gate 4J (providers, OpenCode) | [Final report](docs/GATE4J_FINAL_REPORT.md) |
 
 </details>
 

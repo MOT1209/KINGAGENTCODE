@@ -11,6 +11,8 @@
 
 **KingAgent** تطبيق سطح مكتب (Electron + React + TypeScript) لويندوز 11، يفتح مستودعاً محلياً، ويخطط للتعديل بوكيل ذكاء اصطناعي، وينفّذه بموافقة المستخدم على كل تعديل وأمر، ثم يشغّل الاختبارات ويكتب تقريراً. يضم مساحة هندسة عكسية تعمل بـ **REA** (وحدة فرعية في `rea/`، رخصة MIT).
 
+- **الرخصة:** KingAgent نفسه برمجية مملوكة لـ Alking.ai (جميع الحقوق محفوظة) — انظر `LICENSE`. لا تُضِف كوداً منسوخاً من مصادر رخصتها غير متوافقة، وحدّث `docs/THIRD_PARTY_LICENSES.md` عند إضافة أي اعتمادية. المكوّنات الخارجية مثل REA تحتفظ برخصها.
+
 - المستودع: <https://github.com/MOT1209/KINGAGENTCODE> — الفرع الرئيسي `main`.
 - التطبيق: `apps/kingagent` (electron-vite، React 19، TypeScript 6، vitest، Electron 45).
 - الإصدار الحالي: انظر `apps/kingagent/package.json`.

@@ -99,8 +99,19 @@ export async function readTextIfExists(absPath: string): Promise<string | null> 
 export async function writeTextAtomic(absPath: string, content: string): Promise<void> {
   await fsp.mkdir(path.dirname(absPath), { recursive: true });
   const tmp = `${absPath}.kingagent-${process.pid}.tmp`;
+  // The rename replaces the file, so carry its permission bits over (e.g. an executable script stays executable).
+  const mode = await fsp.stat(absPath).then(
+    (s) => s.mode & 0o7777,
+    () => null,
+  );
   await fsp.writeFile(tmp, content, "utf8");
-  await fsp.rename(tmp, absPath);
+  try {
+    if (mode !== null) await fsp.chmod(tmp, mode);
+    await fsp.rename(tmp, absPath);
+  } catch (err) {
+    await fsp.rm(tmp, { force: true });
+    throw err;
+  }
 }
 
 /** Walk the workspace, skipping ignored directories, up to `limit` files. */

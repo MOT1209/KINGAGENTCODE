@@ -10,11 +10,19 @@ export interface GitResult {
   stderr: string;
 }
 
+/**
+ * Options that stop a repository's own config from starting programs during
+ * KingAgent's git calls. `core.fsmonitor` in `.git/config` names a command that
+ * git runs on every `status`/`diff`; a folder from an archive or another person
+ * can carry one. Command-line `-c` values override the repository's config.
+ */
+const SAFE_GIT_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=never"];
+
 export function runGit(cwd: string, args: string[], timeoutMs = 30_000): Promise<GitResult> {
   return new Promise((resolve) => {
     execFile(
       "git",
-      ["-c", "core.quotepath=off", "-c", "color.ui=never", ...args],
+      [...SAFE_GIT_CONFIG, ...args],
       { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs },
       (err, stdout, stderr) => {
         const rawCode = (err as { code?: unknown } | null)?.code;
@@ -23,6 +31,40 @@ export function runGit(cwd: string, args: string[], timeoutMs = 30_000): Promise
       },
     );
   });
+}
+
+/**
+ * Repository-local config keys that make git start a program while it reads the
+ * working tree (clean/smudge filters, textconv and external diff drivers).
+ * They cannot be switched off with `-c` without knowing their names, so a
+ * repository that sets any of them is refused instead.
+ */
+const RISKY_LOCAL_KEY = /^(?:filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command))$/i;
+
+export class UnsafeRepositoryConfig extends Error {
+  constructor(readonly keys: string[]) {
+    super(
+      `This repository's .git/config sets ${keys.join(", ")}, which would make git run a program. ` +
+        "KingAgent does not run git in it. Remove these settings if you trust them, or use the terminal.",
+    );
+    this.name = "UnsafeRepositoryConfig";
+  }
+}
+
+/** Names of risky keys in the repository's own config (includes followed). Reading config runs nothing. */
+export async function riskyRepoConfig(root: string): Promise<string[]> {
+  const res = await runGit(root, ["config", "--local", "--includes", "--list", "-z"]);
+  if (res.code !== 0) return []; // not a repository, or no local config
+  const keys = res.stdout
+    .split("\0")
+    .filter(Boolean)
+    .map((entry) => entry.split("\n", 1)[0]!);
+  return [...new Set(keys.filter((k) => RISKY_LOCAL_KEY.test(k)))];
+}
+
+async function assertSafeRepo(root: string): Promise<void> {
+  const keys = await riskyRepoConfig(root);
+  if (keys.length) throw new UnsafeRepositoryConfig(keys);
 }
 
 export function parseStatus(output: string): Omit<GitStatus, "isRepo"> {
@@ -50,6 +92,7 @@ export function parseStatus(output: string): Omit<GitStatus, "isRepo"> {
 }
 
 export async function gitStatus(root: string): Promise<GitStatus> {
+  await assertSafeRepo(root);
   const res = await runGit(root, ["status", "--porcelain=v1", "-b", "--untracked-files=all"]);
   if (res.code !== 0) return { isRepo: false, branch: null, ahead: 0, behind: 0, files: [] };
   return { isRepo: true, ...parseStatus(res.stdout) };
@@ -58,10 +101,12 @@ export async function gitStatus(root: string): Promise<GitStatus> {
 /** Diff of the working tree against HEAD (staged + unstaged), including untracked files. */
 export async function gitDiff(root: string, rel?: string): Promise<string> {
   const target = rel ? resolveInWorkspace(root, rel) : undefined;
-  let res = await runGit(root, target ? ["diff", "HEAD", "--no-ext-diff", "--", target] : ["diff", "HEAD", "--no-ext-diff"]);
+  await assertSafeRepo(root);
+  const noDrivers = ["--no-ext-diff", "--no-textconv"];
+  let res = await runGit(root, ["diff", "HEAD", ...noDrivers, ...(target ? ["--", target] : [])]);
   if (res.code !== 0) {
     // Repository without commits yet: fall back to the plain worktree diff.
-    res = await runGit(root, target ? ["diff", "--", target] : ["diff"]);
+    res = await runGit(root, ["diff", ...noDrivers, ...(target ? ["--", target] : [])]);
   }
   let out = res.stdout;
   const status = await gitStatus(root);
@@ -98,6 +143,7 @@ export async function gitDiscard(root: string, rel: string): Promise<GitResult> 
 
 /** Stage everything and commit. Never pushes. Caller must get approval first. */
 export async function gitCommitAll(root: string, message: string): Promise<GitResult> {
+  await assertSafeRepo(root);
   const add = await runGit(root, ["add", "-A"]);
   if (add.code !== 0) return add;
   return runGit(root, ["commit", "-m", message]);

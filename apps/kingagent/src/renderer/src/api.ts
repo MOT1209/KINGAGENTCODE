@@ -11,7 +11,7 @@ export const king = window.king;
 export function errorText(err: unknown): string {
   const msg = err instanceof Error ? err.message : String(err);
   // Electron prefixes errors thrown in ipcMain handlers.
-  return msg.replace(/^Error invoking remote method '[^']+': (Error: )?/, "");
+  return msg.replace(/^Error invoking remote method '[^']+': ([A-Za-z]*Error: )?/, "");
 }
 
 export function timeAgo(iso: string): string {

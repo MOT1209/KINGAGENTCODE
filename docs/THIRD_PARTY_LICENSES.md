@@ -1,6 +1,6 @@
 # KingAgent — Third-Party Licenses
 
-KingAgent is © 2026 Alking.ai, developed by Rashid. It includes the third-party software below. Each component remains under its own license; the full license texts ship inside each package in the KingAgent installation directory (`resources/app/node_modules/<package>/LICENSE`) and under `resources/licenses/`.
+KingAgent is © 2026 Alking.ai, developed by Rashid, and is proprietary software (all rights reserved, see [`LICENSE`](../LICENSE)). It includes the third-party software below. Each component remains under its own license; the full license texts ship inside each package in the KingAgent installation directory (`resources/app/node_modules/<package>/LICENSE`) and under `resources/licenses/`.
 
 ## Runtime components shipped with KingAgent
 

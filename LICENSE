@@ -1,0 +1,68 @@
+KingAgent — Proprietary License
+
+Copyright (c) 2026 Alking.ai (developed by Rashid). All rights reserved.
+
+This license covers KingAgent: the source code in this repository (except
+third-party material, see section 4) and the compiled application, installers
+and updates built from it (together, the "Software").
+
+1. Ownership
+
+   The Software is owned by Alking.ai and is protected by copyright law and
+   international treaties. It is licensed, not sold. Alking.ai keeps all
+   rights that are not expressly granted below.
+
+2. Source code
+
+   No license is granted to the source code. Being able to see this
+   repository (for example on GitHub, under GitHub's own terms of service)
+   does not give you any right to use, copy, modify, merge, publish,
+   distribute, sublicense or sell the source code, in whole or in part, or
+   to create derivative works from it, without prior written permission
+   from Alking.ai.
+
+3. Official releases
+
+   Alking.ai grants you a personal, non-exclusive, non-transferable,
+   revocable license to install and use the official KingAgent builds that
+   Alking.ai publishes on the project's releases page
+   (https://github.com/MOT1209/KINGAGENTCODE/releases), and the updates
+   delivered through the application, on computers you own or control.
+
+   You may not:
+   a) redistribute, sell, rent, lend or sublicense the Software or any copy
+      of it;
+   b) modify the Software or create derivative works from it;
+   c) remove or alter any copyright, trademark or license notice;
+   d) use the KingAgent or Alking.ai names or logos for any other product.
+
+   This license ends automatically if you break any of its terms. When it
+   ends, you must stop using the Software and delete all copies.
+
+4. Third-party components
+
+   The Software includes third-party software, including REA (MIT License,
+   Copyright (c) 2026 morluto), Electron, React and other open-source
+   components. Each of them remains under its own license, listed in
+   docs/THIRD_PARTY_LICENSES.md and installed in the "licenses" folder of
+   the application. Nothing in this license limits the rights those
+   licenses give you for those components.
+
+5. No warranty
+
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.
+
+6. Limitation of liability
+
+   IN NO EVENT SHALL ALKING.AI OR THE AUTHORS BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+   USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+7. Permissions
+
+   For any use not allowed above, including commercial licensing,
+   redistribution or use of the source code, obtain written permission from
+   Alking.ai.

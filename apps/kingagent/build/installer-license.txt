@@ -1,6 +1,16 @@
 KingAgent — Alking.ai
 Developed by Rashid
 
+Copyright (c) 2026 Alking.ai (developed by Rashid). All rights reserved.
+
+License
+KingAgent is proprietary software. By installing it you accept the
+KingAgent license, installed as licenses\KINGAGENT-LICENSE.txt in the
+installation directory. In short: you may install and use official
+KingAgent releases on computers you own or control; you may not
+redistribute, sell or modify KingAgent, or use its source code,
+without written permission from Alking.ai.
+
 KingAgent is an independent AI coding desktop application by Alking.ai.
 It is not affiliated with, endorsed by, or sponsored by Anthropic or any
 other AI provider. Product names are the property of their owners.

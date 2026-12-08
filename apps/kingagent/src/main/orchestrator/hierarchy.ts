@@ -58,7 +58,7 @@ export const isTerminalAgent = (s: AgentStatus): boolean => TERMINAL.includes(s)
 
 export class AgentRegistry {
   private readonly nodes = new Map<string, AgentNode>();
-  readonly mainId: string;
+  mainId: string;
 
   constructor(
     private settings: AgentSettings,
@@ -68,6 +68,42 @@ export class AgentRegistry {
     const main: AgentNode = { id: `agent-${randomUUID()}`, level: "main", parentId: null, name: mainName, role: "orchestrator", status: "idle", createdAt: this.now() };
     this.mainId = main.id;
     this.nodes.set(main.id, main);
+  }
+
+  /** Plain copy of every agent, for persistence. */
+  snapshot(): AgentNode[] {
+    return this.all().map((n) => ({ ...n }));
+  }
+
+  /** Replace the tree with a stored one (recovery after a restart). Needs exactly one main agent. */
+  loadSnapshot(nodes: AgentNode[]): void {
+    const mains = nodes.filter((n) => n.level === "main" && n.parentId === null);
+    if (mains.length !== 1) throw new HierarchyError("not-found", "A stored hierarchy needs exactly one main agent.");
+    const ids = new Set(nodes.map((n) => n.id));
+    if (ids.size !== nodes.length || nodes.some((n) => n.parentId !== null && !ids.has(n.parentId))) throw new HierarchyError("not-found", "The stored hierarchy is inconsistent.");
+    this.nodes.clear();
+    for (const n of nodes) this.nodes.set(n.id, { ...n });
+    this.mainId = mains[0]!.id;
+  }
+
+  /**
+   * Bring a finished agent back to "idle" (user-directed retry). The same limits apply as for
+   * a new agent, and its parent must still be alive.
+   */
+  revive(id: string): AgentNode {
+    const n = this.require(id);
+    if (n.level === "main") throw new HierarchyError("not-allowed", "The main orchestrator cannot be retried.");
+    if (!isTerminalAgent(n.status)) return n;
+    const parent = this.require(n.parentId!);
+    if (isTerminalAgent(parent.status)) throw new HierarchyError("not-allowed", "Its parent agent has finished, so it cannot be restarted.");
+    if (this.live().length >= HARD_MAX_TOTAL_AGENTS) throw new HierarchyError("limit-total", `At most ${HARD_MAX_TOTAL_AGENTS} agents are allowed in total.`);
+    const siblings = this.children(parent.id).filter((c) => c.id !== n.id && !isTerminalAgent(c.status)).length;
+    const cap = n.level === "primary" ? Math.min(HARD_MAX_PRIMARY, this.settings.maxPrimaryAgents) : Math.min(HARD_MAX_SUBAGENTS_PER_PRIMARY, effectiveSubagentCap(this.settings));
+    if (siblings >= cap) throw new HierarchyError(n.level === "primary" ? "limit-primary" : "limit-sub", `At most ${cap} ${n.level === "primary" ? "primary agents" : "subagents"} can be active at once.`);
+    n.status = "idle";
+    delete n.endedAt;
+    delete n.error;
+    return n;
   }
 
   /** Apply new settings. Existing agents are never removed; new limits apply to later spawns. */

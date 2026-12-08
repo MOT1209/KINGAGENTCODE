@@ -123,7 +123,7 @@ describe("Orchestrator", () => {
     expect(plan.orc.delegation("main")).toBeUndefined();
     const t = setup();
     const h = t.host();
-    expect(h.specs.map((s) => s.name).sort()).toEqual(["agent_diff", "agent_status", "cancel_agent", "spawn_agent", "wait_agents"]);
+    expect(h.specs.map((s) => s.name).sort()).toEqual(["agent_diff", "agent_status", "cancel_agent", "retry_agent", "spawn_agent", "wait_agents"]);
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));
     t.runner.script = ({ spec }) => (spec.agent.name === "p" ? gate : undefined);

@@ -228,6 +228,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       getSettings: () => settings.get(),
       isProviderUsable: (p) => !p.disabled && (p.kind === "claude-cli" || p.kind === "acp-agent" || p.authStyle === "none" || (p.kind === "anthropic" && !p.baseUrl) || Boolean(settings.getSecret(p.id))),
       worktreeBase: path.join(userData, "agent-worktrees"),
+      runsDir: path.join(userData, "agent-runs"),
       requestApproval: async (r, signal) => {
         const res = await approvals.request(
           { kind: r.kind ?? "mcp", title: r.title, detail: r.detail, ...(r.diff ? { diff: r.diff } : {}), ...(r.risk ? { risk: r.risk } : {}), ...(r.kind === "write" ? {} : { tool: "spawn_agent" }), args: r.args, mode: r.mode, sessionId: r.sessionId },
@@ -245,6 +246,13 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
         },
       },
     });
+    // Restore stored runs: unfinished agents are marked interrupted and never restarted automatically.
+    void orch.current
+      .recover()
+      .then((r) => {
+        if (r.runs || r.orphanBranches.length || r.midMerge.length) console.warn(`[multi-agent] recovered ${r.runs} run(s); ${r.interrupted.length} interrupted agent(s); ${r.orphanBranches.length} leftover branch(es); ${r.midMerge.length} unfinished merge(s).`);
+      })
+      .catch((e) => console.warn("[multi-agent] recovery failed:", (e as Error).message));
     const terminals = new TerminalManager(
       (id, data) => send("terminal:data", id, data),
       (id, code) => send("terminal:exit", id, code),

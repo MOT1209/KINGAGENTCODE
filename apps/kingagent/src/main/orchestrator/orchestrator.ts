@@ -12,6 +12,7 @@
  * for the main orchestrator to review (integration pipeline: next phase).
  */
 import fs from "node:fs";
+import path from "node:path";
 import { z } from "zod";
 import type { AgentEvent, ProviderConfig, SessionMode, Settings } from "../../shared/types";
 import { TASK_KINDS, effectiveSubagentCap, type AgentSettings, type TaskKind } from "../../shared/agents";
@@ -26,6 +27,8 @@ import { ModelRouter, NoModelAvailable, type Tier } from "./modelRouter";
 import { WorktreeManager, type AgentWorkspace } from "./worktrees";
 import { BUILTIN_ROLES, buildBrief, findRole, toolsFor } from "./roles";
 import { intersectTools } from "./permissionCeiling";
+import { runGit } from "../git";
+import { RunStore, type PersistedRun } from "./runStore";
 import { CheckpointStore, Integrator, type CheckpointRecord, type IntegrationResult } from "./integration";
 
 /** What the orchestrator needs from AgentManager (which implements it as is). */
@@ -48,6 +51,7 @@ export type OrchestratorEventType =
   | "approval-requested"
   | "conflict-detected"
   | "retry"
+  | "recovered"
   | "task-completed"
   | "task-failed"
   | "integration"
@@ -81,6 +85,18 @@ export interface AgentReport {
   tokens?: { input: number; output: number };
 }
 
+export interface RecoverySummary {
+  runs: number;
+  interrupted: Array<{ runId: string; agentId: string; name: string; started: boolean }>;
+  /** `kingagent/*` branches no restored run knows about; listed, never deleted. */
+  orphanBranches: string[];
+  /** Projects that have an unfinished merge. */
+  midMerge: string[];
+  droppedRuns: number;
+  corruptFiles: string[];
+  removedTrialWorkspaces: number;
+}
+
 export interface OrchestratorDeps {
   runner: AgentRunner;
   getSettings: () => Settings;
@@ -103,6 +119,8 @@ export interface OrchestratorDeps {
     runCommand: (sessionId: string, command: string, cwd: string, signal: AbortSignal) => Promise<{ status: "ok" | "error" | "denied"; content: string }>;
   };
   onEvent?: (e: OrchestratorEvent) => void;
+  /** Where run state is kept so it survives a restart. Without it nothing is persisted. */
+  runsDir?: string;
   /** Tests inject a clock and a scheduler sleep. */
   now?: () => string;
   scheduler?: RequestScheduler;
@@ -121,6 +139,13 @@ interface AgentRt {
   timedOut: boolean;
   report: { summary?: string; changed?: string[]; warnings?: string[]; error?: string };
   requestedMode: SessionMode;
+  /** Bumped on every (re)start so a late result of an older attempt is ignored. */
+  epoch: number;
+  /** Set when the application stopped while this agent was unfinished. Never restarted automatically. */
+  interrupted?: boolean;
+  manualRetries: number;
+  /** Prepended to the task text of a restarted attempt. */
+  resumeNote?: string;
 }
 
 interface Run {
@@ -141,7 +166,8 @@ interface Run {
 
 const MAX_EVENTS = 2000;
 /** Delegation tools every orchestrating agent (main and primary) has. */
-const TOOL_NAMES = ["spawn_agent", "wait_agents", "agent_status", "cancel_agent", "agent_diff"] as const;
+const TOOL_NAMES = ["spawn_agent", "wait_agents", "agent_status", "cancel_agent", "retry_agent", "agent_diff"] as const;
+const MAX_MANUAL_RETRIES = 3;
 /** Only the main orchestrator integrates, rolls back and reports: primaries and subagents never merge. */
 const MAIN_ONLY_TOOLS = ["integrate_agent", "list_checkpoints", "checkpoint_diff", "rollback_integration", "final_report"] as const;
 const DIFF_LIMIT = 20_000;
@@ -173,11 +199,22 @@ export class Orchestrator {
   private readonly scheduler: RequestScheduler;
   private readonly now: () => string;
   private nextRun = 1;
+  private readonly runStore?: RunStore;
+  private saveTimer?: ReturnType<typeof setTimeout>;
+  private readonly dirty = new Set<Run>();
+  private disposed = false;
 
   constructor(private readonly deps: OrchestratorDeps) {
     this.now = deps.now ?? (() => new Date().toISOString());
     const s = deps.getSettings().agents;
     this.scheduler = deps.scheduler ?? new RequestScheduler({ maxConcurrent: s.maxConcurrentRequests, perProvider: s.perProviderConcurrency });
+    if (deps.runsDir) {
+      try {
+        this.runStore = new RunStore(deps.runsDir);
+      } catch {
+        // an unwritable store only disables persistence
+      }
+    }
   }
 
   private get settings(): AgentSettings {
@@ -313,7 +350,7 @@ export class Orchestrator {
   /* ------------------------------------------------------------------ runs */
 
   private ensureRun(mainSessionId: string): Run | undefined {
-    let run = this.runs.get(mainSessionId);
+    const run = this.runs.get(mainSessionId);
     if (run) return run;
     let projectPath: string;
     try {
@@ -323,7 +360,13 @@ export class Orchestrator {
     }
     if (!projectPath) return undefined;
     const id = `run-${String(this.nextRun++).padStart(3, "0")}-${Math.random().toString(16).slice(2, 8)}`;
-    run = {
+    const r = this.makeRun(id, mainSessionId, projectPath);
+    this.emit(r, "run-started", `Run ${id} for ${projectPath}`);
+    return r;
+  }
+
+  private makeRun(id: string, mainSessionId: string, projectPath: string): Run {
+    const run: Run = {
       id,
       mainSessionId,
       projectPath,
@@ -336,11 +379,9 @@ export class Orchestrator {
       waiters: new Set(),
       integrationLock: Promise.resolve(),
     };
-    const r = run;
-    r.locks.setConflictListener((c) => this.emit(r, "conflict-detected", `${c.requester} wants ${c.path}, held by ${c.holder.agentId}.`, c.requester));
-    this.runs.set(mainSessionId, r);
-    this.emit(r, "run-started", `Run ${id} for ${projectPath}`);
-    return r;
+    run.locks.setConflictListener((c) => this.emit(run, "conflict-detected", `${c.requester} wants ${c.path}, held by ${c.holder.agentId}.`, c.requester));
+    this.runs.set(mainSessionId, run);
+    return run;
   }
 
   private emit(run: Run, type: OrchestratorEventType, detail: string, agentId?: string, taskId?: string): void {
@@ -348,10 +389,200 @@ export class Orchestrator {
     run.events.push(ev);
     if (run.events.length > MAX_EVENTS) run.events.splice(0, run.events.length - MAX_EVENTS);
     this.deps.onEvent?.(ev);
+    this.touch(run);
   }
 
   private notify(run: Run): void {
     for (const w of [...run.waiters]) w();
+    this.touch(run);
+  }
+
+  /* ------------------------------------------------------------------ persistence */
+
+  /** Mark a run as changed; it is written shortly after (several changes share one write). */
+  private touch(run: Run): void {
+    if (!this.runStore || this.disposed) return;
+    this.dirty.add(run);
+    if (this.saveTimer) return;
+    this.saveTimer = setTimeout(() => this.flush(), 400);
+    this.saveTimer.unref?.();
+  }
+
+  /** Write every changed run now. */
+  flush(): void {
+    if (this.saveTimer) clearTimeout(this.saveTimer);
+    this.saveTimer = undefined;
+    const runs = [...this.dirty];
+    this.dirty.clear();
+    for (const run of runs) this.saveRun(run);
+  }
+
+  private snapshotRun(run: Run): PersistedRun {
+    return {
+      version: 1,
+      runId: run.id,
+      mainSessionId: run.mainSessionId,
+      projectPath: run.projectPath,
+      savedAt: this.now(),
+      agents: run.registry.snapshot(),
+      tasks: run.graph.snapshot(),
+      rt: [...run.agents.values()].map((a) => ({
+        agentId: a.agentId,
+        taskId: a.taskId,
+        readOnly: a.readOnly,
+        allowedTools: [...a.allowedTools],
+        brief: a.brief,
+        sessionIds: [...a.sessionIds],
+        ...(a.workspace ? { workspace: { ...a.workspace } } : {}),
+        excludeProviders: [...a.excludeProviders],
+        requestedMode: a.requestedMode,
+        report: { ...a.report },
+        ...(a.interrupted ? { interrupted: true } : {}),
+        manualRetries: a.manualRetries,
+      })),
+      events: run.events.slice(-500),
+    };
+  }
+
+  private saveRun(run: Run): void {
+    if (!this.runStore) return;
+    // A run that never delegated anything has nothing worth restoring.
+    if (run.registry.all().length <= 1) return;
+    try {
+      this.runStore.save(this.snapshotRun(run));
+    } catch {
+      // disk full or read-only: the run keeps working in memory
+    }
+  }
+
+  /**
+   * Called once at startup. Restores stored runs whose main session still exists and marks
+   * every unfinished agent and task as INTERRUPTED. Nothing is restarted: an interrupted agent
+   * may have been half-way through a command, so the user (or the orchestrator) decides with
+   * retry_agent. Completed results and checkpoints are kept; locks are not restored (so no
+   * stale lock survives); leftovers on disk are reported, never deleted.
+   */
+  async recover(): Promise<RecoverySummary> {
+    const summary: RecoverySummary = { runs: 0, interrupted: [], orphanBranches: [], midMerge: [], droppedRuns: 0, corruptFiles: [], removedTrialWorkspaces: 0 };
+    if (!this.runStore) return summary;
+    const { runs: stored, corrupt } = this.runStore.loadAll();
+    summary.corruptFiles = corrupt;
+    const known = new Set<string>();
+    for (const p of stored) {
+      if (this.runs.has(p.mainSessionId)) continue;
+      let projectPath: string;
+      try {
+        projectPath = this.deps.runner.load(p.mainSessionId).projectPath;
+      } catch {
+        // the session was deleted: its run can never be continued
+        this.runStore.remove(p.mainSessionId);
+        summary.droppedRuns += 1;
+        continue;
+      }
+      const run = this.restoreRun(p, projectPath || p.projectPath, summary);
+      if (!run) {
+        summary.droppedRuns += 1;
+        continue;
+      }
+      summary.runs += 1;
+      known.add(run.projectPath);
+      this.emit(run, "recovered", `Run restored after a restart: ${summary.interrupted.filter((i) => i.runId === run.id).length} interrupted agent(s). Nothing was restarted.`);
+      await this.inspectRepository(run, summary);
+    }
+    this.flush();
+    return summary;
+  }
+
+  private restoreRun(p: PersistedRun, projectPath: string, summary: RecoverySummary): Run | undefined {
+    const run = this.makeRun(p.runId, p.mainSessionId, projectPath);
+    try {
+      run.registry.updateSettings(this.settings);
+      run.registry.loadSnapshot(p.agents);
+      run.graph.loadSnapshot(p.tasks);
+    } catch {
+      this.runs.delete(p.mainSessionId);
+      return undefined;
+    }
+    run.events.push(...(p.events as OrchestratorEvent[]));
+    for (const r of p.rt) {
+      if (!run.registry.get(r.agentId) || !run.graph.get(r.taskId)) continue;
+      const rt: AgentRt = {
+        agentId: r.agentId,
+        taskId: r.taskId,
+        readOnly: r.readOnly,
+        allowedTools: r.allowedTools,
+        brief: r.brief,
+        sessionIds: r.sessionIds,
+        ...(r.workspace ? { workspace: r.workspace } : {}),
+        excludeProviders: new Set(r.excludeProviders),
+        cancelled: false,
+        timedOut: false,
+        report: r.report,
+        requestedMode: r.requestedMode,
+        epoch: 0,
+        manualRetries: r.manualRetries ?? 0,
+        ...(r.interrupted ? { interrupted: true } : {}),
+      };
+      run.agents.set(r.agentId, rt);
+    }
+    const why = "Interrupted by an application restart.";
+    for (const n of run.registry.all()) {
+      if (n.level === "main" || isTerminalAgent(n.status)) continue;
+      const rt = run.agents.get(n.id);
+      const task = rt ? run.graph.get(rt.taskId) : undefined;
+      const started = task && ["running", "planning", "waiting", "needs-approval", "reviewing"].includes(task.state);
+      if (task) {
+        if (started) {
+          run.graph.transition(task.id, "failed", { error: why });
+          task.attempts = Math.max(0, task.attempts - 1); // the interrupted attempt does not count against the retry budget
+        } else if (task.state === "pending" || task.state === "ready" || task.state === "blocked") {
+          run.graph.transition(task.id, "cancelled", { error: "Not started before the application stopped." });
+        }
+      }
+      run.registry.setStatus(n.id, started ? "failed" : "cancelled", started ? why : "Not started before the application stopped.");
+      if (rt) {
+        rt.interrupted = true;
+        rt.report.error = n.error;
+        if (rt.workspace) rt.resumeNote = "A previous attempt of this task was interrupted by an application restart. The workspace may already contain partial changes: inspect it (git status / git diff) first and continue from there. Do not repeat commands that may already have run unless you have checked their effect.";
+      }
+      summary.interrupted.push({ runId: run.id, agentId: n.id, name: n.name, started: !!started });
+    }
+    run.registry.setStatus(run.registry.mainId, "idle");
+    delete (run.registry.get(run.registry.mainId) as AgentNode).endedAt;
+    run.graph.refresh();
+    return run;
+  }
+
+  /** Look at the repository for leftovers of an interrupted run; reports, never deletes user data. */
+  private async inspectRepository(run: Run, summary: RecoverySummary): Promise<void> {
+    try {
+      const mh = await runGit(run.projectPath, ["rev-parse", "--git-path", "MERGE_HEAD"]);
+      const file = mh.stdout.trim();
+      if (mh.code === 0 && file && fs.existsSync(path.isAbsolute(file) ? file : path.join(run.projectPath, file))) {
+        summary.midMerge.push(run.projectPath);
+        this.emit(run, "error", "A merge is unfinished in the project (it may come from an interrupted integration). Resolve or abort it with git before integrating again.");
+      }
+      // Checkpoint attempts that never finished
+      if (this.deps.integration) {
+        const store = (this.store ??= new CheckpointStore(this.deps.integration.stateDir));
+        for (const c of store.list(run.id)) if (c.status === "attempted") store.save({ ...c, status: "failed", note: `${c.note ? `${c.note} ` : ""}Interrupted by an application restart; check the repository state.`.trim() });
+      }
+      // Trial workspaces of an unfinished integration are temporary: remove them.
+      const dir = path.join(this.deps.worktreeBase, run.id);
+      if (fs.existsSync(dir)) {
+        for (const e of fs.readdirSync(dir)) {
+          if (!e.startsWith("_trial-")) continue;
+          await runGit(run.projectPath, ["worktree", "remove", "--force", path.join(dir, e)]);
+          fs.rmSync(path.join(dir, e), { recursive: true, force: true });
+          summary.removedTrialWorkspaces += 1;
+        }
+        await runGit(run.projectPath, ["worktree", "prune"]);
+      }
+      const owned = new Set([...run.agents.values()].filter((a) => a.workspace).map((a) => a.workspace!.branch));
+      for (const b of await run.worktrees.listAgentBranches()) if (!owned.has(b) && !summary.orphanBranches.includes(b)) summary.orphanBranches.push(b);
+    } catch {
+      // best effort: recovery must never stop the application from starting
+    }
   }
 
   /* ------------------------------------------------------------------ delegation tools */
@@ -381,6 +612,11 @@ export class Orchestrator {
               if (!this.isDescendant(run, callerId, id)) return err("You can only cancel agents you created.");
               const changed = this.cancelAgent(run, id, "cancelled by its parent");
               return ok(`Cancelled ${changed.length} agent(s).`);
+            }
+            case "retry_agent": {
+              const { id } = idSchema.parse(input);
+              if (!this.isDescendant(run, callerId, id)) return err("You can only restart agents you created.");
+              return this.retryAgent(run, id);
             }
             case "agent_diff": {
               const { id } = idSchema.parse(input);
@@ -470,6 +706,12 @@ export class Orchestrator {
         validatedLocally: true,
       },
       {
+        name: "retry_agent",
+        description: `Start a failed or cancelled agent again, in its existing workspace (partial work is kept). Use it for an agent marked interrupted after an application restart, or after fixing the cause of a failure. At most ${MAX_MANUAL_RETRIES} restarts per agent.`,
+        inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+        validatedLocally: true,
+      },
+      {
         name: "agent_diff",
         description: "The unified diff of everything an agent changed in its workspace.",
         inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
@@ -538,6 +780,8 @@ export class Orchestrator {
         timedOut: false,
         report: {},
         requestedMode: callerMode,
+        epoch: 0,
+        manualRetries: 0,
       });
       this.emit(run, level === "primary" ? "agent-created" : "subagent-created", `${a.name} (${a.role}, ${kind})`, node.id, task.id);
       this.emit(run, "task-assigned", a.task.slice(0, 200), node.id, task.id);
@@ -547,6 +791,36 @@ export class Orchestrator {
     }
     this.pump(run);
     return ok(JSON.stringify({ agentId: node.id, taskId: run.registry.get(node.id)?.currentTaskId, status: "queued" }));
+  }
+
+  /** Restart a failed/cancelled agent (user- or parent-directed). Never automatic. */
+  retryAgent(run: Run, id: string) {
+    const node = run.registry.get(id);
+    const rt = run.agents.get(id);
+    if (!node || !rt || node.level === "main") return err(`Unknown agent ${id}.`);
+    if (node.status !== "failed" && node.status !== "cancelled") return err(`${node.name} is ${node.status}; only a failed or cancelled agent can be restarted.`);
+    if (rt.manualRetries >= MAX_MANUAL_RETRIES) return err(`${node.name} was already restarted ${MAX_MANUAL_RETRIES} times. Create a new agent instead.`);
+    if (rt.workspace && !fs.existsSync(rt.workspace.path)) return err("Its workspace no longer exists (it was removed or integrated). Create a new agent instead.");
+    const task = run.graph.get(rt.taskId);
+    if (!task) return err("Its task is missing.");
+    run.registry.updateSettings(this.settings);
+    // Stop anything still attached to the old attempt, then start clean.
+    rt.epoch += 1;
+    for (const sid of rt.sessionIds) this.deps.runner.cancel(sid);
+    this.scheduler.cancelAgent(id);
+    run.registry.revive(id);
+    run.graph.requeue(task.id);
+    rt.cancelled = false;
+    rt.timedOut = false;
+    rt.excludeProviders.clear();
+    delete rt.report.error;
+    rt.manualRetries += 1;
+    const wasInterrupted = rt.interrupted === true;
+    rt.interrupted = false;
+    if (!wasInterrupted && rt.workspace) rt.resumeNote = "A previous attempt of this task failed or was cancelled. The workspace may already contain partial changes: inspect it first and continue from there.";
+    this.emit(run, "retry", `${node.name} restarted by its parent${wasInterrupted ? " (it was interrupted)" : ""}`, id, task.id);
+    this.pump(run);
+    return ok(JSON.stringify({ agentId: id, status: run.registry.get(id)?.status, taskState: run.graph.get(task.id)?.state }));
   }
 
   private async toolWait(run: Run, callerId: string, input: unknown, signal: AbortSignal) {
@@ -608,7 +882,10 @@ export class Orchestrator {
       }
       run.graph.transition(t.id, "running");
       run.registry.setStatus(rt.agentId, "planning");
-      void this.execute(run, rt).catch((e) => this.failTask(run, rt, (e as Error).message || String(e), false));
+      const epoch = rt.epoch;
+      void this.execute(run, rt).catch((e) => {
+        if (rt.epoch === epoch) this.failTask(run, rt, (e as Error).message || String(e), false);
+      });
     }
     // Tasks blocked by a failed dependency can never run: finish their agents so waiters return.
     for (const t of run.graph.all()) {
@@ -647,8 +924,9 @@ export class Orchestrator {
   private async execute(run: Run, rt: AgentRt): Promise<void> {
     const node = run.registry.require(rt.agentId);
     const task = run.graph.require(rt.taskId);
+    const epoch = rt.epoch;
     if (!rt.workspace) rt.workspace = await run.worktrees.create(run.id, rt.agentId);
-    if (rt.cancelled) return;
+    if (rt.cancelled || rt.epoch !== epoch) return;
     const route = this.route(run, rt);
 
     if (rt.cancelled) return;
@@ -677,13 +955,13 @@ export class Orchestrator {
     timer.unref?.();
     let sendError: Error | undefined;
     try {
-      await this.deps.runner.send(child.id, `${task.description}\n\nWork in your workspace and finish with your final report.`);
+      await this.deps.runner.send(child.id, `${rt.resumeNote ? `${rt.resumeNote}\n\n` : ""}${task.description}\n\nWork in your workspace and finish with your final report.`);
     } catch (e) {
       sendError = e as Error;
     } finally {
       clearTimeout(timer);
     }
-    if (rt.cancelled) return; // cancelAgent already settled everything
+    if (rt.cancelled || rt.epoch !== epoch) return; // cancelAgent / a restart already settled everything
     const last = this.deps.runner.lastRun(child.id);
     if (rt.timedOut) return this.failTask(run, rt, `Timed out after ${this.settings.maxTaskMinutes} minutes.`, false);
     if (sendError || last.reason !== "completed") {
@@ -930,6 +1208,9 @@ export class Orchestrator {
 
   /** Release everything this run holds (used when the application quits). */
   dispose(): void {
+    // Save the state as it is NOW (agents still marked running), so the next start sees them as interrupted.
+    this.flush();
+    this.disposed = true;
     for (const run of this.runs.values()) this.cancelAgent(run, run.registry.mainId, "the application is closing");
   }
 }

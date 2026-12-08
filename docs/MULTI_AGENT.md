@@ -19,7 +19,7 @@ There is no settings screen yet: to try it, set `"agents": { "enabled": true }` 
 | `worktrees.ts` | One git worktree + branch per agent, diff/changed files/commit, cleanup | `git.runGit` (hooks off, risky config refused) |
 
 ## How it runs
-The user's own session is the **main orchestrator**. When enabled (and the session is not in Plan mode) its model gets five tools: `spawn_agent`, `wait_agents`, `agent_status`, `cancel_agent`, `agent_diff` (`orchestrator/orchestrator.ts`). Each delegated agent is an ordinary `AgentManager` session (`createChild`) whose workspace is its own git worktree under `userData/agent-worktrees`, so tools, path confinement, permissions, persistence and approvals are the existing ones.
+The user's own session is the **main orchestrator**. When enabled (and the session is not in Plan mode) its model gets six tools: `spawn_agent`, `wait_agents`, `agent_status`, `cancel_agent`, `retry_agent`, `agent_diff` (`orchestrator/orchestrator.ts`). Each delegated agent is an ordinary `AgentManager` session (`createChild`) whose workspace is its own git worktree under `userData/agent-worktrees`, so tools, path confinement, permissions, persistence and approvals are the existing ones.
 
 - **Permissions:** an agent's mode and permissions are re-derived from its parent at *every* operation (`AgentManager.effective`): never wider than the parent, and a parent switched to Plan makes its agents read-only. Approval dialogs show which agent asks (`ApprovalRequest.agent`). In Manual mode the user also approves each agent start.
 - **Tools:** each agent gets only its role's built-in tools (offered *and* enforced in `executeTool`); no MCP tools by default. A child's tools are intersected with its parent's, so a read-only parent cannot create a writer.
@@ -43,8 +43,16 @@ Rollback is `git revert -m 1` of our merge commit (history kept, later work stay
 
 Limits: the check runs in a fresh checkout of committed files, so it must work without installed dependencies (e.g. `npm ci && npm test`, which asks for approval as a high-risk command). Integrations of one run are serialized. Two agents that edited the same lines conflict at the second integration; resolving that is left to the orchestrator (for example, ask one agent to rework its change on top of the other).
 
-## Not done yet (phase 3)
-- Persistence and recovery after an application restart: the hierarchy and task graph are in memory (checkpoint records are on disk). A restart drops running agents, locks and the un-integrated worktrees' bookkeeping; leftover worktrees/branches (`kingagent/*`) must be cleaned by hand for now.
+## Persistence and restart recovery
+Run state (hierarchy, task graph, per-agent bookkeeping, last 500 events) is written atomically to `userData/agent-runs/<mainSessionId>.json` shortly after every change and again when the application quits (`orchestrator/runStore.ts`). On the next start `Orchestrator.recover()`:
+- restores runs whose main session still exists (others are dropped; a damaged file is renamed `*.corrupt`);
+- keeps finished agents with their reports and branches, and keeps checkpoints;
+- marks every unfinished agent **interrupted** (started ones: failed; never started ones: cancelled). **Nothing is restarted automatically**, since a command may have been half-way through. The interrupted attempt does not use up the retry budget;
+- does not restore locks (so none can be stale);
+- turns unfinished checkpoint records (`attempted`) into `failed` with a note, removes temporary `_trial-*` workspaces, and **reports** (never deletes) an unfinished merge in the project and `kingagent/*` branches that no run knows about.
+The main model (or the user, through it) then decides with `retry_agent {id}`: it restarts a failed/cancelled agent in its existing workspace (partial work kept; the new attempt is told to inspect the workspace first), at most 3 times per agent, only by an ancestor, never for a finished parent. A late result from an older attempt is ignored.
+
+## Not done yet (phase 3b)
 - A separate planner step (the main model plans itself), user-defined roles, per-agent model override UI.
 - Dashboard, hierarchy view, activity timeline, Agent Settings UI (events exist: `Orchestrator.events()`), and their i18n (en/ar/de).
 - Subagents branch from the run's base commit, not from their primary's uncommitted work.

@@ -76,6 +76,29 @@ export class TaskGraph {
     private readonly requireVerification = false,
   ) {}
 
+  /** Plain copy of every task, for persistence. */
+  snapshot(): TaskNode[] {
+    return this.all().map((t) => ({ ...t, dependsOn: [...t.dependsOn], files: [...t.files], artifacts: [...t.artifacts] }));
+  }
+
+  /** Replace the graph with a stored one (recovery after a restart). */
+  loadSnapshot(tasks: TaskNode[]): void {
+    const ids = new Set(tasks.map((t) => t.id));
+    if (ids.size !== tasks.length || tasks.some((t) => t.dependsOn.some((d) => !ids.has(d)))) throw new TaskGraphError("unknown-dependency", "The stored task graph is inconsistent.");
+    this.tasks.clear();
+    for (const t of tasks) this.tasks.set(t.id, { ...t, dependsOn: [...t.dependsOn], files: [...t.files], artifacts: [...t.artifacts] });
+  }
+
+  /** Put a task back to "pending" without counting it as a failed attempt (it was interrupted, not tried). */
+  requeue(taskId: string): TaskNode {
+    const t = this.require(taskId);
+    if (t.state !== "failed" && t.state !== "cancelled") throw new TaskGraphError("bad-transition", "Only failed or cancelled tasks can be requeued.");
+    t.state = "pending";
+    delete t.error;
+    delete t.completedAt;
+    return t;
+  }
+
   get(id: string): TaskNode | undefined {
     return this.tasks.get(id);
   }

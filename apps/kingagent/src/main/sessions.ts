@@ -88,7 +88,7 @@ export class SessionStore {
   load(id: string): SessionRecord | null {
     try {
       const rec = JSON.parse(fs.readFileSync(this.file(id), "utf8")) as SessionRecord;
-      // A session keeps its permissions across restarts: "build" (before 0.4) is "manual", which
+      // A session keeps its permissions across restarts: "build" (before 0.3.3) is "manual", which
       // asks exactly as "build" did; anything unknown is read-only plan, never a wider mode.
       rec.mode = normalizeSessionMode(rec.mode);
       return rec;

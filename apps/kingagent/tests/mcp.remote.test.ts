@@ -1,4 +1,4 @@
-// 0.4.0: remote (HTTP) MCP servers, OAuth sign-in, and the review fixes that came with them.
+// 0.3.3: remote (HTTP) MCP servers, OAuth sign-in, and the review fixes that came with them.
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -171,7 +171,7 @@ describe("remote MCP servers (Streamable HTTP)", () => {
   it("connects, lists tools and calls one", async () => {
     const remote = await startRemote();
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch);
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch);
     try {
       await mcp.reconcile(settingsWith(remoteServer(remote.url)));
       await waitFor(() => status[0]?.state === "connected", "connected");
@@ -189,7 +189,7 @@ describe("remote MCP servers (Streamable HTTP)", () => {
   it("sends configured headers (token-based servers such as GitHub)", async () => {
     const remote = await startRemote({ requiredHeader: ["Authorization", "Bearer ghp_example"] });
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch);
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch);
     try {
       await mcp.reconcile(settingsWith(remoteServer(remote.url, { headers: { Authorization: "Bearer ghp_example" }, oauth: false })));
       await waitFor(() => status[0]?.state === "connected", "connected with header");
@@ -203,7 +203,7 @@ describe("remote MCP servers (Streamable HTTP)", () => {
   it("a wrong token is an error, not a sign-in prompt, when OAuth is off", async () => {
     const remote = await startRemote({ requiredHeader: ["Authorization", "Bearer right"] });
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch, { oauthStore: memoryStore() });
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch, { oauthStore: memoryStore() });
     try {
       await mcp.reconcile(settingsWith(remoteServer(remote.url, { headers: { Authorization: "Bearer wrong" }, oauth: false })));
       await waitFor(() => status[0]?.state === "error", "error");
@@ -215,7 +215,7 @@ describe("remote MCP servers (Streamable HTTP)", () => {
 
   it("refuses non-https URLs to other machines without connecting", async () => {
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch);
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch);
     await mcp.reconcile(settingsWith(remoteServer("http://example.com/mcp")));
     expect(status[0]!.state).toBe("error");
     await mcp.closeAll();
@@ -223,7 +223,7 @@ describe("remote MCP servers (Streamable HTTP)", () => {
 
   it("an unreachable server ends in error", async () => {
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch);
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch);
     await mcp.reconcile(settingsWith(remoteServer("http://127.0.0.1:9/mcp", { startupTimeoutMs: 5_000 })));
     await waitFor(() => status[0]?.state === "error", "error");
     await mcp.closeAll();
@@ -236,7 +236,7 @@ describe("OAuth sign-in", () => {
     const store = memoryStore();
     const opened: string[] = [];
     let status: McpServerStatus[] = [];
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch, {
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch, {
       oauthStore: store,
       openExternal: async (url) => {
         opened.push(url);
@@ -283,7 +283,7 @@ describe("OAuth sign-in", () => {
     let status: McpServerStatus[] = [];
     const seen: URL[] = [];
     const port = 31000 + Math.floor(Math.random() * 2000);
-    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch, {
+    const mcp = new McpManager((s) => (status = s), "0.3.3-test", noLaunch, {
       oauthStore: store,
       openExternal: async (url) => {
         const u = new URL(url);

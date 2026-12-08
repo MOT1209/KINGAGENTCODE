@@ -19,7 +19,7 @@ export function isExecutionMode(v: unknown): v is ExecutionMode {
 }
 
 /**
- * Mode of a stored session or setting. Before 0.4 there were two modes: "build" asked
+ * Mode of a stored session or setting. Before 0.3.3 there were two modes: "build" asked
  * according to the permission settings, which is exactly what "manual" does now. Any
  * other unknown value falls back to the read-only plan mode, never to a wider one.
  */

@@ -28,7 +28,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | File create/modify | `ask` by default; dialog shows a unified diff; decline returns feedback to the model | Test + Live |
 | Shell commands (agent) | `ask` by default; dialog shows the exact command and working directory | Test |
 | MCP tools (incl. REA) | `ask` by default, per-tool override, `deny` hides the tool | Test |
-| Permission modes (0.4, Gate 4K) | Auto / Accept Edits / Plan / Manual per session, enforced in the main process by one policy (`agent/permissionPolicy.ts`) at the tool layer; a setting of `deny` wins in every mode; credential files, code-running configs (CI, hooks, editor tasks, agent instruction files), deleting and high-risk commands (delete, publish, network, install, dynamic code, system) always ask. Deterministic rules, not a classifier (see `KNOWN_LIMITATIONS.md`) | Test (`permissions.test.ts`, `agent.e2e.test.ts`) |
+| Permission modes (0.3.3, Gate 4K) | Auto / Accept Edits / Plan / Manual per session, enforced in the main process by one policy (`agent/permissionPolicy.ts`) at the tool layer; a setting of `deny` wins in every mode; credential files, code-running configs (CI, hooks, editor tasks, agent instruction files), deleting and high-risk commands (delete, publish, network, install, dynamic code, system) always ask. Deterministic rules, not a classifier (see `KNOWN_LIMITATIONS.md`) | Test (`permissions.test.ts`, `agent.e2e.test.ts`) |
 | ACP agents' own tools | Routed through the same policy and dialog with the session's mode; deletes and edits outside the workspace always ask; plan mode refuses writes | Test |
 | Plan mode | Write tools not offered and refused if called; only read-only inspection commands, each approved; leaving plan needs the user's explicit approval (separate IPC call) | Test |
 | Credentials in reads and dialogs | Reading a credential file (`.env`, keys, `.npmrc`, …) asks in every mode; `search_files` skips them; commands and tool arguments in approval dialogs are shown with credential values masked | Test |
@@ -36,7 +36,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | Approvals across reloads | Pending requests restored after a renderer reload; dialogs close when settled by cancellation | Test + Live |
 | Cancellation | Aborts the model call, denies pending approvals, kills command process trees | Test |
 | Git | Discard and commit only on explicit user action; KingAgent never pushes. Git calls run with hooks off and `log.showSignature=false`; a repository-local `gpg.program` is refused; repository commit hooks run only when the user picks *Commit and run hooks* (0.3.2) | Test (`review.test.ts`) |
-| **Exception: Claude Code CLI provider** | Claude Code runs its own tools, so KingAgent's dialogs do not apply. Since 0.4 its `--permission-mode` follows the session mode, capped by the provider setting (the more restrictive wins; Plan → `plan`, Manual → `default`, Accept Edits/Auto → `acceptEdits`, never `bypassPermissions`). | Test |
+| **Exception: Claude Code CLI provider** | Claude Code runs its own tools, so KingAgent's dialogs do not apply. Since 0.3.3 its `--permission-mode` follows the session mode, capped by the provider setting (the more restrictive wins; Plan → `plan`, Manual → `default`, Accept Edits/Auto → `acceptEdits`, never `bypassPermissions`). | Test |
 
 ## 4. Workspace restrictions
 
@@ -89,7 +89,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
 | Medium (third party) | `rea-agents@7.0.0` bundles `cross-spawn@7.0.6` (critical in `npm audit`); used only by REA's own self-update command, which KingAgent does not call (see §7) |
-| Low | ~~Packaged app accepts `--inspect`~~ (fixed in 0.4.0, §13); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
+| Low | ~~Packaged app accepts `--inspect`~~ (fixed in 0.3.3, §13); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
 | Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
 ## 9. Gate 4G recheck (2026-12-06)
@@ -122,7 +122,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Finding | Severity | Status |
 |---|---|---|
 | Opening a folder ran `git status` automatically; a `.git/config` with `core.fsmonitor` (for example from an archive) made git run that command. Clean/smudge filters and diff `textconv` drivers can do the same. | High | **Fixed.** Every git call passes `core.fsmonitor=false`; diffs use `--no-ext-diff --no-textconv`; a repository whose local config (includes followed) sets filters or diff drivers is refused with a clear message. Tests: `review.test.ts` R1. |
-| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Mitigated (0.4.0).** npm `overrides` cannot replace a bundled dependency, so `postinstall` swaps in the patched 7.1.2 (§12). |
+| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Mitigated (0.3.3).** npm `overrides` cannot replace a bundled dependency, so `postinstall` swaps in the patched 7.1.2 (§12). |
 | `edit_file` / `write_file` built the change before approval and wrote it afterwards, overwriting changes made in between. | Medium | **Fixed.** The file is re-read after approval; if it changed, nothing is written. Tests: `review.test.ts` R4. |
 | `search_files` ran the model's regular expression on the Electron main thread; a backtracking pattern froze the app. | Medium | **Fixed.** Matching runs in a `vm` context with a 3 s limit per batch of files. Tests: `review.test.ts` R5. |
 | Atomic writes replaced the file without its permission bits. | Low | **Fixed.** The mode is copied to the replacement. Tests: `review.test.ts` R3. |
@@ -130,7 +130,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Release pipeline: actions referenced by tag; tag name spliced into a PowerShell script. | Low | **Fixed.** Actions pinned to commit SHAs; the tag is passed as an environment variable. |
 | Installer not code-signed; `npm ci` in the release job runs install scripts. | Medium | **Open.** Needs a code-signing certificate. |
 
-## 12. MCP connections (0.4.0, 2026-12-08)
+## 12. MCP connections (0.3.3, 2026-12-08)
 
 | Area | Design | Tests |
 |---|---|---|
@@ -143,7 +143,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Settings validation | `normalizeMcpServer` / `normalizeSettings` check every field; only REA is built in; REA cannot become remote. | `mcp.remote.test.ts` |
 | Logs | `redactText` / `summarizeInput` mask credential names and shapes before anything is written. | `mcp.remote.test.ts` |
 
-## 13. Release hardening (0.4.0, 2026-12-08)
+## 13. Release hardening (0.3.3, 2026-12-08)
 
 | Finding | Status |
 |---|---|

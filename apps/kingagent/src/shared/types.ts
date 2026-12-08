@@ -79,7 +79,7 @@ export type McpTransport = "stdio" | "http";
 export interface McpServerConfig {
   id: string;
   name: string;
-  /** Missing means "stdio" (settings saved before 0.4.0). */
+  /** Missing means "stdio" (settings saved before 0.3.3). */
   transport?: McpTransport;
   /** stdio: the program to start. Unused for "http". */
   command: string;

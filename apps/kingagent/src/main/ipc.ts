@@ -19,7 +19,7 @@ import { isApiKind, keyForDraft, parseProviderDraft, testConnection, testSelecte
 import { testResultFromError } from "./opencode";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
-import { gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
+import { commitHooks, gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
 import type { McpManager } from "./mcp/manager";
 import { canonicalize } from "./pathGuard";
 import type { SessionStore } from "./sessions";
@@ -296,10 +296,12 @@ export function registerIpc(d: IpcDeps): void {
   handle("git:status", () => gitStatus(requireRoot()));
   handle("git:diff", (rel: unknown) => gitDiff(requireRoot(), optStr(rel, "path")));
   handle("git:log", () => gitLog(requireRoot()));
-  handle("git:commit", async (messageRaw: unknown) => {
+  handle("git:commitHooks", () => commitHooks(requireRoot()));
+  handle("git:commit", async (messageRaw: unknown, runHooksRaw: unknown) => {
     const message = str(messageRaw, "commit message", 20_000);
     if (!message.trim()) throw new Error(tm("main.ipc.commitMessageRequired"));
-    const r = await gitCommitAll(requireRoot(), message.trim());
+    // Hooks are programs from the repository: they run only when the user chose "run hooks".
+    const r = await gitCommitAll(requireRoot(), message.trim(), { runHooks: runHooksRaw === true });
     if (r.code !== 0) throw new Error(r.stderr || r.stdout || tm("main.ipc.commitFailed"));
     return r.stdout;
   });

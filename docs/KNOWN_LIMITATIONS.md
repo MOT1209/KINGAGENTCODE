@@ -1,6 +1,6 @@
 # KingAgent — Known Limitations
 
-Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` installer was built from `85bb2b9` and does not contain the Gate 4G fixes marked below. "Not verified" means it was not exercised; it does not mean it is broken.
+Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marked by version (last update: 0.3.2, 2026-12-08). The published `v0.1.0` installer was built from `85bb2b9` and does not contain the Gate 4G fixes marked below. "Not verified" means it was not exercised; it does not mean it is broken.
 
 ## Verification gaps
 
@@ -23,7 +23,7 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 - **Model IDs** in the provider catalog are researched suggestions (December 2026) and change often; use "Fetch models".
 - **Coding-plan subscriptions** (Z.ai, Kimi, Alibaba, BytePlus) may forbid third-party clients; KingAgent shows the terms but cannot enforce them.
 - **Google Vertex** needs an OAuth token that expires about hourly; Claude on Vertex is not supported.
-- **UI language** is English only.
+- **UI language:** English and Arabic (with right-to-left layout). Provider catalog notes, raw server error text and input-validation errors for malformed IPC calls stay in English; text sent to the model is always English (`ARCHITECTURE.md`).
 - **REA's first start** takes 15–45 s (longer on slow disks); with little free memory (<1 GB) it can exceed the 180 s startup timeout — use **Restart** in the MCP panel. Native decompilation needs Ghidra/IDA/Hopper installed separately.
 - **REA and Windows paths:** REA accepts native Windows paths (`C:\…`); verified in Gate 4G Phase 9 (an earlier Phase 4 report said otherwise — that test was broken).
 
@@ -40,11 +40,14 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`). The published `v0.1.0` i
 
 ## Security-related
 
-- **Environment inheritance:** since Gate 4G, AI-provider credentials (`*_API_KEY`, `*_AUTH_TOKEN`, … of known providers) are removed from agent commands and MCP servers. Other secrets (e.g. `GH_TOKEN`) are still inherited by approved commands. The interactive terminal, ACP agents and the Claude Code CLI keep the full environment on purpose. **The published `v0.1.0` passes all variables.**
+- **Environment inheritance:** since 0.3.2, every variable whose name marks it as a credential (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, `*_CREDENTIALS`, AWS keys such as `AWS_SECRET_ACCESS_KEY`, plus all known AI-provider keys) is removed from agent commands and MCP servers; Gate 4G–0.3.1 removed AI-provider keys only. A credential that does not follow these naming patterns is still inherited. To pass one on purpose (e.g. `GH_TOKEN` for `gh`), set `KINGAGENT_ENV_ALLOW=GH_TOKEN` (comma-separated names) before starting KingAgent; values configured for an MCP server in Settings are always passed to it. The interactive terminal, ACP agents and the Claude Code CLI keep the full environment on purpose. **The published `v0.1.0` passes all variables.**
 - **MCP server `env` values** are encrypted with DPAPI since Gate 4G (automatic migration); they stay in plain `settings.json` only when OS encryption is unavailable (the UI says so). **`v0.1.0` stores them in plain text.**
 - **Developer Tools** are hidden in packaged builds since Gate 4G (`KINGAGENT_DEVTOOLS=1` re-enables them); verified in a locally installed build from `main`. **`v0.1.0` shows them.**
 - Starting the executable with `--remote-debugging-port` or `--inspect` exposes the UI / the main process to processes of the same user (fix planned: Electron fuse).
-- **Repositories with git filters or diff drivers** (since 0.3.1): if a repository's own `.git/config` sets clean/smudge/process filters (for example `git lfs install --local`) or diff `textconv`/`command` drivers, the Git panel and the agent's git tools refuse to run git there, because those settings start programs. Use the terminal for git in such repositories, or move the settings to your global git config.
+- **Repositories with git filters or diff drivers** (since 0.3.1): if a repository's own `.git/config` sets clean/smudge/process filters (for example `git lfs install --local`) or diff `textconv`/`command` drivers, the Git panel and the agent's git tools refuse to run git there, because those settings start programs. Use the terminal for git in such repositories, or move the settings to your global git config. Since 0.3.2 the same applies to a repository-local signing program (`gpg.program`, `gpg.<format>.program`).
+- **Git hooks** (since 0.3.2): KingAgent's own git calls run with hooks switched off and `log.showSignature=false`, so viewing status, diffs or history and discarding a file never start a program from the repository. Committing from the Git panel asks first when the repository has commit hooks (`pre-commit`, `commit-msg`, …): *Commit without hooks* or *Commit and run hooks*.
+- **Non-UTF-8 files** (since 0.3.2): the agent refuses to edit or overwrite a file that is not UTF-8 text (UTF-16, or a legacy code page such as Windows-1256), because rewriting it as UTF-8 would corrupt it; `read_file` says so. Convert such files to UTF-8 first.
+- **Crash during a task** (since 0.3.2): the transcript of a running task is saved about every 2 s, so a crash keeps it. The provider's own conversation state is saved only when a task ends; after a crash the model does not see the interrupted task's tool calls.
 - **Search time limit** (since 0.3.1): a search pattern that takes more than 3 seconds to match a batch of files is stopped with an error asking for a simpler pattern.
 - **Bundled `cross-spawn`:** `rea-agents@7.0.0` ships `cross-spawn@7.0.6`, which `npm audit` reports as critical. KingAgent does not call the REA code that uses it (REA's self-update); the fix needs a new REA release.
 

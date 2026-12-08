@@ -2,6 +2,7 @@ import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import vm from "node:vm";
+import { randomUUID } from "node:crypto";
 import type { DirEntry, FileContent, ProjectSummary } from "../shared/types";
 import { canonicalize, resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
 
@@ -79,12 +80,54 @@ export async function readWorkspaceFile(root: string, rel: string): Promise<File
       path: toWorkspaceRelative(root, file),
       content: binary ? "" : buf.toString("utf8"),
       binary,
+      // Checked on the whole read: a file cut at 2 MB may end inside a character.
+      ...(!binary && stat.size <= MAX_READ_BYTES && nonUtf8Reason(buf) ? { notUtf8: true } : {}),
       truncated: stat.size > MAX_READ_BYTES,
       size: stat.size,
     };
   } finally {
     await handle.close();
   }
+}
+
+/**
+ * Why a file's bytes are not plain UTF-8 text, or null when they are.
+ * KingAgent reads and writes text as UTF-8; editing a UTF-16 or legacy code-page
+ * file (e.g. Windows-1256 Arabic) that way would corrupt it silently.
+ */
+export function nonUtf8Reason(buf: Buffer): string | null {
+  if (buf.length >= 2 && ((buf[0] === 0xff && buf[1] === 0xfe) || (buf[0] === 0xfe && buf[1] === 0xff))) return "UTF-16";
+  if (buf.includes(0)) return "binary or UTF-16";
+  try {
+    new TextDecoder("utf-8", { fatal: true }).decode(buf);
+    return null;
+  } catch {
+    return "not valid UTF-8 (perhaps a legacy code page such as Windows-1256)";
+  }
+}
+
+export class NonUtf8FileError extends Error {
+  constructor(rel: string, reason: string) {
+    super(
+      `${rel} is ${reason}. KingAgent edits UTF-8 text files only, so it was not changed (rewriting it would corrupt it). ` +
+        "Ask the user to convert it to UTF-8, or leave it unchanged.",
+    );
+    this.name = "NonUtf8FileError";
+  }
+}
+
+/** Current text of a file for an edit, or null if it does not exist. Refuses files that are not UTF-8 text. */
+export async function readTextForEdit(absPath: string, rel: string): Promise<string | null> {
+  let buf: Buffer;
+  try {
+    buf = await fsp.readFile(absPath);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
+    throw err;
+  }
+  const reason = nonUtf8Reason(buf);
+  if (reason) throw new NonUtf8FileError(rel, reason);
+  return buf.toString("utf8");
 }
 
 /** Current text of a file, or null if it does not exist. */
@@ -99,7 +142,8 @@ export async function readTextIfExists(absPath: string): Promise<string | null> 
 
 export async function writeTextAtomic(absPath: string, content: string): Promise<void> {
   await fsp.mkdir(path.dirname(absPath), { recursive: true });
-  const tmp = `${absPath}.kingagent-${process.pid}.tmp`;
+  // A random part keeps two writes to the same file (e.g. two sessions) from sharing a temporary file.
+  const tmp = `${absPath}.kingagent-${process.pid}-${randomUUID().slice(0, 8)}.tmp`;
   // The rename replaces the file, so carry its permission bits over (e.g. an executable script stays executable).
   const mode = await fsp.stat(absPath).then(
     (s) => s.mode & 0o7777,

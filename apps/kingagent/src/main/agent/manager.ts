@@ -23,12 +23,16 @@ import { executeTool, toolSpecsFor } from "./tools";
 import { tm } from "../i18n";
 
 const MAX_TURNS = 80;
+/** While a task runs, its session is saved this long after the last change, so a crash loses little. */
+export const SAVE_DEBOUNCE_MS = 2_000;
 
 interface Live {
   record: SessionRecord;
   provider: ProviderSession | null;
   providerFingerprint: string;
   abort: AbortController | null;
+  /** Pending debounced save of a running session. */
+  saveTimer?: NodeJS.Timeout;
 }
 
 export interface AgentDeps {
@@ -93,6 +97,7 @@ export class AgentManager {
 
   delete(id: string): void {
     this.cancel(id);
+    this.cancelSave(this.live.get(id));
     this.live.get(id)?.provider?.dispose?.();
     this.live.delete(id);
     this.deps.sessions.delete(id);
@@ -141,12 +146,39 @@ export class AgentManager {
     l.record.transcript.push(item);
     const index = l.record.transcript.length - 1;
     this.deps.emit({ type: "transcript", sessionId: l.record.id, item, index });
+    this.saveSoon(l);
     return index;
   }
 
   private update(l: Live, index: number, item: TranscriptItem): void {
     l.record.transcript[index] = item;
     this.deps.emit({ type: "transcript", sessionId: l.record.id, item, index });
+    this.saveSoon(l);
+  }
+
+  /**
+   * Save a running session shortly after it changes (debounced), so a crash or a forced
+   * quit in the middle of a long task keeps the transcript up to that point.
+   */
+  private saveSoon(l: Live): void {
+    if (!l.abort || l.saveTimer) return; // idle sessions are saved by their caller
+    l.saveTimer = setTimeout(() => {
+      l.saveTimer = undefined;
+      if (this.live.get(l.record.id) !== l) return; // deleted meanwhile
+      try {
+        // Only the visible transcript: the provider's own history is saved when the task ends,
+        // because mid-turn it can hold a tool call without its result, which providers reject.
+        this.deps.sessions.save(l.record);
+      } catch {
+        // A failed intermediate save is retried by the next change and by the final save.
+      }
+    }, SAVE_DEBOUNCE_MS);
+    l.saveTimer.unref?.();
+  }
+
+  private cancelSave(l: Live | undefined): void {
+    if (l?.saveTimer) clearTimeout(l.saveTimer);
+    if (l) l.saveTimer = undefined;
   }
 
   private status(l: Live, status: AgentStatus): void {
@@ -250,12 +282,14 @@ export class AgentManager {
               const item = l.record.transcript[textIndex] as Extract<TranscriptItem, { kind: "assistant" }>;
               item.text += delta;
               this.deps.emit({ type: "delta", sessionId: id, index: textIndex, text: delta });
+              this.saveSoon(l);
             },
             onThinking: (delta) => {
               if (thinkingIndex < 0) thinkingIndex = this.push(l, { kind: "thinking", text: "", at: now() });
               const item = l.record.transcript[thinkingIndex] as Extract<TranscriptItem, { kind: "thinking" }>;
               item.text += delta;
               this.deps.emit({ type: "delta", sessionId: id, index: thinkingIndex, text: delta });
+              this.saveSoon(l);
             },
             onUsage: (inputTokens, outputTokens) => {
               const u = l.record.usage ?? { input: 0, output: 0 };
@@ -357,8 +391,10 @@ export class AgentManager {
       }
     } finally {
       l.abort = null;
+      this.cancelSave(l);
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };
-      this.deps.sessions.save(l.record);
+      // A session deleted while it ran stays deleted (saving it would recreate its file).
+      if (this.live.get(id) === l) this.deps.sessions.save(l.record);
       this.status(l, reason === "error" ? "error" : "idle");
       this.deps.emit({ type: "done", sessionId: id, reason });
     }

@@ -6,6 +6,20 @@ import { Icon } from "./brand";
 
 /* ---------- explorer ---------- */
 
+const GLYPHS: Array<[RegExp, string, string]> = [
+  [/\.(tsx?|jsx?|mjs|cjs|py|go|rs|java|kt|cs|c|cc|cpp|h|hpp|rb|php|swift|sh|ps1|lua|dart|vue|svelte)$/i, "code", "code"],
+  [/\.(json|jsonc|ya?ml|toml|xml|ini)$/i, "json", "data"],
+  [/\.(md|mdx|txt|rst|adoc)$/i, "doc", "doc"],
+  [/\.(png|jpe?g|gif|webp|svg|ico|bmp|avif)$/i, "image", "image"],
+  [/^(\.[^.]+rc|\.env.*|\.gitignore|\.editorconfig|.*\.lock|package-lock\.json|dockerfile|makefile)$/i, "gear", "config"],
+];
+
+/** Icon and colour class for a file name, from its extension only. */
+function fileGlyph(name: string): [string, string] {
+  for (const [re, icon, cls] of GLYPHS) if (re.test(name)) return [icon, cls];
+  return ["file", "plain"];
+}
+
 function TreeNode({
   entry,
   depth,
@@ -39,16 +53,29 @@ function TreeNode({
     <>
       <div
         className={`tree-row ${selected === entry.path ? "selected" : ""}`}
-        style={{ paddingInlineStart: 8 + depth * 14 }}
+        role="treeitem"
+        aria-level={depth + 1}
+        aria-expanded={isDir ? open : undefined}
+        aria-selected={selected === entry.path}
+        tabIndex={0}
         onClick={() => (isDir ? setOpen(!open) : onOpen(entry.path))}
+        onKeyDown={(e) => {
+          if (e.key !== "Enter" && e.key !== " ") return;
+          e.preventDefault();
+          if (isDir) setOpen(!open);
+          else onOpen(entry.path);
+        }}
         title={entry.path}
       >
-        {isDir ? <Icon name="chevron" size={12} className={`chev ${open ? "open" : ""}`} /> : <span style={{ width: 12 }} />}
-        <Icon name={isDir ? "folder" : "file"} size={14} className="faint" />
+        {Array.from({ length: depth }, (_, n) => (
+          <span key={n} className="indent-guide" />
+        ))}
+        {isDir ? <Icon name="chevron" size={12} className={`chev ${open ? "open" : ""}`} /> : <span className="chev-space" />}
+        {isDir ? <Icon name="folder" size={14} className="file-glyph dir" /> : <Icon name={fileGlyph(entry.name)[0]} size={14} className={`file-glyph ${fileGlyph(entry.name)[1]}`} />}
         <span className="name" dir="auto">{entry.name}</span>
       </div>
       {open && error && (
-        <div className="error-text" style={{ paddingInlineStart: 30 + depth * 14, fontSize: 12 }}>
+        <div className="error-text fs-sm tree-error" style={{ paddingInlineStart: 30 + depth * 14 }}>
           {error}
         </div>
       )}
@@ -123,7 +150,11 @@ export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: 
             ))
           )
         ) : (
-          entries.map((e) => <TreeNode key={e.path} entry={e} depth={0} selected={selected} onOpen={onOpen} refreshKey={refreshKey} />)
+          <div role="tree" aria-label={t("explorer.title")}>
+            {entries.map((e) => (
+              <TreeNode key={e.path} entry={e} depth={0} selected={selected} onOpen={onOpen} refreshKey={refreshKey} />
+            ))}
+          </div>
         )}
       </div>
     </div>

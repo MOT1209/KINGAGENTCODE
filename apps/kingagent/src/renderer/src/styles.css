@@ -845,7 +845,7 @@ label.check {
   align-items: center;
   gap: 5px;
   height: 24px;
-  padding-inline-end: 8px;
+  padding-inline: 8px 8px;
   cursor: pointer;
   white-space: nowrap;
   color: var(--text);
@@ -855,6 +855,49 @@ label.check {
 }
 .tree-row.selected {
   background: var(--gold-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+[dir="rtl"] .tree-row.selected {
+  box-shadow: inset -2px 0 0 var(--accent);
+}
+.tree-row:focus-visible {
+  outline-offset: -2px;
+}
+.indent-guide {
+  align-self: stretch;
+  flex: none;
+  width: 14px;
+  margin-inline-start: 5px;
+  margin-inline-end: -5px;
+  border-inline-start: 1px solid color-mix(in srgb, var(--border-strong) 70%, transparent);
+}
+.tree-row:hover .indent-guide,
+.tree-row.selected .indent-guide {
+  border-color: var(--border-strong);
+}
+.chev-space {
+  width: 12px;
+  flex: none;
+}
+.file-glyph {
+  flex: none;
+  color: var(--faint);
+}
+.file-glyph.dir {
+  color: color-mix(in srgb, var(--accent) 70%, var(--muted));
+}
+.file-glyph.code {
+  color: var(--info);
+}
+.file-glyph.data {
+  color: var(--warn);
+}
+.file-glyph.image {
+  color: var(--ok);
+}
+.file-glyph.doc,
+.file-glyph.config {
+  color: var(--muted);
 }
 .tree-row .chev {
   color: var(--faint);
@@ -895,21 +938,34 @@ label.check {
   white-space: nowrap;
 }
 .git-badge {
-  font-family: var(--font-mono);
-  font-size: 11px;
+  display: inline-grid;
+  place-items: center;
+  flex: none;
   width: 18px;
-  text-align: center;
+  height: 16px;
+  border-radius: 4px;
+  font-family: var(--font-mono);
+  font-size: var(--fs-2xs);
   font-weight: 700;
+  background: var(--panel-3);
 }
 .git-badge.M {
   color: var(--warn);
+  background: color-mix(in srgb, var(--warn) 14%, transparent);
 }
 .git-badge.A,
 .git-badge.U {
   color: var(--ok);
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
 }
 .git-badge.D {
   color: var(--err);
+  background: color-mix(in srgb, var(--err) 14%, transparent);
+}
+.git-badge.R,
+.git-badge.C {
+  color: var(--info);
+  background: color-mix(in srgb, var(--info) 14%, transparent);
 }
 
 /* ---------- chat ---------- */
@@ -1475,6 +1531,17 @@ html[lang="ar"] .toolcard-label {
 .terminal-wrap .panel-head {
   background: var(--panel);
 }
+.term-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: 4px;
+  font-size: var(--fs-xs);
+  font-weight: 400;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--faint);
+}
 .terminal-host {
   flex: 1;
   padding: 6px 0 0 10px;
@@ -2012,4 +2079,60 @@ details.pv-section {
 html[dir="rtl"] .pv-row-model,
 html[dir="rtl"] .picker-item-model {
   text-align: right;
+}
+
+.rea-action {
+  padding: 7px 4px;
+}
+.tree-error {
+  padding-block: 2px;
+}
+/* ---------- settings dialog: small windows ---------- */
+@media (max-width: 760px) {
+  .dialog.settings-dialog {
+    width: 96vw;
+    height: 94vh;
+  }
+  .settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-height: 0;
+  }
+  .settings-nav {
+    flex-direction: row;
+    align-items: center;
+    overflow-x: auto;
+    border-inline-end: none;
+    border-bottom: 1px solid var(--border);
+    padding: 8px;
+  }
+  .settings-nav .settings-search {
+    flex: 0 0 170px;
+    margin: 0 4px 0 0;
+  }
+  .settings-nav button {
+    flex: none;
+    white-space: nowrap;
+  }
+  .setting-row {
+    flex-wrap: wrap;
+  }
+  .setting-row select {
+    min-width: 0;
+    width: 100%;
+  }
+  .grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .perm-row {
+    grid-template-columns: minmax(0, 1fr) 130px;
+  }
+}
+@media (max-height: 640px) {
+  .dialog.settings-dialog {
+    height: 94vh;
+  }
+  .settings-layout {
+    min-height: 0;
+  }
 }

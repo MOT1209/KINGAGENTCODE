@@ -73,7 +73,7 @@ export function ReaPanel({
       <div className="panel-head">
         <Icon name="rea" size={14} /> {tr("rea.title")}
         <span className="spacer" />
-        <button className="icon-btn" title={tr("rea.restart")} onClick={onRestart}>
+        <button className="icon-btn" title={tr("rea.restart")} aria-label={tr("rea.restart")} onClick={onRestart}>
           <Icon name="refresh" size={14} />
         </button>
       </div>
@@ -106,7 +106,7 @@ export function ReaPanel({
           <h4>{tr("rea.guided")}</h4>
           {!hasProject && <div className="faint mb-6">{tr("rea.openProject")}</div>}
           {REA_QUICK_ACTIONS.map((a) => (
-            <div key={a.id} className={`list-item ${action?.id === a.id ? "active" : ""}`} style={{ padding: "7px 4px" }} onClick={() => setAction(action?.id === a.id ? null : a)}>
+            <div key={a.id} className={`list-item rea-action ${action?.id === a.id ? "active" : ""}`} onClick={() => setAction(action?.id === a.id ? null : a)}>
               <Icon name="chevron" size={12} className={`chev ${action?.id === a.id ? "open" : ""}`} />
               <div className="grow">
                 <div className="title">{tx(`rea.action.${a.id}`, a.label)}</div>
@@ -170,7 +170,7 @@ export function ReaPanel({
           </select>
           {tool && (
             <>
-              <div className="faint" style={{ fontSize: 11.5, margin: "6px 0" }}>
+              <div className="faint fs-xs mt-6 mb-6">
                 {tool.description.slice(0, 280)}
                 {tool.description.length > 280 ? "…" : ""}{" "}
                 <a className="link" onClick={() => setShowSchema(!showSchema)}>

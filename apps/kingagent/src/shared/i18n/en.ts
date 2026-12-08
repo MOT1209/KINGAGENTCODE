@@ -210,6 +210,8 @@ export const en = {
   "views.deleted": "(deleted)",
   "views.terminal": "Terminal",
   "views.closeTerminal": "Close terminal",
+  "views.terminal.running": "running",
+  "views.terminal.exited": "exited ({code})",
 
   /* ---------- MCP panel ---------- */
   "mcp.title": "MCP tools",

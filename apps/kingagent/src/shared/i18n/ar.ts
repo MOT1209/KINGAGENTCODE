@@ -212,6 +212,8 @@ export const ar: Record<keyof typeof en, string> = {
   "views.deleted": "(محذوف)",
   "views.terminal": "الطرفية",
   "views.closeTerminal": "إغلاق الطرفية",
+  "views.terminal.running": "يعمل",
+  "views.terminal.exited": "انتهت ({code})",
 
   /* ---------- MCP panel ---------- */
   "mcp.title": "أدوات MCP",

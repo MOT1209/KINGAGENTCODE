@@ -138,6 +138,8 @@ function terminalTheme() {
 export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; onClose: () => void; cwdLabel: string }) {
   const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
+  /** null while the shell runs; the exit code once it has ended. */
+  const [exitCode, setExitCode] = useState<number | null>(null);
   useEffect(() => {
     const term = new Terminal({
       fontFamily: cssVar("--font-mono") || "Consolas, monospace",
@@ -161,7 +163,9 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
       if (tid === id) term.write(data);
     });
     const offExit = king.on("terminal:exit", (tid, code) => {
-      if (tid === id) term.write(`\r\n\x1b[33m[process exited with code ${code}]\x1b[0m\r\n`);
+      if (tid !== id) return;
+      setExitCode(code);
+      term.write(`\r\n\x1b[33m[process exited with code ${code}]\x1b[0m\r\n`);
     });
     king.terminal
       .create(term.cols, term.rows)
@@ -196,9 +200,13 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
   return (
     <div className="terminal-wrap" style={{ height }}>
       <div className="panel-head">
-        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint panel-head-sub">· {cwdLabel}</span>
+        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint panel-head-sub truncate">· {cwdLabel}</span>
         <span className="spacer" />
-        <button className="icon-btn" title={t("views.closeTerminal")} onClick={onClose}>
+        <span className={`term-state ${exitCode === null ? "live" : "ended"}`} role="status">
+          <span className={`dot ${exitCode === null ? "ok" : exitCode === 0 ? "" : "err"}`} />
+          {exitCode === null ? t("views.terminal.running") : t("views.terminal.exited", { code: exitCode })}
+        </span>
+        <button className="icon-btn" title={t("views.closeTerminal")} aria-label={t("views.closeTerminal")} onClick={onClose}>
           <Icon name="close" size={14} />
         </button>
       </div>

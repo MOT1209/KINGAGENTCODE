@@ -188,12 +188,12 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
         </button>
       </div>
       {tiers.message && (
-        <div className={`notice ${tiers.level === "error" ? "error" : ""}`} style={{ marginTop: 10, fontSize: 12 }}>
+        <div className={`notice mt-10 fs-sm ${tiers.level === "error" ? "error" : ""}`}>
           {tiers.message}
         </div>
       )}
       {result && (
-        <div className={`notice ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`} style={{ marginTop: 10 }}>
+        <div className={`notice mt-10 ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`}>
           <span className={`chip ${LEVEL_CHIP[result.level]}`}>{t(`freellm.level.${result.level}`)}</span> {result.message}
           {result.notes.map((n) => (
             <div key={n} className="faint fs-sm mt-4">
@@ -217,7 +217,7 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
         ) : null,
       )}
       {counts && all && (
-        <div className="row faint" style={{ fontSize: 12, marginTop: 10, flexWrap: "wrap", gap: 8 }}>
+        <div className="row faint fs-sm mt-10 wrap">
           <span>{t("freellm.countModels", { n: counts.models })}</span>
           <span className="chip ok">{t("freellm.countReady", { n: counts.ready })}</span>
           <span className="chip warn">{t("freellm.countNeedsKey", { n: counts.needsKey })}</span>
@@ -309,7 +309,7 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
           }}
         />
       </label>
-      <div className="row faint" style={{ fontSize: 12, marginTop: -6, marginBottom: 8, flexWrap: "wrap" }}>
+      <div className="row faint fs-sm mb-8 wrap">
         {t("freellm.commonSetups")}
         {FREELLMAPI_SUGGESTED_BASE_URLS.map((s) => (
           <button key={s.url} className="btn sm" title={s.url} onClick={() => onChange({ baseUrl: s.url })}>
@@ -320,7 +320,7 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
       </div>
       {!check.ok && <div className="notice error mb-12">{check.error}</div>}
       {check.ok && check.url !== provider.baseUrl && (
-        <div className="faint" style={{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
+        <div className="faint fs-sm mb-10">
           {t("freellm.usedAs", { url: check.url })}
         </div>
       )}
@@ -397,7 +397,7 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
           <div className="mt-8">
             {detected.length === 0 && <div className="faint">{t("providers.noLocal")}</div>}
             {detected.map((d) => (
-              <div key={d.baseUrl} className="list-item" style={{ padding: "6px 4px" }} onClick={() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models })}>
+              <div key={d.baseUrl} className="list-item pv-detected" onClick={() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models })}>
                 <span className="dot ok" />
                 <div className="grow">
                   <div className="title">{d.name}</div>
@@ -413,12 +413,12 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
       </div>
       {groups.map(([cat, presets]) => (
         <div key={cat} className="mb-14">
-          <h4 className="faint" style={{ margin: "0 0 6px", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
+          <h4 className="section-label">
             {tx(`providers.category.${cat}`, CATEGORY_LABELS[cat])}
           </h4>
-          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 6 }}>
+          <div className="pv-presets">
             {presets.map((p) => (
-              <button key={p.presetId} className="btn" style={{ justifyContent: "flex-start", whiteSpace: "normal", textAlign: "start", height: "auto", padding: "8px 10px" }} onClick={() => onPick(p)}>
+              <button key={p.presetId} className="pv-preset" onClick={() => onPick(p)}>
                 <div>
                   <div className="fw-600">
                     {p.name} {p.terms && <span className="chip warn">{t("providers.terms")}</span>}
@@ -529,55 +529,135 @@ function Editor({
 
       {isFreeLlm && <FreeLlmApiSection provider={provider} onChange={onChange} onDisconnect={() => void storeKey(null)} onDelete={canRemove ? onRemove : undefined} />}
 
-      {(provider.kind === "anthropic" || provider.kind === "openai-compatible") && (
-        <>
-          <label className="field">
-            {provider.kind === "anthropic" ? t("providers.baseUrlAnthropic") : t("providers.baseUrl")}
-            <input type="text" className="mono" value={provider.baseUrl ?? ""} onChange={(e) => onChange({ baseUrl: e.target.value.trim() || undefined })} />
-          </label>
-          {missing.length > 0 && (
-            <div className="notice warn" style={{ marginTop: -6, marginBottom: 12 }}>
-              {t("providers.replacePlaceholders", { names: missing.map((m) => `{${m}}`).join(", ") })}
+      {(provider.kind === "anthropic" || provider.kind === "openai-compatible" || openCode !== null || provider.kind === "claude-cli" || provider.kind === "acp-agent") && (
+        <section className="pv-section">
+          <h4 className="pv-title">{t("providers.section.connection")}</h4>
+          {(provider.kind === "anthropic" || provider.kind === "openai-compatible") && (
+            <>
+              <label className="field">
+                {provider.kind === "anthropic" ? t("providers.baseUrlAnthropic") : t("providers.baseUrl")}
+                <input type="text" className="mono" value={provider.baseUrl ?? ""} onChange={(e) => onChange({ baseUrl: e.target.value.trim() || undefined })} />
+              </label>
+              {missing.length > 0 && (
+                <div className="notice warn mb-12">
+                  {t("providers.replacePlaceholders", { names: missing.map((m) => `{${m}}`).join(", ") })}
+                </div>
+              )}
+              <div className="grid-2">
+                <label className="field">
+                  {t("providers.authHeader")}
+                  <select value={provider.authStyle ?? (provider.kind === "anthropic" ? "x-api-key" : "bearer")} onChange={(e) => onChange({ authStyle: e.target.value as AuthStyle })}>
+                    <option value="bearer">Authorization: Bearer</option>
+                    <option value="x-api-key">x-api-key</option>
+                    <option value="api-key">api-key (Azure)</option>
+                    {provider.kind === "openai-compatible" && <option value="none">none</option>}
+                  </select>
+                </label>
+                {provider.kind === "openai-compatible" ? (
+                  <label className="field">
+                    {t("providers.api")}
+                    <select value={provider.wire ?? "chat-completions"} onChange={(e) => onChange({ wire: e.target.value as ProviderConfig["wire"] })}>
+                      <option value="chat-completions">Chat Completions</option>
+                      <option value="responses">Responses (GPT-6.x, xAI)</option>
+                    </select>
+                  </label>
+                ) : (
+                  <div />
+                )}
+              </div>
+            </>
+          )}
+
+          {openCode && (
+            <div className="faint fs-sm mb-10 break-any">
+              {t("providers.endpoint", { root: OPENCODE_SERVICES[openCode].root })}
             </div>
           )}
-          <div className="grid-2">
-            <label className="field">
-              {t("providers.authHeader")}
-              <select value={provider.authStyle ?? (provider.kind === "anthropic" ? "x-api-key" : "bearer")} onChange={(e) => onChange({ authStyle: e.target.value as AuthStyle })}>
-                <option value="bearer">Authorization: Bearer</option>
-                <option value="x-api-key">x-api-key</option>
-                <option value="api-key">api-key (Azure)</option>
-                {provider.kind === "openai-compatible" && <option value="none">none</option>}
-              </select>
-            </label>
-            {provider.kind === "openai-compatible" ? (
+
+          {provider.kind === "claude-cli" && (
+            <div className="grid-2">
               <label className="field">
-                {t("providers.api")}
-                <select value={provider.wire ?? "chat-completions"} onChange={(e) => onChange({ wire: e.target.value as ProviderConfig["wire"] })}>
-                  <option value="chat-completions">Chat Completions</option>
-                  <option value="responses">Responses (GPT-6.x, xAI)</option>
+                {t("providers.cliPath")}
+                <input type="text" className="mono" value={provider.cliPath ?? "claude"} onChange={(e) => onChange({ cliPath: e.target.value })} />
+              </label>
+              <label className="field">
+                {t("providers.cliMode")}
+                <select value={provider.cliPermissionMode ?? "default"} onChange={(e) => onChange({ cliPermissionMode: e.target.value as ProviderConfig["cliPermissionMode"] })}>
+                  <option value="default">{t("providers.cliMode.default")}</option>
+                  <option value="acceptEdits">{t("providers.cliMode.acceptEdits")}</option>
+                  <option value="plan">{t("providers.cliMode.plan")}</option>
                 </select>
               </label>
-            ) : (
-              <div />
+            </div>
+          )}
+
+          {provider.kind === "acp-agent" && (
+            <>
+              <div className="grid-2">
+                <label className="field">
+                  {t("providers.command")}
+                  <input type="text" className="mono" value={provider.command ?? ""} onChange={(e) => onChange({ command: e.target.value })} />
+                </label>
+                <label className="field">
+                  {t("providers.args")}
+                  <textarea className="mono" rows={2} value={(provider.args ?? []).join("\n")} onChange={(e) => onChange({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
+                </label>
+              </div>
+              <div className="notice mb-12">
+                {t("providers.acpNote")}
+                {preset?.install && (
+                  <>
+                    <br />
+                    {t("providers.install")} <span className="mono">{preset.install}</span>
+                  </>
+                )}
+                {preset?.login && (
+                  <>
+                    <br />
+                    {t("providers.signIn")} <span className="mono">{preset.login}</span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </section>
+      )}
+      {usesKey && (
+        <div className="card mb-12 pv-key">
+          <h3>{t("providers.apiKey")}</h3>
+          <div className="faint fs-sm mb-8">
+            {provider.hasSecret ? t("providers.keyStored") : t("providers.noKey")}{" "}
+            {provider.presetId === "anthropic" && !provider.hasSecret && t("providers.anthropicEnv")}
+            {preset?.needsKey === false && !provider.hasSecret && t("providers.noKeyNeeded")}
+          </div>
+          {!encryptionAvailable && <div className="notice error">{t("providers.noEncryption")}</div>}
+          <div className="row">
+            <input
+              type={showKey ? "text" : "password"}
+              dir="ltr"
+              placeholder={isFreeLlm ? t("providers.pasteUnified") : t("providers.pasteKey")}
+              value={keyInput}
+              onChange={(e) => setKeyInput(e.target.value)}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button className="btn sm" disabled={!keyInput} onClick={() => setShowKey((v) => !v)} title={t("providers.showKeyHint")}>
+              {showKey ? t("common.hide") : t("common.show")}
+            </button>
+            <button className="btn" disabled={!keyInput || !encryptionAvailable} onClick={() => void storeKey(keyInput)}>
+              {t("providers.saveKey")}
+            </button>
+            {provider.hasSecret && (
+              <button className="btn danger" onClick={() => void storeKey(null)}>
+                {t("common.remove")}
+              </button>
             )}
           </div>
-        </>
-      )}
-
-      {openCode && (
-        <div className="faint fs-sm mb-10 break-any">
-          {t("providers.endpoint", { root: OPENCODE_SERVICES[openCode].root })}
+          <div className="faint fs-xs mt-6">
+            {t("providers.saveFirst")}
+          </div>
         </div>
       )}
-
-      {provider.kind === "claude-cli" && (
-        <label className="field">
-          {t("providers.model")}
-          <input type="text" className="mono" value={provider.model} placeholder={t("providers.cliDefault")} onChange={(e) => onChange({ model: e.target.value.trim() })} />
-        </label>
-      )}
-
       {isApi && (
         <>
           <ProviderTests provider={provider} />
@@ -590,57 +670,68 @@ function Editor({
         </>
       )}
 
-      {usesKey && (
-        <div className="grid-2">
-          <label className="field">
-            {t("providers.maxTokens")}
-            <input type="number" min={256} value={provider.maxTokens} onChange={(e) => onChange({ maxTokens: Number(e.target.value) || 0 })} />
-          </label>
-          <label className="field">
-            {t("providers.contextLimit")}
-            <input type="number" min={1000} value={provider.contextLimit} onChange={(e) => onChange({ contextLimit: Number(e.target.value) || 0 })} />
-          </label>
-        </div>
+      {provider.kind === "claude-cli" && (
+        <label className="field">
+          {t("providers.model")}
+          <input type="text" className="mono" value={provider.model} placeholder={t("providers.cliDefault")} onChange={(e) => onChange({ model: e.target.value.trim() })} />
+        </label>
       )}
 
-      {provider.kind === "anthropic" && (
-        <>
-          <div className="faint fs-sm mb-6">
-            {t("providers.features")}
-          </div>
-          <div className="grid-2 mb-10">
-            {FEATURES.map((key) => (
-              <label key={key} className="check mb-4">
-                <input type="checkbox" checked={features[key]} onChange={(e) => onChange({ anthropicFeatures: { ...features, [key]: e.target.checked } })} />
-                {t(`providers.feature.${key}`)}
+      {(usesKey || provider.kind === "anthropic") && (
+        <section className="pv-section">
+          <h4 className="pv-title">{t("providers.section.limits")}</h4>
+          {usesKey && (
+            <div className="grid-2">
+              <label className="field">
+                {t("providers.maxTokens")}
+                <input type="number" min={256} value={provider.maxTokens} onChange={(e) => onChange({ maxTokens: Number(e.target.value) || 0 })} />
               </label>
-            ))}
-          </div>
-          {features.effort && (
-            <label className="field">
-              {t("providers.effort")}
-              <select value={provider.effort ?? ""} onChange={(e) => onChange({ effort: (e.target.value || undefined) as ProviderConfig["effort"] })}>
-                <option value="">{t("providers.effortDefault")}</option>
-                <option value="low">low</option>
-                <option value="medium">medium</option>
-                <option value="high">high</option>
-                <option value="xhigh">xhigh</option>
-                <option value="max">max</option>
-              </select>
-            </label>
+              <label className="field">
+                {t("providers.contextLimit")}
+                <input type="number" min={1000} value={provider.contextLimit} onChange={(e) => onChange({ contextLimit: Number(e.target.value) || 0 })} />
+              </label>
+            </div>
           )}
-          {!provider.baseUrl && (
-            <label className="check mb-12">
-              <input type="checkbox" checked={provider.refusalFallback ?? false} onChange={(e) => onChange({ refusalFallback: e.target.checked })} />
-              {t("providers.refusalFallback")}
-            </label>
-          )}
-        </>
-      )}
 
+          {provider.kind === "anthropic" && (
+            <>
+              <div className="faint fs-sm mb-6">
+                {t("providers.features")}
+              </div>
+              <div className="grid-2 mb-10">
+                {FEATURES.map((key) => (
+                  <label key={key} className="check mb-4">
+                    <input type="checkbox" checked={features[key]} onChange={(e) => onChange({ anthropicFeatures: { ...features, [key]: e.target.checked } })} />
+                    {t(`providers.feature.${key}`)}
+                  </label>
+                ))}
+              </div>
+              {features.effort && (
+                <label className="field">
+                  {t("providers.effort")}
+                  <select value={provider.effort ?? ""} onChange={(e) => onChange({ effort: (e.target.value || undefined) as ProviderConfig["effort"] })}>
+                    <option value="">{t("providers.effortDefault")}</option>
+                    <option value="low">low</option>
+                    <option value="medium">medium</option>
+                    <option value="high">high</option>
+                    <option value="xhigh">xhigh</option>
+                    <option value="max">max</option>
+                  </select>
+                </label>
+              )}
+              {!provider.baseUrl && (
+                <label className="check mb-12">
+                  <input type="checkbox" checked={provider.refusalFallback ?? false} onChange={(e) => onChange({ refusalFallback: e.target.checked })} />
+                  {t("providers.refusalFallback")}
+                </label>
+              )}
+            </>
+          )}
+        </section>
+      )}
       {usesKey && !openCode && (
-        <details className="mb-12">
-          <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
+        <details className="mb-12 pv-section">
+          <summary className="pv-advanced">
             {provider.kind === "openai-compatible" ? t("providers.advancedBody") : t("providers.advanced")}
           </summary>
           <label className="field mt-8">
@@ -685,89 +776,6 @@ function Editor({
         </details>
       )}
 
-      {provider.kind === "claude-cli" && (
-        <div className="grid-2">
-          <label className="field">
-            {t("providers.cliPath")}
-            <input type="text" className="mono" value={provider.cliPath ?? "claude"} onChange={(e) => onChange({ cliPath: e.target.value })} />
-          </label>
-          <label className="field">
-            {t("providers.cliMode")}
-            <select value={provider.cliPermissionMode ?? "default"} onChange={(e) => onChange({ cliPermissionMode: e.target.value as ProviderConfig["cliPermissionMode"] })}>
-              <option value="default">{t("providers.cliMode.default")}</option>
-              <option value="acceptEdits">{t("providers.cliMode.acceptEdits")}</option>
-              <option value="plan">{t("providers.cliMode.plan")}</option>
-            </select>
-          </label>
-        </div>
-      )}
-
-      {provider.kind === "acp-agent" && (
-        <>
-          <div className="grid-2">
-            <label className="field">
-              {t("providers.command")}
-              <input type="text" className="mono" value={provider.command ?? ""} onChange={(e) => onChange({ command: e.target.value })} />
-            </label>
-            <label className="field">
-              {t("providers.args")}
-              <textarea className="mono" rows={2} value={(provider.args ?? []).join("\n")} onChange={(e) => onChange({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
-            </label>
-          </div>
-          <div className="notice mb-12">
-            {t("providers.acpNote")}
-            {preset?.install && (
-              <>
-                <br />
-                {t("providers.install")} <span className="mono">{preset.install}</span>
-              </>
-            )}
-            {preset?.login && (
-              <>
-                <br />
-                {t("providers.signIn")} <span className="mono">{preset.login}</span>
-              </>
-            )}
-          </div>
-        </>
-      )}
-
-      {usesKey && (
-        <div className="card">
-          <h3>{t("providers.apiKey")}</h3>
-          <div className="faint fs-sm mb-8">
-            {provider.hasSecret ? t("providers.keyStored") : t("providers.noKey")}{" "}
-            {provider.presetId === "anthropic" && !provider.hasSecret && t("providers.anthropicEnv")}
-            {preset?.needsKey === false && !provider.hasSecret && t("providers.noKeyNeeded")}
-          </div>
-          {!encryptionAvailable && <div className="notice error">{t("providers.noEncryption")}</div>}
-          <div className="row">
-            <input
-              type={showKey ? "text" : "password"}
-              dir="ltr"
-              placeholder={isFreeLlm ? t("providers.pasteUnified") : t("providers.pasteKey")}
-              value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-            <button className="btn sm" disabled={!keyInput} onClick={() => setShowKey((v) => !v)} title={t("providers.showKeyHint")}>
-              {showKey ? t("common.hide") : t("common.show")}
-            </button>
-            <button className="btn" disabled={!keyInput || !encryptionAvailable} onClick={() => void storeKey(keyInput)}>
-              {t("providers.saveKey")}
-            </button>
-            {provider.hasSecret && (
-              <button className="btn danger" onClick={() => void storeKey(null)}>
-                {t("common.remove")}
-              </button>
-            )}
-          </div>
-          <div className="faint fs-xs mt-6">
-            {t("providers.saveFirst")}
-          </div>
-        </div>
-      )}
       {error && (
         <div className="notice error mt-10">
           {error}
@@ -791,7 +799,10 @@ export function ProvidersPane({
   const { t } = useT();
   const [selected, setSelected] = useState(draft.activeProviderId);
   const [adding, setAdding] = useState(false);
+  const [filter, setFilter] = useState("");
   const provider = draft.providers.find((p) => p.id === selected) ?? draft.providers[0];
+  const f = filter.trim().toLowerCase();
+  const listed = f ? draft.providers.filter((p) => `${p.label} ${p.model} ${p.kind}`.toLowerCase().includes(f)) : draft.providers;
 
   const patch = (id: string, change: Partial<ProviderConfig>) =>
     setDraft((d) => ({ ...d, providers: d.providers.map((p) => (p.id === id ? { ...p, ...change } : p)) }));
@@ -811,24 +822,50 @@ export function ProvidersPane({
   if (adding) return <Catalog onPick={add} onCancel={() => setAdding(false)} />;
 
   return (
-    <div style={{ display: "grid", gridTemplateColumns: "200px minmax(0, 1fr)", gap: 16 }}>
-      <div>
-        <button className="btn primary sm" style={{ width: "100%", justifyContent: "center", marginBottom: 8 }} onClick={() => setAdding(true)}>
+    <div className="pv-layout">
+      <div className="pv-list">
+        <button className="btn primary sm block mb-8" onClick={() => setAdding(true)}>
           <Icon name="plus" size={13} /> {t("providers.add")}
         </button>
-        {draft.providers.map((p) => (
-          <div key={p.id} className={`list-item ${p.id === provider?.id ? "active" : ""}`} style={{ padding: "6px 8px", borderRadius: 8 }} onClick={() => setSelected(p.id)}>
-            <span className={`dot ${p.id === draft.activeProviderId ? "ok" : ""}`} />
-            <div className="grow">
-              <div className="title" dir="auto" style={{ fontSize: 12.5 }}>
-                {p.label}
+        {draft.providers.length > 8 && (
+          <input type="search" className="mb-8" placeholder={t("providers.filter")} aria-label={t("providers.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        )}
+        <div role="listbox" aria-label={t("settings.tab.providers")}>
+          {listed.map((p) => {
+            const keyed = p.kind !== "claude-cli" && p.kind !== "acp-agent" && p.kind !== "anthropic";
+            const needsKey = keyed && !p.hasSecret && findPreset(p.presetId)?.needsKey !== false;
+            return (
+              <div
+                key={p.id}
+                role="option"
+                aria-selected={p.id === provider?.id}
+                tabIndex={0}
+                className={`pv-row ${p.id === provider?.id ? "active" : ""} ${p.disabled ? "disabled" : ""}`}
+                onClick={() => setSelected(p.id)}
+                onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), setSelected(p.id))}
+                title={`${p.label}${p.model ? ` · ${p.model}` : ""}`}
+              >
+                <span className={`dot ${p.id === draft.activeProviderId ? "ok" : ""}`} />
+                <div className="grow minw-0">
+                  <div className="pv-row-title truncate" dir="auto">
+                    {p.label}
+                  </div>
+                  <div className="pv-row-model truncate" dir="ltr">
+                    {p.model || t(kindKey(p.kind))}
+                  </div>
+                </div>
+                {p.disabled ? (
+                  <span className="badge-muted">{t("common.disabled")}</span>
+                ) : p.id === draft.activeProviderId ? (
+                  <span className="badge-ok">{t("providers.active")}</span>
+                ) : needsKey ? (
+                  <span className="badge-warn">{t("providers.noKeyShort")}</span>
+                ) : null}
               </div>
-              <div className="faint truncate fs-xs">
-                {p.model || t(kindKey(p.kind))}
-              </div>
-            </div>
-          </div>
-        ))}
+            );
+          })}
+          {listed.length === 0 && <div className="faint fs-sm empty">{t("providers.noMatch")}</div>}
+        </div>
       </div>
       {provider && (
         <Editor

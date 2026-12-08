@@ -30,9 +30,9 @@ function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolea
   const i = useT();
   const { t } = i;
   return (
-    <div className={`list-item ${selected ? "active" : ""}`} style={{ padding: "6px 8px", borderRadius: 6 }} onClick={onSelect} title={m.description}>
+    <div className={`list-item model-row ${selected ? "active" : ""}`} onClick={onSelect} title={m.description}>
       <div className="grow minw-0">
-        <div className="mono" style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={m.id}>
+        <div className="model-id truncate" title={m.id}>
           {m.id}
         </div>
         <div className="faint fs-xs">
@@ -41,16 +41,16 @@ function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolea
             .join(" · ")}
         </div>
       </div>
-      <span className={`chip ${STATUS_CHIP[m.status]}`} title={statusHint(i, m.status)}>
+      <span className={`badge-${STATUS_CHIP[m.status] || "muted"}`} title={statusHint(i, m.status)}>
         {statusLabel(i, m.status)}
       </span>
       <span
-        className={`chip ${m.supportsTools === false ? "warn" : ""}`}
+        className={m.supportsTools === false ? "badge-warn" : "badge-muted"}
         title={m.supportsTools === undefined ? t("models.toolsUnknownHint") : undefined}
       >
         {m.supportsTools === true ? t("common.tools") : m.supportsTools === false ? t("common.noTools") : t("common.toolsUnknown")}
       </span>
-      <span className={`chip ${isVerifiedFree(m) ? "ok" : m.pricing === "paid" ? "warn" : ""}`} title={pricingTitle(i, m)}>
+      <span className={isVerifiedFree(m) ? "badge-ok" : m.pricing === "paid" ? "badge-warn" : "badge-muted"} title={pricingTitle(i, m)}>
         {pricingLabel(i, m.pricing)}
         {/* The gateway's own label adds detail (e.g. "~6M"); skip it when it only repeats the class. */}
         {m.pricingLabel && !PRICING_LABEL[m.pricing].toLowerCase().includes(m.pricingLabel.trim().toLowerCase()) ? ` ${m.pricingLabel}` : ""}
@@ -124,7 +124,7 @@ export function ModelSelector({
         )}
       </div>
       {value && onTest && (
-        <div className="row" style={{ gap: 8, marginBottom: 8, flexWrap: "wrap" }}>
+        <div className="row mb-8 wrap">
           <button
             className="btn sm"
             disabled={test.busy}
@@ -162,9 +162,9 @@ export function ModelSelector({
       <div className="faint fs-sm mb-6">
         {t("models.routingHint")}
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 12 }}>
+      <div className="route-grid mb-12">
         {routes.map((r) => (
-          <div key={r.id} className={`list-item ${value === r.id ? "active" : ""}`} style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => onSelect({ id: r.id })} title={r.description}>
+          <div key={r.id} className={`list-item model-row ${value === r.id ? "active" : ""}`} onClick={() => onSelect({ id: r.id })} title={r.description}>
             <div className="grow minw-0">
               <div className="mono fs-sm">
                 {r.id}
@@ -221,7 +221,7 @@ export function ModelSelector({
         </div>
       ) : (
         <>
-          <div style={{ maxHeight: 320, overflowY: "auto" }}>
+          <div className="model-list">
             {list.slice(0, RENDER_CAP).map((m) => (
               <ModelRow key={m.id} m={m} selected={m.id === value} onSelect={() => onSelect({ id: m.id, model: m })} />
             ))}

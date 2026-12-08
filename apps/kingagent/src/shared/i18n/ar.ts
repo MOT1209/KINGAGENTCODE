@@ -380,6 +380,11 @@ export const ar: Record<keyof typeof en, string> = {
 
   /* ---------- providers ---------- */
   "providers.add": "إضافة مزوّد",
+  "providers.section.connection": "الاتصال",
+  "providers.section.limits": "الحدود والسلوك",
+  "providers.filter": "تصفية المزوّدين",
+  "providers.noMatch": "لا يوجد مزوّد مطابق.",
+  "providers.noKeyShort": "بلا مفتاح",
   "providers.search": "ابحث عن مزوّد",
   "providers.local": "خوادم محلية",
   "providers.localHint": "Ollama، LM Studio، llama.cpp، Jan، vLLM…",

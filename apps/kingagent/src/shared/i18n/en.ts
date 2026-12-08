@@ -378,6 +378,11 @@ export const en = {
 
   /* ---------- providers ---------- */
   "providers.add": "Add provider",
+  "providers.section.connection": "Connection",
+  "providers.section.limits": "Limits and behaviour",
+  "providers.filter": "Filter providers",
+  "providers.noMatch": "No provider matches.",
+  "providers.noKeyShort": "no key",
   "providers.search": "Search providers",
   "providers.local": "Local servers",
   "providers.localHint": "Ollama, LM Studio, llama.cpp, Jan, vLLM…",

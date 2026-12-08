@@ -59,6 +59,10 @@ KINGAGENTCODE/
 
 Per category (`readFiles`, `writeFiles`, `runCommands`, `mcpTools`, `git`) the user chooses **ask / allow / deny**; MCP tools can be overridden per tool. "Ask" sends an `ApprovalRequest` (with a unified diff for file changes, the exact command and cwd for commands, the arguments for MCP tools) and blocks until the user answers. A declined action returns the user's feedback to the model. Cancelling a task resolves every pending approval as declined and kills running commands (process tree).
 
+## Multi-agent orchestration
+
+An optional layer on top of the agent loop (`src/main/orchestrator/`, off unless `Settings.agents.enabled`). A delegated agent is an ordinary `AgentManager` session whose project path is its own git worktree, so tools, path confinement, permissions, persistence and approvals are reused; `AgentManager.effective()` caps its mode and permissions by its parent's on every operation. The orchestrator holds the agent registry (hard limits 4 / 2 / 13), the task graph, file locks, the model router, a global request scheduler, the integration pipeline with checkpoints, and a run store for restart recovery. Details: [MULTI_AGENT.md](MULTI_AGENT.md).
+
 ## Providers
 
 `ProviderSession` (src/main/agent/providers/types.ts) keeps history in each provider's native format, so nothing is lost in translation. Five transports cover every provider:

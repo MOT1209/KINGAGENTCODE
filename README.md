@@ -30,6 +30,8 @@ KingAgent opens a local repository, **plans** a change with an AI agent, **imple
        Review & commit ◄── Tests run ◄── You approve each edit and command
 ```
 
+**Multi-agent mode** (optional, off by default): the main agent can delegate parts of a large task to helper agents that work in isolated git worktrees; you review and approve each integration. See [docs/MULTI_AGENT.md](docs/MULTI_AGENT.md).
+
 > [!NOTE]
 > KingAgent is an independent product. It is not affiliated with or endorsed by Anthropic, OpenAI, Google or any other model provider.
 

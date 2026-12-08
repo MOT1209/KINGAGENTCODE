@@ -23,6 +23,8 @@ import { clientOptions } from "./agent/providers/anthropic";
 import { requestHeaders } from "./agent/providers/openaiCompatible";
 import type { ToolSpec } from "./agent/providers/types";
 import { sanitizeErrorText } from "./freellmapi";
+import { ProviderError } from "./agent/providers/types";
+import { tm } from "./i18n";
 import { getJson, HttpJsonError } from "./httpJson";
 import { fetchOpenCodeCatalog, testOpenCodeConnection, testResultFromError } from "./opencode";
 import { writeJsonAtomic } from "./settings";
@@ -369,21 +371,18 @@ export async function testConnection(cfg: ProviderConfig, apiKey: string | undef
     return result;
   }
   if (cfg.kind !== "anthropic" && cfg.kind !== "openai-compatible") {
-    return done({ kind: "connection", status: "UNSUPPORTED", message: "This provider runs a local agent; there is no network connection to test. Start a conversation to check it.", ms: 0 });
+    return done({ kind: "connection", status: "UNSUPPORTED", message: tm("main.test.localAgent"), ms: 0 });
   }
   try {
     const models = await discoverModels(cfg, apiKey, signal);
     if (cache) cache.store(cfg, models);
-    const how = apiKey
-      ? "accepted the key"
-      : cfg.kind === "anthropic" && !cfg.baseUrl
-        ? "answered (key from ANTHROPIC_API_KEY or `ant auth login`)"
-        : "answered without a stored key";
-    return done({ kind: "connection", status: "CONNECTED", httpStatus: 200, message: `${cfg.label} ${how}. ${models.length} models listed.`, ms: Date.now() - started });
+    const how = apiKey ? "main.test.acceptedKey" : cfg.kind === "anthropic" && !cfg.baseUrl ? "main.test.answeredEnvKey" : "main.test.answeredNoKey";
+    const message = tm(how, { label: cfg.label, count: models.length });
+    return done({ kind: "connection", status: "CONNECTED", httpStatus: 200, message, ms: Date.now() - started });
   } catch (err) {
     if (signal?.aborted) throw err;
     const r = testResultFromError(err, started);
-    if (r.status === "INVALID_ENDPOINT" && r.httpStatus === 404) r.message += " This server may not offer a model list; use Test selected model instead.";
+    if (r.status === "INVALID_ENDPOINT" && r.httpStatus === 404) r.message += tm("main.test.noModelList");
     return r;
   }
 }
@@ -424,9 +423,9 @@ async function miniTurn(o: MiniTurnOptions, kind: "model" | "tools"): Promise<Pr
   const started = Date.now();
   const base = { kind, model: cfg.model } as const;
   if (cfg.kind === "claude-cli" || cfg.kind === "acp-agent") {
-    return done({ ...base, status: "UNSUPPORTED", message: "This provider runs a local agent; start a conversation to test it.", ms: 0 });
+    return done({ ...base, status: "UNSUPPORTED", message: tm("main.test.localAgentShort"), ms: 0 });
   }
-  if (!cfg.model) return done({ ...base, status: "MODEL_NOT_FOUND", message: "No model is selected.", ms: 0 });
+  if (!cfg.model) return done({ ...base, status: "MODEL_NOT_FOUND", message: tm("main.test.noModel"), ms: 0 });
   const limitMs = o.timeoutMs ?? 60_000;
   const timeout = AbortSignal.timeout(limitMs);
   const signal = o.signal ? AbortSignal.any([o.signal, timeout]) : timeout;
@@ -446,27 +445,29 @@ async function miniTurn(o: MiniTurnOptions, kind: "model" | "tools"): Promise<Pr
     const ms = Date.now() - started;
     if (kind === "tools") {
       if (res.toolCalls.some((c) => c.name === TOOL_SPEC.name)) {
-        return done({ ...base, status: "CONNECTED", toolSupport: "verified", message: `"${cfg.model}" called the test tool: tool calling works.`, ms });
+        return done({ ...base, status: "CONNECTED", toolSupport: "verified", message: tm("main.test.toolWorks", { model: cfg.model }), ms });
       }
       return done({
         ...base,
         status: "CONNECTED",
         toolSupport: "unverified",
-        message: `"${cfg.model}" answered without calling the tool (stop: ${res.stop}). Tool support is not verified; the model may still support tools.`,
+        message: tm("main.test.toolUnverified", { model: cfg.model, stop: res.stop }),
         ms,
       });
     }
-    if (!reply.trim()) return done({ ...base, status: "UNKNOWN_ERROR", message: `"${cfg.model}" answered with no text (stop: ${res.stop}).`, ms });
-    return done({ ...base, status: "CONNECTED", message: `"${cfg.model}" answered: ${sanitizeErrorText(reply.trim(), [apiKey]).slice(0, 120)}`, ms });
+    if (!reply.trim()) return done({ ...base, status: "UNKNOWN_ERROR", message: tm("main.test.noText", { model: cfg.model, stop: res.stop }), ms });
+    return done({ ...base, status: "CONNECTED", message: tm("main.test.answered", { model: cfg.model, reply: sanitizeErrorText(reply.trim(), [apiKey]).slice(0, 120) }), ms });
   } catch (err) {
     const ms = Date.now() - started;
     if (o.signal?.aborted) throw err;
-    if (timeout.aborted) return done({ ...base, status: "SERVICE_UNAVAILABLE", message: `"${cfg.model}" did not answer within ${Math.round(limitMs / 1000)} s.`, ms });
+    if (timeout.aborted) return done({ ...base, status: "SERVICE_UNAVAILABLE", message: tm("main.test.timeout", { model: cfg.model, seconds: Math.round(limitMs / 1000) }), ms });
     const message = sanitizeErrorText((err as Error).message ?? String(err), [apiKey]);
-    if (kind === "tools" && /does not support tool|tools? (?:are|is) not supported|function calling is not/i.test(message)) {
+    // A ProviderError's own status is used first: its message is translated.
+    const known = err instanceof ProviderError ? err.status : undefined;
+    if (kind === "tools" && (known === "UNSUPPORTED" || /does not support tool|tools? (?:are|is) not supported|function calling is not/i.test(message))) {
       return done({ ...base, status: "UNSUPPORTED", toolSupport: "unsupported", message, ms });
     }
-    return done({ ...base, status: statusFromErrorMessage(message), message, ms });
+    return done({ ...base, status: known ?? statusFromErrorMessage(message), message, ms });
   } finally {
     session.dispose?.();
   }

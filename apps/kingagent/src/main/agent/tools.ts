@@ -9,6 +9,7 @@ import { assertWritable, resolveInWorkspace, toWorkspaceRelative } from "../path
 import type { ToolLog } from "../toolLog";
 import { listDir, readTextIfExists, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../workspace";
 import type { ToolCall, ToolSpec } from "./providers/types";
+import { tm } from "../i18n";
 
 export const RESULT_LIMIT = 30_000;
 
@@ -252,7 +253,7 @@ async function proposeWrite(
   );
   const g = await gate(
     ctx.permissions.writeFiles,
-    { kind: "write", title, detail: before === null ? `Create ${relPath}` : `Modify ${relPath}`, diff },
+    { kind: "write", title, detail: tm(before === null ? "main.approval.createPath" : "main.approval.modifyPath", { path: relPath }), diff },
     ctx,
   );
   return { ...g, relPath };
@@ -288,7 +289,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         mcpTool.permission,
         {
           kind: "mcp",
-          title: `Run ${mcpTool.serverName} tool “${mcpTool.toolName}”`,
+          title: tm("main.approval.mcpTool", { server: mcpTool.serverName, tool: mcpTool.toolName }),
           detail: mcpTool.description.slice(0, 600),
           tool: `${mcpTool.serverId}/${mcpTool.toolName}`,
           args,
@@ -353,7 +354,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const before = await readTextIfExists(abs);
         const after = String(input.content);
         if (before === after) return finish({ content: "File already has this content; nothing written.", isError: false, status: "ok" });
-        const g = await proposeWrite(ctx, abs, before, after, before === null ? "Create file" : "Overwrite file");
+        const g = await proposeWrite(ctx, abs, before, after, tm(before === null ? "main.approval.createFile" : "main.approval.overwriteFile"));
         approved = g.approved;
         if (!g.ok) return deny(g.reason);
         if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
@@ -371,7 +372,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         if (before === null) return fail(`${input.path} does not exist. Use write_file to create it.`);
         const edit = applyEdit(before, String(input.old_string), String(input.new_string), input.replace_all === true);
         if (!edit.ok) return fail(edit.error);
-        const g = await proposeWrite(ctx, abs, before, edit.content, "Edit file");
+        const g = await proposeWrite(ctx, abs, before, edit.content, tm("main.approval.editFile"));
         approved = g.approved;
         if (!g.ok) return deny(g.reason);
         if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
@@ -384,8 +385,8 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
           ctx.permissions.runCommands,
           {
             kind: "command",
-            title: "Run command",
-            detail: (input.reason as string | undefined) ?? "The agent wants to run a command in the workspace.",
+            title: tm("main.approval.runCommand"),
+            detail: (input.reason as string | undefined) ?? tm("main.approval.runCommandDetail"),
             command,
             cwd: ctx.root,
           },

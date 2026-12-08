@@ -1,4 +1,5 @@
 import type { ProviderKind } from "../../../shared/types";
+import type { ProviderTestStatus } from "../../../shared/modelCatalog";
 
 export interface ToolSpec {
   name: string;
@@ -116,7 +117,14 @@ export function trimOutputs(
 }
 
 export class ProviderError extends Error {
-  constructor(message: string) {
+  /**
+   * The test status this error stands for, when known. Messages are translated for the
+   * user, so callers must not classify them by their text; this field is the reliable signal.
+   */
+  constructor(
+    message: string,
+    readonly status?: ProviderTestStatus,
+  ) {
     super(message);
     this.name = "ProviderError";
   }

@@ -21,7 +21,7 @@ import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
 import { SettingsDialog } from "./settings";
-import { I18nProvider, makeI18n } from "./i18n";
+import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
 import { resolveLang } from "../../shared/i18n";
 import type { MessageKey } from "../../shared/i18n";
 import { UpdateBanner, useUpdateStatus } from "./updates";
@@ -539,7 +539,7 @@ export function App() {
             {tabs.map((tb) => (
               <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tb.id)}>
                 <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : "file"} size={14} />
-                <span className="label" dir="auto">{tb.kind === "chat" ? (session ? session.title : t("tabs.agent")) : tb.title}</span>
+                <span className="label" dir="auto">{tb.kind === "chat" ? (session ? sessionTitle(session.title, t) : t("tabs.agent")) : tb.title}</span>
                 {tb.kind !== "chat" && (
                   <button
                     className="icon-btn"

@@ -1,6 +1,8 @@
 import type { ProviderConfig, ProviderKind } from "../../../shared/types";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 import { errorDetail } from "../../freellmapi";
+import { statusFromHttp } from "../../../shared/modelCatalog";
+import { tm } from "../../i18n";
 
 interface OaiToolCall {
   id: string;
@@ -117,10 +119,13 @@ export function requestHeaders(cfg: ProviderConfig, apiKey: string | undefined):
 export function httpStatusError(label: string, status: number, body: string, apiKey: string | undefined): ProviderError {
   const detail = errorDetail(body, apiKey);
   if (status >= 300 && status < 400) {
-    return new ProviderError(`${label} redirected the request (HTTP ${status}). Set the final address as the base URL; KingAgent does not send your key to redirects.`);
+    return new ProviderError(tm("main.provider.redirect", { label, status }), "INVALID_ENDPOINT");
   }
-  if (status === 401 || status === 403) return new ProviderError(`${label} rejected the API key (HTTP ${status}).${detail ? ` ${detail}` : ""}`);
-  return new ProviderError(`${label} returned HTTP ${status}${detail ? `: ${detail}` : "."}`);
+  if (status === 401 || status === 403) return new ProviderError(tm("main.provider.rejectedKey", { label, status, detail: detail ? ` ${detail}` : "" }), "INVALID_API_KEY");
+  return new ProviderError(
+    detail ? tm("main.provider.httpStatusDetail", { label, status, detail }) : tm("main.provider.httpStatus", { label, status }),
+    statusFromHttp(status, detail),
+  );
 }
 
 export function parseToolArguments(raw: string): unknown {
@@ -178,7 +183,7 @@ export class OpenAICompatibleSession implements ProviderSession {
 
   /** The message when no model is configured. */
   protected missingModelMessage(): string {
-    return `Set a model name for "${this.cfg.label}" in Settings → Providers.`;
+    return tm("main.provider.setModel", { label: this.cfg.label });
   }
 
   /** Checks before any request; throw a ProviderError to refuse the turn. */
@@ -191,7 +196,7 @@ export class OpenAICompatibleSession implements ProviderSession {
    */
   protected requestTarget(): { base: string; headers: Record<string, string>; redirect?: RequestRedirect } {
     const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
+    if (!/^https?:\/\//i.test(base)) throw new ProviderError(tm("main.provider.needsHttp", { label: this.cfg.label }), "INVALID_ENDPOINT");
     return { base, headers: requestHeaders(this.cfg, this.apiKey), redirect: "manual" };
   }
 
@@ -229,7 +234,7 @@ export class OpenAICompatibleSession implements ProviderSession {
       res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal, ...(redirect ? { redirect } : {}) });
     } catch (err) {
       if (signal.aborted) throw err;
-      throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
+      throw new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT");
     }
     if (!res.ok || !res.body) {
       throw this.httpError(res.status, await res.text().catch(() => ""));

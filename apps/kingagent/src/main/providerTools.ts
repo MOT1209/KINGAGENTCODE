@@ -2,6 +2,7 @@ import { fetchFreeLlmModels } from "./freellmapi";
 import { PROVIDER_PRESETS } from "../shared/providerCatalog";
 import type { ProviderConfig } from "../shared/types";
 import { discoverModels } from "./modelDiscovery";
+import { tm } from "./i18n";
 
 export interface DetectedServer {
   presetId: string;
@@ -34,7 +35,7 @@ export async function listModels(cfg: ProviderConfig, apiKey: string | undefined
     const ids = (await discoverModels(cfg, apiKey, signal)).map((m) => m.id);
     return [...new Set(ids)].sort((a, b) => a.localeCompare(b)).slice(0, MODEL_CAP);
   }
-  throw new Error("This provider chooses its model itself; set the model name manually if it accepts one.");
+  throw new Error(tm("main.provider.choosesOwnModel"));
 }
 
 /** Probe the default ports of known local servers; returns the ones that answer. */

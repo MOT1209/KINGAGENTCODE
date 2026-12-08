@@ -9,6 +9,8 @@ import {
 import type { CatalogModel, ProviderTestResult } from "../shared/modelCatalog";
 import { statusFromHttp } from "../shared/modelCatalog";
 import { getJson, HttpJsonError } from "./httpJson";
+import { ProviderError } from "./agent/providers/types";
+import { tm } from "./i18n";
 
 let clientVersion = "0.0.0";
 /** Set once at startup from app.getVersion(). */
@@ -48,7 +50,17 @@ function result(partial: Omit<ProviderTestResult, "kind" | "checkedAt">): Provid
 
 export function testResultFromError(err: unknown, started: number, kind: ProviderTestResult["kind"] = "connection", model?: string): ProviderTestResult {
   const e = err instanceof HttpJsonError ? err : new HttpJsonError(err instanceof Error ? err.message : String(err));
-  const status = e.network ? (/did not answer/.test(e.message) ? "SERVICE_UNAVAILABLE" : "INVALID_ENDPOINT") : e.httpStatus ? statusFromHttp(e.httpStatus, e.detail) : "UNKNOWN_ERROR";
+  // Messages are translated, so the status comes from the error's fields, never its text.
+  const status =
+    err instanceof ProviderError && err.status
+      ? err.status
+      : e.network
+        ? e.timeout
+          ? "SERVICE_UNAVAILABLE"
+          : "INVALID_ENDPOINT"
+        : e.httpStatus
+          ? statusFromHttp(e.httpStatus, e.detail)
+          : "UNKNOWN_ERROR";
   return { kind, status, message: e.message, ...(e.httpStatus ? { httpStatus: e.httpStatus } : {}), ...(model ? { model } : {}), ms: Date.now() - started, checkedAt: new Date().toISOString() };
 }
 
@@ -64,7 +76,7 @@ export async function testOpenCodeConnection(
   const info = OPENCODE_SERVICES[service];
   const started = Date.now();
   if (!apiKey) {
-    return { result: result({ status: "INVALID_API_KEY", message: `No API key is stored. Create one at ${info.keyUrl} and save it here.`, ms: 0 }) };
+    return { result: result({ status: "INVALID_API_KEY", message: tm("main.test.ocNoKey", { url: info.keyUrl }), ms: 0 }) };
   }
   const details: string[] = [];
   try {
@@ -72,7 +84,7 @@ export async function testOpenCodeConnection(
       try {
         const usage = await getJson(info.usageUrl!, { headers: openCodeHeaders(apiKey), timeoutMs: OPENCODE_TIMEOUT_MS, signal, secrets: [apiKey], label: info.label });
         for (const m of parseGoUsage(usage.body)) {
-          details.push(`${m.name}: ${m.percent !== undefined ? `${Math.round(m.percent)}% used` : ""}${m.status ? ` (${m.status})` : ""}${m.resetsAt ? `, resets ${m.resetsAt}` : ""}`.trim());
+          details.push(`${m.name}: ${m.percent !== undefined ? tm("main.test.ocUsed", { percent: Math.round(m.percent) }) : ""}${m.status ? ` (${m.status})` : ""}${m.resetsAt ? tm("main.test.ocResets", { at: m.resetsAt }) : ""}`.trim());
         }
       } catch (err) {
         if (err instanceof HttpJsonError && err.httpStatus === 403 && /entitlement|subscription/i.test(err.detail)) {
@@ -80,7 +92,7 @@ export async function testOpenCodeConnection(
             result: result({
               status: "INVALID_API_KEY",
               httpStatus: 403,
-              message: "The key is valid but has no OpenCode Go subscription (EntitlementError). Subscribe at opencode.ai/console/go or use OpenCode Zen.",
+              message: tm("main.test.ocNoGo"),
               ms: Date.now() - started,
             }),
           };
@@ -95,7 +107,7 @@ export async function testOpenCodeConnection(
       result: result({
         status: "CONNECTED",
         httpStatus: 200,
-        message: `${info.label} accepted the key. ${models.length} models listed, ${usable} usable as chat models in KingAgent.`,
+        message: tm("main.test.ocAccepted", { label: info.label, count: models.length, usable }),
         details,
         ms: Date.now() - started,
       }),

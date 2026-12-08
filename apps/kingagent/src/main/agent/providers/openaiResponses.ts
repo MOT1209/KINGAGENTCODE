@@ -1,5 +1,6 @@
 import type { ProviderConfig } from "../../../shared/types";
 import { httpStatusError, requestHeaders, splitSse } from "./openaiCompatible";
+import { tm } from "../../i18n";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 type InputItem = Record<string, unknown>;
@@ -112,9 +113,9 @@ export class OpenAIResponsesSession implements ProviderSession {
   }
 
   async runTurn({ system, tools, signal, cb }: TurnArgs): Promise<TurnResult> {
-    if (!this.cfg.model) throw new ProviderError(`Set a model for "${this.cfg.label}" in Settings → AI providers.`);
+    if (!this.cfg.model) throw new ProviderError(tm("main.provider.setModelAi", { label: this.cfg.label }));
     const base = (this.cfg.baseUrl ?? "").replace(/\/+$/, "");
-    if (!/^https?:\/\//i.test(base)) throw new ProviderError(`"${this.cfg.label}" needs an http(s) base URL.`);
+    if (!/^https?:\/\//i.test(base)) throw new ProviderError(tm("main.provider.needsHttp", { label: this.cfg.label }), "INVALID_ENDPOINT");
     const body: Record<string, unknown> = {
       model: this.cfg.model,
       instructions: system,
@@ -141,7 +142,7 @@ export class OpenAIResponsesSession implements ProviderSession {
       });
     } catch (err) {
       if (signal.aborted) throw err;
-      throw new ProviderError(`Cannot reach ${base}: ${(err as Error).message}`);
+      throw new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT");
     }
     if (!res.ok || !res.body) {
       throw httpStatusError(this.cfg.label, res.status, await res.text().catch(() => ""), this.apiKey);
@@ -168,7 +169,7 @@ export class OpenAIResponsesSession implements ProviderSession {
     }
     if (state.failure) throw new ProviderError(`${this.cfg.label}: ${state.failure}`);
     const response = state.completed;
-    if (!response) throw new ProviderError(`${this.cfg.label} ended the stream without a completed response.`);
+    if (!response) throw new ProviderError(tm("main.provider.noCompleted", { label: this.cfg.label }));
     cb.onUsage(response.usage?.input_tokens ?? 0, response.usage?.output_tokens ?? 0);
 
     const output = response.output ?? [];

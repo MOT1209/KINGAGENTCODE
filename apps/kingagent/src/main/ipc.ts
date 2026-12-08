@@ -27,6 +27,7 @@ import type { SettingsStore } from "./settings";
 import type { TerminalManager } from "./terminal";
 import type { ToolLog } from "./toolLog";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
+import { tm } from "./i18n";
 
 export interface IpcDeps {
   window: () => BrowserWindow | null;
@@ -93,11 +94,11 @@ export function isTrustedSender(e: SenderEvent, win: SenderWindow | null): boole
 export function registerIpc(d: IpcDeps): void {
   let root: string | null = null;
   const requireRoot = (): string => {
-    if (!root) throw new Error("Open a project folder first.");
+    if (!root) throw new Error(tm("main.ipc.openProjectFirst"));
     return root;
   };
   const openRoot = async (dir: string) => {
-    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(`Folder not found: ${dir}`);
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) throw new Error(tm("main.ipc.folderNotFound", { dir }));
     root = canonicalize(dir);
     d.settings.addRecentProject(root);
     await d.mcp.reconcile(d.settings.get(), root).catch(() => {});
@@ -105,7 +106,7 @@ export function registerIpc(d: IpcDeps): void {
   };
   const handle = (channel: string, fn: (...args: never[]) => unknown) =>
     ipcMain.handle(channel, (e, ...args) => {
-      if (!isTrustedSender(e, d.window())) throw new Error("This request did not come from KingAgent's window.");
+      if (!isTrustedSender(e, d.window())) throw new Error(tm("main.ipc.untrustedSender"));
       return (fn as (...a: unknown[]) => unknown)(...args);
     });
 
@@ -116,7 +117,7 @@ export function registerIpc(d: IpcDeps): void {
   handle("update:install", () => d.updates.install());
   handle("app:openExternal", (url: string) => {
     if (typeof url === "string" && /^https:\/\//i.test(url)) return shell.openExternal(url);
-    throw new Error("Only https links can be opened.");
+    throw new Error(tm("main.ipc.httpsOnly"));
   });
   handle("app:openPath", (whichRaw: unknown) => {
     const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses"] as const);
@@ -168,7 +169,7 @@ export function registerIpc(d: IpcDeps): void {
   const openCodeResolver = (draft: ProviderConfig, key: string | undefined) => (signal: AbortSignal) => d.catalogs.findModel(draft, key, signal);
   handle("providers:catalog", (raw: unknown) => {
     const draft = parseProviderDraft(raw);
-    if (!isApiKind(draft.kind)) throw new Error("This provider has no model list; enter the model name manually.");
+    if (!isApiKind(draft.kind)) throw new Error(tm("main.ipc.noModelList"));
     return d.catalogs.refresh(draft, apiKey(draft));
   });
   handle("providers:cachedCatalog", (raw: unknown) => {
@@ -241,11 +242,11 @@ export function registerIpc(d: IpcDeps): void {
         signal: AbortSignal.timeout(60_000),
         cb: { onText: (t) => (reply += t), onThinking: () => {}, onUsage: () => {}, onNotice: () => {} },
       });
-      if (!reply.trim()) return done(false, `"${draft.model}" answered with no text (stop: ${res.stop}).`, reply);
-      return done(true, `"${draft.model}" answered through FreeLLMAPI.`, reply.trim());
+      if (!reply.trim()) return done(false, tm("main.test.noText", { model: draft.model, stop: res.stop }), reply);
+      return done(true, tm("main.test.answeredFree", { model: draft.model }), reply.trim());
     } catch (err) {
       const e = err as Error;
-      return done(false, e.name === "TimeoutError" ? `"${draft.model}" did not answer within 60 s.` : sanitizeErrorText(e.message, [key]));
+      return done(false, e.name === "TimeoutError" ? tm("main.test.timeout", { model: draft.model, seconds: 60 }) : sanitizeErrorText(e.message, [key]));
     }
   });
   // Free-tier evidence from FreeLLMAPI's own catalog via the desktop app's local sign-in.
@@ -268,8 +269,8 @@ export function registerIpc(d: IpcDeps): void {
   handle("project:open", async () => {
     const win = d.window();
     const res = win
-      ? await dialog.showOpenDialog(win, { title: "Open project folder", properties: ["openDirectory"] })
-      : await dialog.showOpenDialog({ title: "Open project folder", properties: ["openDirectory"] });
+      ? await dialog.showOpenDialog(win, { title: tm("main.ipc.openProjectTitle"), properties: ["openDirectory"] })
+      : await dialog.showOpenDialog({ title: tm("main.ipc.openProjectTitle"), properties: ["openDirectory"] });
     if (res.canceled || !res.filePaths[0]) return null;
     return openRoot(res.filePaths[0]);
   });
@@ -279,7 +280,7 @@ export function registerIpc(d: IpcDeps): void {
     const kind = oneOf(kindRaw, "target kind", ["file", "folder"] as const);
     const win = d.window();
     const opts: Electron.OpenDialogOptions = {
-      title: kind === "file" ? "Choose an application or binary" : "Choose an application folder",
+      title: tm(kind === "file" ? "main.ipc.chooseApp" : "main.ipc.chooseAppFolder"),
       properties: [kind === "file" ? "openFile" : "openDirectory"],
     };
     const res = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts);
@@ -297,14 +298,14 @@ export function registerIpc(d: IpcDeps): void {
   handle("git:log", () => gitLog(requireRoot()));
   handle("git:commit", async (messageRaw: unknown) => {
     const message = str(messageRaw, "commit message", 20_000);
-    if (!message.trim()) throw new Error("A commit message is required.");
+    if (!message.trim()) throw new Error(tm("main.ipc.commitMessageRequired"));
     const r = await gitCommitAll(requireRoot(), message.trim());
-    if (r.code !== 0) throw new Error(r.stderr || r.stdout || "git commit failed");
+    if (r.code !== 0) throw new Error(r.stderr || r.stdout || tm("main.ipc.commitFailed"));
     return r.stdout;
   });
   handle("git:discard", async (rel: unknown) => {
     const r = await gitDiscard(requireRoot(), str(rel, "path"));
-    if (r.code !== 0) throw new Error(r.stderr || "git discard failed");
+    if (r.code !== 0) throw new Error(r.stderr || tm("main.ipc.discardFailed"));
   });
 
   handle("sessions:list", () => (root ? d.sessions.list(root) : []));
@@ -318,7 +319,7 @@ export function registerIpc(d: IpcDeps): void {
   handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
   handle("sessions:send", (id: unknown, textRaw: unknown) => {
     const text = str(textRaw, "message", 200_000);
-    if (!text.trim()) throw new Error("Message is empty.");
+    if (!text.trim()) throw new Error(tm("main.ipc.messageEmpty"));
     void d.agent.send(str(id, "session id", 100), text.trim()); // progress arrives as agent:event
   });
   handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));

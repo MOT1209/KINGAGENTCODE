@@ -89,9 +89,9 @@ export interface McpServerConfig {
 export interface Settings {
   theme: "dark" | "light";
   /** Interface language; "system" follows the OS locale. */
-  language: "system" | "en" | "ar";
+  language: "system" | "en" | "ar" | "de";
   /** Language the agent replies in; "auto" follows the interface language. */
-  agentLanguage: "auto" | "en" | "ar";
+  agentLanguage: "auto" | "en" | "ar" | "de";
   /** Interface text scale (0.9–1.25). */
   fontScale: number;
   /** Mode new sessions start in. */

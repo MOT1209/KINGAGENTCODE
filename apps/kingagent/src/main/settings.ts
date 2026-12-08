@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ProviderConfig, Settings } from "../shared/types";
 import { tm } from "./i18n";
+import { isLang } from "../shared/i18n";
 import { REA_SERVER_ID, defaultReaServer } from "../rea/shared/reaConfig";
 import { FREELLMAPI_PRESET_ID, clampTimeoutMs, normalizeFreeLlmBaseUrl } from "../shared/freellmapi";
 import { ANTHROPIC_COMPAT, ANTHROPIC_FULL, DEFAULT_PRESET_IDS, findPreset, providerFromPreset } from "../shared/providerCatalog";
@@ -91,8 +92,8 @@ export function normalizeSettings(raw: unknown): Settings {
   if (!servers.some((s) => s.id === REA_SERVER_ID)) servers.unshift(defaultReaServer());
   const settings: Settings = {
     theme: r.theme === "light" ? "light" : "dark",
-    language: r.language === "en" || r.language === "ar" ? r.language : "system",
-    agentLanguage: r.agentLanguage === "en" || r.agentLanguage === "ar" ? r.agentLanguage : "auto",
+    language: isLang(r.language) ? r.language : "system",
+    agentLanguage: isLang(r.agentLanguage) ? r.agentLanguage : "auto",
     fontScale: clampFontScale(r.fontScale),
     defaultSessionMode: r.defaultSessionMode === "build" ? "build" : "plan",
     providers: providers.map((p) => {

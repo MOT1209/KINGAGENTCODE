@@ -198,7 +198,7 @@ export function ChatPanel(p: ChatPanelProps) {
           )}
           <TranscriptView items={items} />
           {p.running && (
-            <div className="row muted">
+            <div className="row muted" role="status" aria-live="polite">
               <span className="dot busy" /> {t(statusKey(p.status))}
             </div>
           )}

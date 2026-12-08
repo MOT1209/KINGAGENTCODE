@@ -85,15 +85,16 @@
   --border-strong: #cfc8b8;
   --text: #1b1f29;
   --muted: #5f6676;
-  --faint: #8d93a0;
-  --gold: #b7801a;
-  --gold-2: #d99a2b;
+  /* Darkened for WCAG AA (>= 4.5:1 on --bg), Gate 4L G. */
+  --faint: #646a78;
+  --gold: #8a5f0e;
+  --gold-2: #b07a17;
   --gold-ink: #fffaf0;
-  --gold-soft: rgba(183, 128, 26, 0.1);
-  --info: #1d7fae;
-  --ok: #18915a;
-  --warn: #b26b00;
-  --err: #cc2f40;
+  --gold-soft: rgba(138, 95, 14, 0.1);
+  --info: #156690;
+  --ok: #11744a;
+  --warn: #8c5400;
+  --err: #b82536;
   --add-bg: rgba(24, 145, 90, 0.1);
   --del-bg: rgba(204, 47, 64, 0.1);
   --logo-bg: #1b2233;
@@ -2135,4 +2136,19 @@ html[dir="rtl"] .picker-item-model {
   .settings-layout {
     min-height: 0;
   }
+}
+
+.cmd-args {
+  max-height: 260px;
+  overflow: auto;
+  margin: 0;
+}
+/* Visually hidden, still announced by screen readers. */
+.sr-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
 }

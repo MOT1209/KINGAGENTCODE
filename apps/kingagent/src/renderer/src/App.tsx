@@ -370,7 +370,14 @@ export function App() {
       )}
       {dialog === "about" && <AboutDialog info={info} update={update} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
       <UpdateBanner status={update} onChange={setUpdate} />
-      {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.text}</div>}
+      <div className="sr-live" aria-live="polite" role="status">
+        {toast && !toast.error ? toast.text : ""}
+      </div>
+      {toast && (
+        <div className={`toast ${toast.error ? "error" : ""}`} role={toast.error ? "alert" : undefined}>
+          {toast.text}
+        </div>
+      )}
     </>
   );
 

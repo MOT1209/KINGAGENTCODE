@@ -6,6 +6,7 @@ import { king } from "./api";
 import { useT } from "./i18n";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { DiffView } from "./views";
+import { useFocusTrap } from "./layout";
 
 /* ---------- approval ---------- */
 
@@ -17,6 +18,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
   const { t } = useT();
   const kindLabel = t(`approval.kind.${request.kind}`);
   const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, dialogRef);
   useEffect(() => {
     setFeedback("");
     setDeclining(false);
@@ -55,10 +57,10 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
           )}
           {request.tool && (
             <>
-              <div className="faint" style={{ fontSize: 12, margin: "8px 0 4px" }}>
+              <div className="faint fs-sm mt-8 mb-4">
                 {t("approval.toolArgs", { tool: request.tool })}
               </div>
-              <pre className="cmd-box mono" style={{ maxHeight: 260, overflow: "auto", margin: 0 }}>
+              <pre className="cmd-box mono cmd-args">
                 {JSON.stringify(request.args ?? {}, null, 2)}
               </pre>
             </>
@@ -162,9 +164,16 @@ export function AboutDialog({
   onClose: () => void;
 }) {
   const { t } = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog narrow" role="dialog" aria-modal="true" aria-label={t("about.title")}>
+      <div className="dialog narrow" role="dialog" aria-modal="true" aria-label={t("about.title")} ref={ref}>
         <div className="dialog-body">
           <AboutContent info={info} update={update} onUpdate={onUpdate} />
         </div>

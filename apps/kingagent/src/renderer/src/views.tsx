@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { FileContent } from "../../shared/types";
 import { king } from "./api";
 import { Icon } from "./brand";
 import { useT } from "./i18n";
+import { parseMarkdown, type Block } from "./markdown";
 
 /* ---------- file preview ---------- */
 
@@ -236,63 +237,102 @@ function inline(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
-export function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => {
-    const nodes: ReactNode[] = [];
-    const lines = text.split(/\r?\n/);
-    let i = 0;
-    let key = 0;
-    while (i < lines.length) {
-      const line = lines[i]!;
-      const fence = line.match(/^\s*```(\S*)/);
-      if (fence) {
-        const body: string[] = [];
-        i++;
-        while (i < lines.length && !/^\s*```/.test(lines[i]!)) body.push(lines[i++]!);
-        i++;
-        nodes.push(
-          <pre key={key++}>
-            <code>{body.join("\n")}</code>
-          </pre>,
-        );
-        continue;
-      }
-      const h = line.match(/^(#{1,4})\s+(.*)/);
-      if (h) {
-        const level = h[1]!.length;
-        const content = inline(h[2]!, `h${key}`);
-        nodes.push(
-          level === 1 ? <h1 key={key++}>{content}</h1> : level === 2 ? <h2 key={key++}>{content}</h2> : level === 3 ? <h3 key={key++}>{content}</h3> : <h4 key={key++}>{content}</h4>,
-        );
-        i++;
-        continue;
-      }
-      if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
-        const ordered = /^\s*\d+[.)]/.test(line);
-        const items: ReactNode[] = [];
-        while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]!)) {
-          items.push(<li key={items.length}>{inline(lines[i]!.replace(/^\s*([-*+]|\d+[.)])\s+/, ""), `li${key}-${items.length}`)}</li>);
-          i++;
-        }
-        nodes.push(ordered ? <ol key={key++}>{items}</ol> : <ul key={key++}>{items}</ul>);
-        continue;
-      }
-      if (/^>\s?/.test(line)) {
-        const quote: string[] = [];
-        while (i < lines.length && /^>\s?/.test(lines[i]!)) quote.push(lines[i++]!.replace(/^>\s?/, ""));
-        nodes.push(<blockquote key={key++}>{inline(quote.join(" "), `q${key}`)}</blockquote>);
-        continue;
-      }
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-      const para: string[] = [];
-      while (i < lines.length && lines[i]!.trim() && !/^\s*(```|#{1,4}\s|[-*+]\s|\d+[.)]\s|>)/.test(lines[i]!)) para.push(lines[i++]!);
-      nodes.push(<p key={key++}>{inline(para.join("\n"), `p${key}`)}</p>);
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const { t } = useT();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => setCopied(false));
+  };
+  return (
+    <div className="codeblock">
+      <div className="codeblock-head">
+        <span className="codeblock-lang">{lang || t("md.code")}</span>
+        <span className="spacer" />
+        <button className={`codeblock-copy ${copied ? "copied" : ""}`} onClick={copy} title={t("md.copy")} aria-label={t("md.copy")}>
+          <Icon name={copied ? "check" : "copy"} size={13} />
+          <span aria-live="polite">{copied ? t("md.copied") : t("md.copy")}</span>
+        </button>
+      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function renderBlock(b: Block, key: number): ReactNode {
+  const k = `b${key}`;
+  switch (b.type) {
+    case "code":
+      return <CodeBlock key={key} lang={b.lang} code={b.text} />;
+    case "heading": {
+      const content = inline(b.text, k);
+      return b.level === 1 ? <h1 key={key}>{content}</h1> : b.level === 2 ? <h2 key={key}>{content}</h2> : b.level === 3 ? <h3 key={key}>{content}</h3> : <h4 key={key}>{content}</h4>;
     }
-    return nodes;
-  }, [text]);
+    case "hr":
+      return <hr key={key} />;
+    case "quote":
+      return <blockquote key={key}>{inline(b.text, k)}</blockquote>;
+    case "list": {
+      const items = b.items.map((it, j) => (
+        <li key={j}>
+          {inline(it.text, `${k}-${j}`)}
+          {it.children &&
+            (it.children.ordered ? (
+              <ol>{it.children.items.map((c, n) => <li key={n}>{inline(c, `${k}-${j}-${n}`)}</li>)}</ol>
+            ) : (
+              <ul>{it.children.items.map((c, n) => <li key={n}>{inline(c, `${k}-${j}-${n}`)}</li>)}</ul>
+            ))}
+        </li>
+      ));
+      return b.ordered ? (
+        <ol key={key} start={b.start === 1 ? undefined : b.start}>
+          {items}
+        </ol>
+      ) : (
+        <ul key={key}>{items}</ul>
+      );
+    }
+    case "table":
+      return (
+        <div key={key} className="md-table">
+          <table>
+            <thead>
+              <tr>
+                {b.header.map((h, c) => (
+                  <th key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                    {inline(h, `${k}-h${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {b.rows.map((r, n) => (
+                <tr key={n}>
+                  {r.map((cell, c) => (
+                    <td key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                      {inline(cell, `${k}-${n}-${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "para":
+      return <p key={key}>{inline(b.text, k)}</p>;
+  }
+}
+
+export function Markdown({ text }: { text: string }) {
+  const blocks = useMemo(() => parseMarkdown(text).map(renderBlock), [text]);
   return (
     <div className="md" dir="auto">
       {blocks}

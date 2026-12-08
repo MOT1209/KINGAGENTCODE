@@ -20,7 +20,7 @@ import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
-import { SettingsDialog } from "./settings";
+import { SettingsDialog, type SettingsTab } from "./settings";
 import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
 import { resolveLang } from "../../shared/i18n";
 import type { MessageKey } from "../../shared/i18n";
@@ -86,6 +86,7 @@ export function App() {
   const [logs, setLogs] = useState<ToolLogEntry[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [dialog, setDialog] = useState<"settings" | "about" | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const [draft, setDraft] = useState("");
@@ -358,8 +359,10 @@ export function App() {
           onUpdate={setUpdate}
           encryptionAvailable={info?.encryptionAvailable ?? false}
           onPreview={setPreview}
+          initialTab={settingsTab}
           onClose={() => {
             setPreview(null);
+            setSettingsTab(undefined);
             setDialog(null);
           }}
           onSaved={setSettings}
@@ -393,21 +396,6 @@ export function App() {
         </div>
       )}
       <span className="spacer" />
-      <select
-        className="topbar-provider"
-        title={t("topbar.provider")}
-        aria-label={t("topbar.provider")}
-        value={settings.activeProviderId}
-        onChange={(e) => void saveSettings({ ...settings, activeProviderId: e.target.value })}
-      >
-        {settings.providers.map((p) => (
-          <option key={p.id} value={p.id} disabled={p.disabled && p.id !== settings.activeProviderId}>
-            {p.label}
-            {p.model ? ` · ${p.model}` : ""}
-            {p.disabled ? ` ${t("topbar.providerDisabled")}` : ""}
-          </option>
-        ))}
-      </select>
       <div className="topbar-actions">
         {project && (
           <>
@@ -657,7 +645,14 @@ export function App() {
                 session={session}
                 running={running}
                 status={status}
-                providerLabel={provider?.label ?? t("status.noProvider")}
+                providers={settings.providers}
+                activeProviderId={settings.activeProviderId}
+                onPickProvider={(id) => void saveSettings({ ...settings, activeProviderId: id })}
+                permissions={settings.permissions}
+                onOpenSettings={(tab) => {
+                  setSettingsTab(tab);
+                  setDialog("settings");
+                }}
                 onSend={(t) => void send(t)}
                 onCancel={() => session && void king.sessions.cancel(session.id)}
                 onSetMode={(m) => void setMode(m)}

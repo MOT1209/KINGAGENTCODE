@@ -10,7 +10,8 @@ import { AboutContent } from "./dialogs";
 import { useT } from "./i18n";
 import { ProvidersPane } from "./providers";
 
-type Tab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
+export type SettingsTab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
+type Tab = SettingsTab;
 
 interface TabDef {
   id: Tab;
@@ -80,6 +81,7 @@ export function SettingsDialog({
   onUpdate,
   encryptionAvailable,
   onPreview,
+  initialTab,
   onClose,
   onSaved,
 }: {
@@ -90,11 +92,12 @@ export function SettingsDialog({
   encryptionAvailable: boolean;
   /** Live preview of General-tab values while the dialog is open. */
   onPreview: (p: Partial<Settings> | null) => void;
+  initialTab?: SettingsTab;
   onClose: () => void;
   onSaved: (s: Settings) => void;
 }) {
   const { t } = useT();
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "general");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Settings>(settings);
   const [serverId, setServerId] = useState<string | null>(settings.mcpServers[0]?.id ?? null);

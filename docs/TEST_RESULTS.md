@@ -1,5 +1,9 @@
 # KingAgent — Test Results
 
+## Multi-agent work (unreleased, branch `claude/kingagent-multi-agent-hierarchy-gljdum`)
+
+Local, Linux: `tsc`, `eslint` and `electron-vite build` clean; `npm test` **537 passed, 26 skipped, 0 failed** (30 files). New files: `orchestrator.test.ts`, `orchestrator.run.test.ts`, `orchestrator.manager.test.ts`, `orchestrator.integration.test.ts`, `orchestrator.recovery.test.ts`. Not run on Windows or inside Electron; CI has not yet run on this branch.
+
 ## Current status — v0.3.1 (2026-12-07, revision `1f8b42c`)
 
 | Run | Result |

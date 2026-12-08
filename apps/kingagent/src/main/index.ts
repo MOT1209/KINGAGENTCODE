@@ -8,6 +8,7 @@ import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
 import { resolveLaunch } from "../rea/main/reaLauncher";
 import { AgentManager } from "./agent/manager";
+import { Orchestrator } from "./orchestrator/orchestrator";
 import { ApprovalBroker } from "./approvals";
 import { registerIpc } from "./ipc";
 import { FreeLlmCatalogCache } from "./freellmapi";
@@ -201,6 +202,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       // Only the authorization page of a server the user is signing in to; https was checked by the provider.
       openExternal: (url) => shell.openExternal(url),
     });
+    const orch: { current?: Orchestrator } = {};
     const agent = new AgentManager({
       systemLocale: () => app.getLocale(),
       sessions,
@@ -211,8 +213,47 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       getSecret: (id) => settings.getSecret(id),
       freeLlmModel: (cfg) => freellm.findModel(cfg),
       openCodeModel: (cfg, signal) => catalogs.findModel(cfg, settings.getSecret(cfg.id), signal),
-      emit: (event) => send("agent:event", event),
+      emit: (event) => {
+        send("agent:event", event);
+        orch.current?.onSessionEvent(event);
+      },
+      delegation: (id) => orch.current?.delegation(id),
+      turnGate: (info, run, signal) => (orch.current ? orch.current.turnGate(info, run, signal) : run(signal)),
+      onSessionStopped: (id) => orch.current?.onMainSessionStopped(id),
     });
+    // Multi-agent orchestration (off unless Settings.agents.enabled). Agents are ordinary sessions of `agent`,
+    // each in its own git worktree under userData; see docs/MULTI_AGENT.md.
+    orch.current = new Orchestrator({
+      runner: agent,
+      getSettings: () => settings.get(),
+      isProviderUsable: (p) => !p.disabled && (p.kind === "claude-cli" || p.kind === "acp-agent" || p.authStyle === "none" || (p.kind === "anthropic" && !p.baseUrl) || Boolean(settings.getSecret(p.id))),
+      worktreeBase: path.join(userData, "agent-worktrees"),
+      runsDir: path.join(userData, "agent-runs"),
+      onChange: () => send("agents:changed"),
+      requestApproval: async (r, signal) => {
+        const res = await approvals.request(
+          { kind: r.kind ?? "mcp", title: r.title, detail: r.detail, ...(r.diff ? { diff: r.diff } : {}), ...(r.risk ? { risk: r.risk } : {}), ...(r.kind === "write" ? {} : { tool: "spawn_agent" }), args: r.args, mode: r.mode, sessionId: r.sessionId },
+          signal,
+        );
+        return { approved: res.approved, feedback: res.feedback };
+      },
+      // Review/integration: check commands run through the normal command policy and approvals.
+      integration: {
+        stateDir: path.join(userData, "agent-checkpoints"),
+        decideWrite: (sessionId, rel) => agent.decideWrite(sessionId, rel),
+        runCommand: async (sessionId, command, cwd, signal) => {
+          const o = await agent.runToolIn(sessionId, cwd, { id: `verify-${Date.now()}`, name: "run_command", input: { command, reason: "Verify an agent's work before it is integrated." } }, signal);
+          return { status: o.status, content: o.content };
+        },
+      },
+    });
+    // Restore stored runs: unfinished agents are marked interrupted and never restarted automatically.
+    void orch.current
+      .recover()
+      .then((r) => {
+        if (r.runs || r.orphanBranches.length || r.midMerge.length) console.warn(`[multi-agent] recovered ${r.runs} run(s); ${r.interrupted.length} interrupted agent(s); ${r.orphanBranches.length} leftover branch(es); ${r.midMerge.length} unfinished merge(s).`);
+      })
+      .catch((e) => console.warn("[multi-agent] recovery failed:", (e as Error).message));
     const terminals = new TerminalManager(
       (id, data) => send("terminal:data", id, data),
       (id, code) => send("terminal:exit", id, code),
@@ -243,7 +284,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
       buildMenu(menuLanguage);
     };
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
+    registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
     buildMenu(menuLanguage);
     createSplash();
     mainWindow = createMainWindow();
@@ -257,6 +298,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
 
     app.on("before-quit", () => {
       updates.stop();
+      orch.current?.dispose();
       agent.cancelAll();
       terminals.killAll();
       void mcp.closeAll();

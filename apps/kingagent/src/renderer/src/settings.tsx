@@ -11,8 +11,9 @@ import { useT } from "./i18n";
 import { ProvidersPane } from "./providers";
 import { useFocusTrap } from "./layout";
 import { McpSettingsPane } from "./mcpSettings";
+import { AgentsSettingsPane } from "./agents";
 
-export type SettingsTab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
+export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "about";
 type Tab = SettingsTab;
 
 interface TabDef {
@@ -42,6 +43,12 @@ const TABS: TabDef[] = [
     icon: "chat",
     keywords: ["settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
     terms: "language reply arabic plan build",
+  },
+  {
+    id: "agents",
+    icon: "cpu",
+    keywords: ["settings.agents.enabled", "settings.agents.maxPrimary", "settings.agents.subagents", "settings.agents.mode", "settings.agents.concurrency", "settings.agents.budget", "settings.agents.providers"],
+    terms: "multi-agent subagent parallel sequential orchestrator worktree وكلاء تعدد agenten",
   },
   {
     id: "permissions",
@@ -275,6 +282,8 @@ export function SettingsDialog({
                 </div>
               </>
             )}
+
+            {visible.length > 0 && tab === "agents" && <AgentsSettingsPane draft={draft} setDraft={setDraft} />}
 
             {visible.length > 0 && tab === "permissions" && (
               <>

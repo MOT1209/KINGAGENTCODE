@@ -57,6 +57,11 @@ export function ApprovalDialog({
         </div>
         <div className="dialog-body">
           <p className="mt-0" dir="auto">{request.detail}</p>
+          {request.agent && (
+            <div className="approval-reason" dir="auto">
+              <b>{t("approval.agent", { name: request.agent.name, role: request.agent.role })}</b>
+            </div>
+          )}
           {(request.reason || request.mode) && (
             <div className={`approval-reason risk-${request.risk ?? "medium"}`}>
               <div className="row" style={{ gap: 8, marginBottom: request.reason ? 4 : 0 }}>

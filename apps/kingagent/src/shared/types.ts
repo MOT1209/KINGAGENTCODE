@@ -1,4 +1,5 @@
 import type { SessionMode } from "./modes";
+import type { AgentSettings } from "./agents";
 // Types shared by the main process, the preload bridge and the renderer.
 
 /**
@@ -131,6 +132,8 @@ export interface Settings {
   /** Filled in by the main process: MCP environment values are stored encrypted (OS encryption available). */
   mcpEnvEncrypted?: boolean;
   recentProjects: string[];
+  /** Multi-agent orchestration (off by default). */
+  agents: AgentSettings;
 }
 
 export interface DirEntry {
@@ -201,6 +204,8 @@ export interface ApprovalRequest {
   /** Mode of the session that asks, and the session itself (so the dialog can stop its task). */
   mode?: SessionMode;
   sessionId?: string;
+  /** Set when a delegated agent (not the user's own session) asks. */
+  agent?: { id: string; name: string; role: string };
 }
 
 export interface ApprovalResponse {

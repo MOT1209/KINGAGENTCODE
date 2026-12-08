@@ -2,6 +2,15 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
+## [Unreleased]
+
+### Added
+- **Multi-agent mode (off by default; Settings → Agents).** The main agent can split a large task between helper agents: 1–4 primary agents, each with 0–2 subagents (13 agents at most). Every agent works in its own git worktree and branch, so the project is untouched until you approve an integration. Agents never get more rights than your session (modes, permissions, tool lists and approvals are the existing ones), model choice comes from your configured providers (no model names are hard-coded), and one global limiter caps simultaneous model requests.
+- **Review and integration:** conflict check by trial merge, optional verification command, credential scan of the diff, your approval, a checkpoint, then the merge; rollback by revert commit; `final_report` with an honest verification status (VERIFIED / PARTIAL / NOT VERIFIED / FAILED).
+- **Restart recovery:** run state is saved; after a restart unfinished agents are marked *interrupted* and are never restarted automatically; `retry_agent` restarts one on request. Leftover merges and branches are reported, not deleted.
+- **Agents tab:** hierarchy tree, agent cards, activity timeline, detail view, and Pause / Resume / Cancel / Cancel all / Retry / Report. Settings → Agents has validated, persisted options. All text in English, Arabic and German.
+- Details, limits and what is not done: [docs/MULTI_AGENT.md](docs/MULTI_AGENT.md).
+
 ## [0.3.3] — 2026-12-08
 
 ### Added

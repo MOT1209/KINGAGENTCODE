@@ -17,6 +17,8 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 
 ## Functional limitations
 
+- **Multi-agent mode** (off by default) is new and has been tested on Linux only (unit and integration tests, real git repositories, a scripted local model; the UI in a browser with mocked data). It has not run inside Electron on Windows 11. Open items: no separate planner step, no user-defined roles or per-agent model override UI, subagents branch from the run's base commit, no cost estimates, `automatic`/`parallel`/`hybrid` execution modes behave the same. See [MULTI_AGENT.md](MULTI_AGENT.md).
+
 - **Context management:** long sessions shorten the oldest tool outputs at 70 % of the provider's context limit — except Anthropic with adaptive thinking, whose history cannot be edited safely; those sessions rely on the 1M-token context.
 - **MCP servers** (since 0.3.3) reconnect automatically after a crash, up to 3 times (after 2, 5 and 15 s); a server that ran for 5 minutes gets all attempts again. After that, or if it fails to start at all, use Restart in the MCP panel. A tool call that was running when the server crashed fails and is not retried.
 - **Project instructions** (since 0.3.3): `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are added to the agent's system prompt (16,000 characters together at most; non-UTF-8 files are skipped). They come from the project, so a repository you do not trust can use them to steer the agent; approvals still apply to every change and command.

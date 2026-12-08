@@ -25,6 +25,22 @@ export interface ToolContext {
   log: ToolLog;
   mcp: McpManager;
   signal: AbortSignal;
+  /** Set for delegated agents: shown in approval dialogs and logs. */
+  agent?: { id: string; name: string; role: string };
+  /** Delegated agents may only call these tools (offering is filtered too; this is the enforcement). */
+  allowedTools?: readonly string[];
+  /** Delegation tools (spawn_agent …) of the multi-agent system; absent when it is off. */
+  delegation?: DelegationHost;
+}
+
+/** The multi-agent system's tools for one session. Implemented by the orchestrator. */
+export interface DelegationHost {
+  /** Tool definitions offered to the model (in addition to the built-in tools). */
+  specs: ToolSpec[];
+  /** Extra system-prompt guidance for these tools. */
+  guidance?: string;
+  handles(name: string): boolean;
+  call(name: string, input: unknown, signal: AbortSignal): Promise<{ content: string; isError: boolean }>;
 }
 
 export interface ToolOutcome {
@@ -184,7 +200,7 @@ const PLAN_COMMAND: ToolSpec = {
 };
 
 /** Tools offered to the model. Plan mode is read-only: no edits, inspection commands only. */
-export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[]): ToolSpec[] {
+export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[], extra: ToolSpec[] = [], allowed?: readonly string[]): ToolSpec[] {
   const specs = [...READ_TOOLS];
   if (mode === "plan") specs.push(PLAN_COMMAND);
   else specs.push(...WRITE_TOOLS);
@@ -195,6 +211,11 @@ export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[]): ToolS
       inputSchema: t.inputSchema,
       deferrable: true,
     });
+  }
+  specs.push(...extra);
+  if (allowed) {
+    const ok = new Set(allowed);
+    return specs.filter((s) => ok.has(s.name));
   }
   return specs;
 }
@@ -270,6 +291,7 @@ async function gate(op: Operation, req: Omit<ApprovalRequest, "id">, ctx: ToolCo
       risk: dec.risk,
       mode: ctx.mode,
       sessionId: ctx.sessionId,
+      ...(ctx.agent ? { agent: ctx.agent } : {}),
     },
     ctx.signal,
   );
@@ -335,6 +357,13 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
   const deny = (content: string) => finish({ content, isError: true, status: "denied" });
 
   try {
+    if (ctx.allowedTools && !ctx.allowedTools.includes(call.name)) {
+      return deny(`Tool ${call.name} is not available to this agent.`);
+    }
+    if (ctx.delegation?.handles(call.name)) {
+      const r = await ctx.delegation.call(call.name, call.input, ctx.signal);
+      return finish({ content: r.content, isError: r.isError, status: r.isError ? "error" : "ok" });
+    }
     if (mcpTool) {
       if (call.input !== undefined && call.input !== null && (typeof call.input !== "object" || Array.isArray(call.input))) {
         return fail(`Invalid input for ${call.name}: arguments must be a JSON object.`);

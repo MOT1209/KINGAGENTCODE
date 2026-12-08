@@ -1,3 +1,5 @@
+import type { Orchestrator } from "./orchestrator/orchestrator";
+import { AGENT_CONTROLS, type AgentControl } from "../shared/agents";
 import fs from "node:fs";
 import type { UpdateController } from "./updater";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
@@ -34,6 +36,8 @@ import { tm } from "./i18n";
 export interface IpcDeps {
   window: () => BrowserWindow | null;
   updates: UpdateController;
+  /** Multi-agent orchestrator (dashboard queries and controls); undefined until it is created. */
+  orchestrator: () => Orchestrator | undefined;
   settings: SettingsStore;
   sessions: SessionStore;
   agent: AgentManager;
@@ -326,6 +330,14 @@ export function registerIpc(d: IpcDeps): void {
     const text = str(textRaw, "message", 200_000);
     if (!text.trim()) throw new Error(tm("main.ipc.messageEmpty"));
     void d.agent.send(str(id, "session id", 100), text.trim()); // progress arrives as agent:event
+  });
+  handle("agents:dashboard", (id: unknown) => d.orchestrator()?.dashboard(str(id, "session id", 100)) ?? { enabled: false, run: null });
+  handle("agents:detail", (id: unknown, agentId: unknown) => d.orchestrator()?.detail(str(id, "session id", 100), str(agentId, "agent id", 100)));
+  handle("agents:report", (id: unknown) => d.orchestrator()?.finalReport(str(id, "session id", 100)));
+  handle("agents:control", (id: unknown, action: unknown, agentId: unknown) => {
+    const a = str(action, "action", 20);
+    if (!(AGENT_CONTROLS as readonly string[]).includes(a)) throw new Error("Invalid action.");
+    return d.orchestrator()?.control(str(id, "session id", 100), a as AgentControl, optStr(agentId, "agent id", 100)) ?? { ok: false, message: "Multi-agent mode is not available." };
   });
   handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));
   // Plan approval is its own explicit request; the agent cannot leave plan mode by itself.

@@ -6,6 +6,7 @@ import { cleanHeaders } from "../shared/mcpRemote";
 import type { StoredOAuth } from "./mcp/oauth";
 import { tm } from "./i18n";
 import { isLang } from "../shared/i18n";
+import { DEFAULT_AGENT_SETTINGS, normalizeAgentSettings } from "../shared/agents";
 import { REA_SERVER_ID, defaultReaServer } from "../rea/shared/reaConfig";
 import { FREELLMAPI_PRESET_ID, clampTimeoutMs, normalizeFreeLlmBaseUrl } from "../shared/freellmapi";
 import { ANTHROPIC_COMPAT, ANTHROPIC_FULL, DEFAULT_PRESET_IDS, findPreset, providerFromPreset } from "../shared/providerCatalog";
@@ -174,6 +175,7 @@ export function defaultSettings(): Settings {
     },
     mcpServers: [defaultReaServer()],
     recentProjects: [],
+    agents: { ...DEFAULT_AGENT_SETTINGS },
   };
 }
 
@@ -219,6 +221,7 @@ export function normalizeSettings(raw: unknown): Settings {
     mcpServers: servers,
     ...(typeof r.mcpRegistryUrl === "string" && r.mcpRegistryUrl.trim() ? { mcpRegistryUrl: r.mcpRegistryUrl.trim().slice(0, 500) } : {}),
     recentProjects: stringList(r.recentProjects, 12),
+    agents: normalizeAgentSettings(r.agents),
   };
   if (!settings.providers.some((p) => p.id === settings.activeProviderId)) {
     settings.activeProviderId = settings.providers[0]!.id;

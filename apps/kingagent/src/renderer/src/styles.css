@@ -1,5 +1,5 @@
 /* KingAgent visual identity — Alking.ai. Dark is the primary theme; light is optional.
-   Design tokens: see docs/GATE4L_DESIGN_SYSTEM.md. Colours live per theme; scale tokens are shared. */
+   Design tokens: see docs/DESIGN_SYSTEM.md. Colours live per theme; scale tokens are shared. */
 :root {
   /* spacing (4px grid) */
   --sp-1: 4px;
@@ -287,6 +287,7 @@ button {
 input[type="text"],
 input[type="password"],
 input[type="number"],
+input[type="url"],
 select,
 textarea {
   width: 100%;

@@ -87,7 +87,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
 | Medium (third party) | `rea-agents@7.0.0` bundles `cross-spawn@7.0.6` (critical in `npm audit`); used only by REA's own self-update command, which KingAgent does not call (see §7) |
-| Low | Packaged app accepts `--inspect` (main-process inspector for same-user processes; fix: disable the `EnableNodeCliInspectArguments` fuse, keep `RunAsNode`); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
+| Low | ~~Packaged app accepts `--inspect`~~ (fixed in 0.4.0, §13); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
 | Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
 ## 9. Gate 4G recheck (2026-12-06)
@@ -139,3 +139,10 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Connection cards | Fixed vendor URLs; GitHub uses a token header (GitHub's server does not take dynamic client registration); OAuth cards start enabled, token/URL cards only once the value is filled in. Tools from every server still follow the MCP permission (default *ask*). | `mcp.remote.test.ts` |
 | Settings validation | `normalizeMcpServer` / `normalizeSettings` check every field; only REA is built in; REA cannot become remote. | `mcp.remote.test.ts` |
 | Logs | `redactText` / `summarizeInput` mask credential names and shapes before anything is written. | `mcp.remote.test.ts` |
+
+## 13. Release hardening (0.4.0, 2026-12-08)
+
+| Finding | Status |
+|---|---|
+| Packaged app accepted `--inspect` and `--remote-debugging-port`, exposing the main process / UI to other programs of the same user. | **Fixed.** Fuses `EnableNodeCliInspectArguments` and `EnableNodeOptionsEnvironmentVariable` off, `EnableCookieEncryption` on (`electron-builder.yml`, read back with `@electron/fuses` from a packaged build). `src/main/debugGuard.ts` makes a packaged build exit before any window when started with remote-debugging or inspect switches; verified on a packaged Linux build (exit 1 with both switches, normal start without). `KINGAGENT_DEVTOOLS=1` keeps them for support. Tests: `hardening.test.ts`. |
+| `RunAsNode` fuse on. | **Accepted.** Needed for the bundled REA server. The executable can serve as a Node runtime for code the user's own account runs anyway; it gives no access to a running KingAgent or its DPAPI-protected secrets. |

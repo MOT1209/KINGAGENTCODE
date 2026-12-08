@@ -13,11 +13,16 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - Plan: [docs/MCP_CONNECTIONS_PLAN.md](docs/MCP_CONNECTIONS_PLAN.md).
 
 ### Security
+- **Electron fuses** in the packaged app: `--inspect`/`--inspect-brk` and `NODE_OPTIONS` are ignored, cookies are encrypted. A packaged build also refuses to start with `--remote-debugging-port`/`--remote-debugging-pipe` or `--inspect*` (`KINGAGENT_DEVTOOLS=1` still allows them for support).
 - The `cross-spawn` 7.0.6 that `rea-agents` bundles (Windows command-injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) is replaced with the patched 7.1.2 after every install (`scripts/patch-bundled-deps.mjs`). `npm audit` still lists it because it reads the lockfile.
 - Settings are validated field by field when loaded or saved: permission values, the Claude Code CLI permission mode and path, and every MCP server field. Invalid values fall back to safe defaults; only the bundled REA server can be marked built-in.
 - The Claude Code CLI path is refused if it contains shell characters, and is quoted on Windows (paths with spaces such as `C:\Program Files\…` now work).
 - The tool log (panel and `tool-log.jsonl`) masks credentials: values under names such as `token`, `password`, `api_key` or `Authorization`, and credential-shaped text anywhere (bearer tokens, GitHub/OpenAI/Anthropic/Slack/Google/AWS keys, JWTs, passwords in URLs).
 - Connection strings (`DATABASE_URL`, `*_DSN`, `*_CONNECTION_STRING`, `REDIS_URL`, `MONGODB_URI`, …) are no longer passed to agent commands and MCP servers.
+
+### Changed
+- Faster start: the UI is minified and split. The terminal (xterm.js) and Settings load when first opened; the code loaded at start went from about 1.4 MB to 0.46 MB.
+- `docs/` keeps the living documents; finished audit and gate reports moved to `docs/archive/`, and `GATE4L_DESIGN_SYSTEM.md` is now `DESIGN_SYSTEM.md`.
 
 ### Fixed
 - The explorer reloads by itself after the agent writes, edits or deletes files.

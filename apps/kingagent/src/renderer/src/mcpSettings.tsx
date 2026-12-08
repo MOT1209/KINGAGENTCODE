@@ -380,7 +380,7 @@ function ConnectorCard({
       {c.apps && (
         <div className="row wrap gap-4 mb-6">
           {c.apps.map((a) => (
-            <span key={a} className="chip gold">
+            <span key={a} className="chip gold" dir="ltr">
               {a}
             </span>
           ))}
@@ -467,7 +467,8 @@ function RegistryView({
       </div>
       <div className="row mb-10">
         <input
-          type="search"
+          type="text"
+          inputMode="search"
           placeholder={t("settings.mcp.registrySearch")}
           value={query}
           onChange={(e) => setQuery(e.target.value)}

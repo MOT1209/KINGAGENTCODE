@@ -25,6 +25,21 @@ extraResources:
 # REA starts Python/Java/Swift bridges and worker scripts from its own package
 # directory, which cannot run from inside an asar archive.
 asar: false
+# Electron fuses (flipped in the packaged executable):
+# - --inspect / --inspect-brk / --debug are ignored, also in ELECTRON_RUN_AS_NODE mode,
+#   so nobody can attach a debugger to KingAgent or the REA server it starts.
+# - NODE_OPTIONS is ignored, so it cannot inject --require or flags into either.
+# - Cookies are encrypted with the OS key.
+# runAsNode stays on: the bundled REA server runs on Electron's Node (ELECTRON_RUN_AS_NODE).
+# onlyLoadAppFromAsar / asar integrity need asar, which REA rules out (above).
+# --remote-debugging-port has no fuse; src/main/debugGuard.ts refuses it at start.
+electronFuses:
+  runAsNode: true
+  enableNodeCliInspectArguments: false
+  enableNodeOptionsEnvironmentVariable: false
+  enableCookieEncryption: true
+  enableEmbeddedAsarIntegrityValidation: false
+  onlyLoadAppFromAsar: false
 # In-app updates: electron-builder writes app-update.yml into the app and latest.yml next to
 # the installer; the app reads latest.yml from the newest GitHub release (not drafts or pre-releases).
 publish:

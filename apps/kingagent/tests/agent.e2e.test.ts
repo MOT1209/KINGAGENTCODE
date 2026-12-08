@@ -157,6 +157,36 @@ describe("agent loop (end to end)", () => {
     expect(requests[0]!.tools!.map((t) => t.function.name)).not.toContain("edit_file");
   }, 60_000);
 
+  it("saves the transcript to disk while a task is still running", async () => {
+    const { agent } = setup(() => "never"); // the edit waits for approval indefinitely
+    const session = agent.create(project, "build");
+    const run = agent.send(session.id, "Change the greeting.");
+    const store = new SessionStore(path.join(dir, "sessions"));
+    const deadline = Date.now() + 15_000;
+    let saved = store.load(session.id);
+    while (Date.now() < deadline && !saved?.transcript.some((t) => t.kind === "tool" && t.name === "edit_file")) {
+      await new Promise((r) => setTimeout(r, 250));
+      saved = store.load(session.id);
+    }
+    // A crash now would keep the request and the tool calls made so far.
+    expect(agent.isRunning(session.id)).toBe(true);
+    expect(saved?.transcript.find((t) => t.kind === "user")).toMatchObject({ text: "Change the greeting." });
+    expect(saved?.transcript.some((t) => t.kind === "tool" && t.name === "read_file")).toBe(true);
+    agent.cancel(session.id);
+    await run;
+  }, 60_000);
+
+  it("does not recreate a session file deleted while a save was pending", async () => {
+    const { agent } = setup(() => "never");
+    const session = agent.create(project, "build");
+    const run = agent.send(session.id, "Change the greeting.");
+    await new Promise((r) => setTimeout(r, 300));
+    agent.delete(session.id);
+    await run.catch(() => {});
+    await new Promise((r) => setTimeout(r, 2_500));
+    expect(new SessionStore(path.join(dir, "sessions")).load(session.id)).toBeNull();
+  }, 60_000);
+
   it("cancels cleanly while waiting for approval", async () => {
     let hold = true;
     const { agent, events } = setup(() => (hold ? "never" : false));

@@ -1,4 +1,5 @@
 import { spawn, execFile } from "node:child_process";
+import { StringDecoder } from "node:string_decoder";
 import { scrubbedEnv } from "./childEnv";
 
 export interface CommandResult {
@@ -30,6 +31,15 @@ function killTree(pid: number | undefined): void {
   }
 }
 
+/**
+ * Windows PowerShell 5.1 writes its output in the system code page, which turns
+ * Arabic and other non-Latin text into "?". This prefix makes it write UTF-8, and
+ * decode the output of programs it runs as UTF-8. The user approves `command`
+ * itself; the prefix is fixed and only changes encodings.
+ */
+export const POWERSHELL_UTF8_PREFIX =
+  "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;";
+
 /** Run one shell command in `cwd`, capturing combined output. Approval happens before this is called. */
 export function runShellCommand(
   command: string,
@@ -41,7 +51,7 @@ export function runShellCommand(
   // AI-provider credentials are not passed to agent commands (see childEnv.ts).
   const env = scrubbedEnv();
   const child = isWin
-    ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", command], {
+    ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command], {
         cwd,
         windowsHide: true,
         env,
@@ -54,8 +64,11 @@ export function runShellCommand(
     let timedOut = false;
     let cancelled = false;
     let settled = false;
-    const append = (data: Buffer) => {
-      const text = data.toString("utf8");
+    // One decoder per stream: a character split across two chunks (e.g. Arabic, emoji) is kept whole.
+    const outDecoder = new StringDecoder("utf8");
+    const errDecoder = new StringDecoder("utf8");
+    const appendText = (text: string) => {
+      if (!text) return;
       opts.onOutput?.(text);
       if (output.length < OUTPUT_CAP) {
         output += text;
@@ -65,8 +78,8 @@ export function runShellCommand(
         }
       } else truncated = true;
     };
-    child.stdout?.on("data", append);
-    child.stderr?.on("data", append);
+    child.stdout?.on("data", (data: Buffer) => appendText(outDecoder.write(data)));
+    child.stderr?.on("data", (data: Buffer) => appendText(errDecoder.write(data)));
     const timer = setTimeout(() => {
       timedOut = true;
       killTree(child.pid);
@@ -80,6 +93,8 @@ export function runShellCommand(
     const finish = (exitCode: number | null) => {
       if (settled) return;
       settled = true;
+      appendText(outDecoder.end());
+      appendText(errDecoder.end());
       clearTimeout(timer);
       opts.signal?.removeEventListener("abort", onAbort);
       resolve({ exitCode, output, timedOut, cancelled, truncated });

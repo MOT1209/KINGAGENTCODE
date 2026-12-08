@@ -86,7 +86,8 @@ const api = {
     status: () => invoke<GitStatus>("git:status"),
     diff: (rel?: string) => invoke<string>("git:diff", rel),
     log: () => invoke<GitCommit[]>("git:log"),
-    commit: (message: string) => invoke<string>("git:commit", message),
+    commitHooks: () => invoke<string[]>("git:commitHooks"),
+    commit: (message: string, runHooks = false) => invoke<string>("git:commit", message, runHooks),
     discard: (rel: string) => invoke<void>("git:discard", rel),
   },
   sessions: {

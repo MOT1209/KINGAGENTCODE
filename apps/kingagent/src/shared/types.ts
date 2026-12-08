@@ -117,6 +117,8 @@ export interface FileContent {
   binary: boolean;
   truncated: boolean;
   size: number;
+  /** Text that is not valid UTF-8 (shown with replacement characters; agent edits are refused). */
+  notUtf8?: boolean;
 }
 
 export interface ProjectSummary {

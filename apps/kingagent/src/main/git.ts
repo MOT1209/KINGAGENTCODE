@@ -1,4 +1,7 @@
 import { execFile } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { createTwoFilesPatch } from "diff";
 import type { GitCommit, GitStatus } from "../shared/types";
 import { resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
@@ -11,18 +14,34 @@ export interface GitResult {
 }
 
 /**
- * Options that stop a repository's own config from starting programs during
- * KingAgent's git calls. `core.fsmonitor` in `.git/config` names a command that
- * git runs on every `status`/`diff`; a folder from an archive or another person
- * can carry one. Command-line `-c` values override the repository's config.
+ * A hooks folder that never exists. Pointing `core.hooksPath` at it switches off
+ * every hook (`.git/hooks/*` or the repository's own `core.hooksPath`) for a git call.
  */
-const SAFE_GIT_CONFIG = ["-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "color.ui=never"];
+export const NO_HOOKS_DIR = path.join(os.tmpdir(), "kingagent-no-hooks-7f3c1e");
 
-export function runGit(cwd: string, args: string[], timeoutMs = 30_000): Promise<GitResult> {
+/**
+ * Options that stop a repository's own config from starting programs during
+ * KingAgent's git calls. Command-line `-c` values override the repository's config.
+ * - `core.fsmonitor` names a command that git runs on every `status`/`diff`;
+ * - `log.showSignature` makes `git log` run `gpg.program` (which the repository can set);
+ * - hooks (e.g. `post-checkout` on discard) are off unless a call asks for them (commit, after the user agreed).
+ * A folder from an archive or another person can carry any of these.
+ */
+const SAFE_GIT_CONFIG = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotepath=off", "-c", "color.ui=never"];
+
+export interface RunGitOptions {
+  timeoutMs?: number;
+  /** Let the repository's hooks run (only for a commit the user confirmed). Default: off. */
+  hooks?: boolean;
+}
+
+export function runGit(cwd: string, args: string[], opts: RunGitOptions | number = {}): Promise<GitResult> {
+  const { timeoutMs = 30_000, hooks = false } = typeof opts === "number" ? { timeoutMs: opts } : opts;
+  const hookArgs = hooks ? [] : ["-c", `core.hooksPath=${NO_HOOKS_DIR}`];
   return new Promise((resolve) => {
     execFile(
       "git",
-      [...SAFE_GIT_CONFIG, ...args],
+      [...SAFE_GIT_CONFIG, ...hookArgs, ...args],
       { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs },
       (err, stdout, stderr) => {
         const rawCode = (err as { code?: unknown } | null)?.code;
@@ -34,12 +53,13 @@ export function runGit(cwd: string, args: string[], timeoutMs = 30_000): Promise
 }
 
 /**
- * Repository-local config keys that make git start a program while it reads the
- * working tree (clean/smudge filters, textconv and external diff drivers).
+ * Repository-local config keys that make git start a program: clean/smudge filters,
+ * textconv and external diff drivers while it reads the working tree, and the
+ * signing program (`gpg.program`, `gpg.<format>.program`) when a commit is signed.
  * They cannot be switched off with `-c` without knowing their names, so a
  * repository that sets any of them is refused instead.
  */
-const RISKY_LOCAL_KEY = /^(?:filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command))$/i;
+const RISKY_LOCAL_KEY = /^(?:filter\..+\.(?:clean|smudge|process)|diff\..+\.(?:textconv|command)|gpg\.program|gpg\.[^.]+\.program)$/i;
 
 export class UnsafeRepositoryConfig extends Error {
   constructor(readonly keys: string[]) {
@@ -141,10 +161,34 @@ export async function gitDiscard(root: string, rel: string): Promise<GitResult> 
   return runGit(root, ["checkout", "HEAD", "--", abs]);
 }
 
-/** Stage everything and commit. Never pushes. Caller must get approval first. */
-export async function gitCommitAll(root: string, message: string): Promise<GitResult> {
+/** Hooks that `git commit` runs. */
+const COMMIT_HOOKS = ["pre-commit", "prepare-commit-msg", "commit-msg", "post-commit"] as const;
+
+/**
+ * Commit hooks the repository would run (from `.git/hooks` or its `core.hooksPath`).
+ * Hooks are programs that come with the repository, so the user is asked before they run.
+ */
+export async function commitHooks(root: string): Promise<string[]> {
+  // Ask git with hooks enabled, so it reports the repository's real hooks folder (relative to `root`).
+  const res = await runGit(root, ["rev-parse", "--git-path", "hooks"], { hooks: true });
+  if (res.code !== 0) return [];
+  const dir = path.resolve(root, res.stdout.trim());
+  return COMMIT_HOOKS.filter((name) => {
+    try {
+      return fs.statSync(path.join(dir, name)).isFile();
+    } catch {
+      return false;
+    }
+  });
+}
+
+/**
+ * Stage everything and commit. Never pushes. Caller must get approval first.
+ * The repository's commit hooks run only with `runHooks` (the user agreed to them).
+ */
+export async function gitCommitAll(root: string, message: string, opts: { runHooks?: boolean } = {}): Promise<GitResult> {
   await assertSafeRepo(root);
   const add = await runGit(root, ["add", "-A"]);
   if (add.code !== 0) return add;
-  return runGit(root, ["commit", "-m", message]);
+  return runGit(root, ["commit", "-m", message], { hooks: opts.runHooks === true });
 }

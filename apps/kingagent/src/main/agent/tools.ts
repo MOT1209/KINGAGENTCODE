@@ -7,7 +7,7 @@ import { gitDiff, gitStatus } from "../git";
 import type { AgentMcpTool, McpManager } from "../mcp/manager";
 import { assertWritable, resolveInWorkspace, toWorkspaceRelative } from "../pathGuard";
 import type { ToolLog } from "../toolLog";
-import { listDir, readTextIfExists, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../workspace";
+import { listDir, readTextIfExists, readTextForEdit, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../workspace";
 import type { ToolCall, ToolSpec } from "./providers/types";
 import { tm } from "../i18n";
 
@@ -326,7 +326,9 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const file = await readWorkspaceFile(ctx.root, String(input.path));
         if (file.binary) return fail(`${file.path} is a binary file (${file.size} bytes).`);
         const { text, total } = numberLines(file.content, (input.offset as number) ?? 1, (input.limit as number) ?? 2000);
-        const more = file.truncated ? "\n[file larger than 2 MB; content truncated]" : "";
+        const more =
+          (file.truncated ? "\n[file larger than 2 MB; content truncated]" : "") +
+          (file.notUtf8 ? "\n[this file is not valid UTF-8 text; bytes that could not be decoded are shown as �. It cannot be edited.]" : "");
         return finish({ content: `${file.path} (${total} lines)\n${text}${more}`, isError: false, status: "ok" });
       }
       case "search_files": {
@@ -351,7 +353,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       case "write_file": {
         const abs = resolveInWorkspace(ctx.root, String(input.path));
         assertWritable(ctx.root, abs);
-        const before = await readTextIfExists(abs);
+        const before = await readTextForEdit(abs, String(input.path));
         const after = String(input.content);
         if (before === after) return finish({ content: "File already has this content; nothing written.", isError: false, status: "ok" });
         const g = await proposeWrite(ctx, abs, before, after, tm(before === null ? "main.approval.createFile" : "main.approval.overwriteFile"));
@@ -368,7 +370,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       case "edit_file": {
         const abs = resolveInWorkspace(ctx.root, String(input.path));
         assertWritable(ctx.root, abs);
-        const before = await readTextIfExists(abs);
+        const before = await readTextForEdit(abs, String(input.path));
         if (before === null) return fail(`${input.path} does not exist. Use write_file to create it.`);
         const edit = applyEdit(before, String(input.old_string), String(input.new_string), input.replace_all === true);
         if (!edit.ok) return fail(edit.error);

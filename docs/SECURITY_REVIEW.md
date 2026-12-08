@@ -33,7 +33,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | Accidental approval | Focus lands on the dialog, not on Approve; real Enter key presses do nothing | Live |
 | Approvals across reloads | Pending requests restored after a renderer reload; dialogs close when settled by cancellation | Test + Live |
 | Cancellation | Aborts the model call, denies pending approvals, kills command process trees | Test |
-| Git | Discard and commit only on explicit user action; KingAgent never pushes | Code |
+| Git | Discard and commit only on explicit user action; KingAgent never pushes. Git calls run with hooks off and `log.showSignature=false`; a repository-local `gpg.program` is refused; repository commit hooks run only when the user picks *Commit and run hooks* (0.3.2) | Test (`review.test.ts`) |
 | **Exception: Claude Code CLI provider** | Claude Code runs its own tools under its own `--permission-mode`; KingAgent's dialogs do not apply. Documented in the UI and docs. | Code |
 
 ## 4. Workspace restrictions
@@ -54,12 +54,12 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | Tool log stores summarized inputs (no file contents) and rotates at 10 MB | Test |
 
 | MCP server `env` values encrypted in `secrets.json` (DPAPI); older plaintext values migrate automatically on first start (secrets written before settings, so nothing is lost); kept in `settings.json` only when OS encryption is unavailable, and the MCP settings label says which applies (Gate 4G) | Test (3: encrypted round trip, legacy migration, no-encryption fallback) |
-| AI-provider credentials (`ANTHROPIC_*`, `OPENAI_*`, `GEMINI_*`, `GOOGLE_*`, `OPENROUTER_*`, … ending in `_API_KEY`, `_KEY`, `_AUTH_TOKEN`, `_TOKEN`, `_SECRET`, `_ACCESS_KEY`) are removed from the environment of agent `run_command` processes and MCP servers; values configured for an MCP server are added back (`src/main/childEnv.ts`, Gate 4G) | Test (name filter; real command does not see `OPENAI_API_KEY`); REA runtime tests pass with the filtered environment |
+| Credentials are removed from the environment of agent `run_command` processes and MCP servers: AI-provider keys (`ANTHROPIC_*`, `OPENAI_*`, … ending in `_API_KEY`, `_KEY`, `_AUTH_TOKEN`, `_TOKEN`, `_SECRET`, `_ACCESS_KEY`; Gate 4G) and, since 0.3.2, any variable ending in `_TOKEN`, `_SECRET`, `_PASSWORD`, `_API_KEY`, `_CREDENTIALS`, `_PRIVATE_KEY`, … plus named cloud credentials (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_SESSION_TOKEN`, `GOOGLE_APPLICATION_CREDENTIALS`, `PGPASSWORD`, …). `KINGAGENT_ENV_ALLOW` lists names to pass anyway; values configured for an MCP server are added back (`src/main/childEnv.ts`) | Test (name filter; real command does not see `OPENAI_API_KEY`); REA runtime tests pass with the filtered environment |
 
 Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 - The **interactive terminal** keeps the full environment: it is the user's own shell.
 - **ACP agents** and the **Claude Code CLI** keep the full environment: they may authenticate with these variables (e.g. `GEMINI_API_KEY` for Gemini CLI). They keep their own credentials; KingAgent never reads them, by design and per vendor terms.
-- Other secrets in the environment (e.g. `GH_TOKEN`, cloud credentials) are **not** filtered — only AI-provider credentials are. Commands still run only after approval.
+- Secrets whose variable names do not follow the patterns above are **not** filtered. Commands still run only after approval.
 
 ## 6. Production build exposure
 

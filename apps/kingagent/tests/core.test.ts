@@ -217,14 +217,45 @@ describe("child process environment", () => {
       GEMINI_API_KEY: "g",
       AZURE_OPENAI_API_KEY: "z",
       ANTHROPIC_AUTH_TOKEN: "t",
-      GH_TOKEN: "keep",
+      GH_TOKEN: "t",
+      AWS_ACCESS_KEY_ID: "a",
+      AWS_SECRET_ACCESS_KEY: "s",
+      AWS_SESSION_TOKEN: "s",
+      AZURE_API_KEY: "z",
+      NPM_TOKEN: "n",
+      DB_PASSWORD: "p",
+      GOOGLE_APPLICATION_CREDENTIALS: "c.json",
       HOME: "h",
       OPENAI_BASE_URL: "keep-url",
+      AWS_REGION: "keep-region",
+      SSH_AUTH_SOCK: "keep-sock",
+      TOKENIZERS_PARALLELISM: "keep",
     });
-    expect(env).toEqual({ PATH: "p", GH_TOKEN: "keep", HOME: "h", OPENAI_BASE_URL: "keep-url" });
+    expect(env).toEqual({ PATH: "p", HOME: "h", OPENAI_BASE_URL: "keep-url", AWS_REGION: "keep-region", SSH_AUTH_SOCK: "keep-sock", TOKENIZERS_PARALLELISM: "keep" });
     expect(isProviderSecretName("OPENROUTER_API_KEY")).toBe(true);
     expect(isProviderSecretName("NODE_OPTIONS")).toBe(false);
   });
+
+  it("lets named variables through with KINGAGENT_ENV_ALLOW", async () => {
+    const { scrubbedEnv } = await import("../src/main/childEnv");
+    const env = scrubbedEnv({ KINGAGENT_ENV_ALLOW: " gh_token , NPM_TOKEN", GH_TOKEN: "g", NPM_TOKEN: "n", AWS_SESSION_TOKEN: "x" });
+    expect(env).toEqual({ KINGAGENT_ENV_ALLOW: " gh_token , NPM_TOKEN", GH_TOKEN: "g", NPM_TOKEN: "n" });
+  });
+
+  it("keeps the system's own variables", async () => {
+    const { isSecretName } = await import("../src/main/childEnv");
+    for (const name of ["PATH", "Path", "PATHEXT", "SystemRoot", "ComSpec", "TEMP", "USERPROFILE", "APPDATA", "PSModulePath", "NODE_OPTIONS", "TERM", "LANG", "PWD"]) {
+      expect(isSecretName(name), name).toBe(false);
+    }
+  });
+
+  it("keeps Arabic and emoji output intact", async () => {
+    const { runShellCommand } = await import("../src/main/commandRunner");
+    const cmd = process.platform === "win32" ? 'Write-Output "مرحبا بالعالم 😀"' : 'printf "مرحبا بالعالم 😀\\n"';
+    const res = await runShellCommand(cmd, os.tmpdir());
+    expect(res.output).toContain("مرحبا بالعالم 😀");
+    expect(res.output).not.toContain("\uFFFD");
+  }, 30_000);
   it("does not pass provider keys to agent commands", async () => {
     const { runShellCommand } = await import("../src/main/commandRunner");
     process.env.OPENAI_API_KEY = "should-not-leak";

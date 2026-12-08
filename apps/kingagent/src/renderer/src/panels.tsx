@@ -214,6 +214,8 @@ export function GitPanel({
   const [message, setMessage] = useState("");
   const [log, setLog] = useState<GitCommit[]>([]);
   const [confirm, setConfirm] = useState<string | null>(null);
+  /** Commit hooks the repository would run; asked for when the user starts a commit. */
+  const [hooks, setHooks] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     if (status?.isRepo) king.git.log().then(setLog).catch(() => setLog([]));
@@ -227,10 +229,14 @@ export function GitPanel({
       </div>
     );
   }
-  const commit = async () => {
+  const startCommit = async () => {
+    setHooks(await king.git.commitHooks().catch(() => []));
+    setConfirm("commit");
+  };
+  const commit = async (runHooks: boolean) => {
     setBusy(true);
     try {
-      await king.git.commit(message);
+      await king.git.commit(message, runHooks);
       setMessage("");
       setConfirm(null);
       notify(t("git.committed"));
@@ -321,16 +327,26 @@ export function GitPanel({
                   <button className="btn sm" onClick={() => setConfirm(null)}>
                     {t("common.cancel")}
                   </button>
-                  <button className="btn primary sm" disabled={busy} onClick={commit}>
-                    {t("git.commit")}
+                  {hooks.length > 0 && (
+                    <button className="btn sm" disabled={busy} onClick={() => commit(true)} title={t("git.hooksRunTitle")}>
+                      {t("git.commitWithHooks")}
+                    </button>
+                  )}
+                  <button className="btn primary sm" disabled={busy} onClick={() => commit(false)}>
+                    {hooks.length > 0 ? t("git.commitWithoutHooks") : t("git.commit")}
                   </button>
                 </>
               ) : (
-                <button className="btn primary sm" disabled={!message.trim()} onClick={() => setConfirm("commit")}>
+                <button className="btn primary sm" disabled={!message.trim()} onClick={startCommit}>
                   <Icon name="check" size={13} /> {t("git.commitAll")}
                 </button>
               )}
             </div>
+            {confirm === "commit" && hooks.length > 0 && (
+              <div className="faint" style={{ fontSize: 12, marginTop: 6 }}>
+                {t("git.hooksWarning", { hooks: hooks.join(", ") })}
+              </div>
+            )}
             <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
               {t("git.neverPushes")}
             </div>

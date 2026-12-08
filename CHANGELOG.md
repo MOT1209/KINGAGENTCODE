@@ -2,6 +2,21 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
+## [Unreleased]
+
+### Security
+- Git calls run with repository hooks switched off and `log.showSignature=false`, so viewing history or discarding a file can no longer make a repository start a program (through `gpg.program` or a `post-checkout` hook). A repository-local `gpg.program` / `gpg.<format>.program` is refused like filters and diff drivers.
+- Committing from the Git panel asks first when the repository has commit hooks: *Commit without hooks* or *Commit and run hooks*.
+- Agent commands and MCP servers no longer inherit any credential-like environment variable (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_API_KEY`, AWS keys, …), not just AI-provider keys. `KINGAGENT_ENV_ALLOW` lets named variables through.
+
+### Fixed
+- Command output keeps Arabic and other non-Latin text: Windows PowerShell now writes UTF-8, and characters split between two output chunks are no longer broken.
+- The agent no longer corrupts files that are not UTF-8 (UTF-16, Windows-1256, …): it refuses to edit them and `read_file` says why.
+- A running task's transcript is saved every few seconds, so a crash or forced quit keeps it.
+- Deleting a session while its task ran could recreate the session file when the task stopped.
+- Two writes to the same file no longer share a temporary file name.
+- Tests that start git or PowerShell no longer time out on slow Windows machines (test timeout 20 s).
+
 ## [0.3.1] — 2026-12-07
 
 ### Added

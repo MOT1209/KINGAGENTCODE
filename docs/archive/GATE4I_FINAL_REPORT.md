@@ -1,9 +1,9 @@
 # Gate 4I — Native FreeLLMAPI Provider: Final Report
 
-**Branch:** `gate-4i-freellmapi`. *Correction (Gate 4I.1):* this branch was later merged into `main` and released as the v0.2.0 pre-release (commit `b8f7aa0`). The statement originally written here, "Not merged, and no release was published", was true when this report was written and became outdated. Follow-up work is in `docs/GATE4I1_FINAL_REPORT.md`.
+**Branch:** `gate-4i-freellmapi`. *Correction (Gate 4I.1):* this branch was later merged into `main` and released as the v0.2.0 pre-release (commit `b8f7aa0`). The statement originally written here, "Not merged, and no release was published", was true when this report was written and became outdated. Follow-up work is in `docs/archive/GATE4I1_FINAL_REPORT.md`.
 
-> **Correction (Gate 4J, 2026-12-07).** Finding S3 below ("redirects could carry the key") was fixed for **FreeLLMAPI requests only**. The other API providers (OpenAI-compatible chat, Responses API, the Anthropic SDK, and model listing) still followed redirects. Node's `fetch` drops `Authorization` on a cross-origin redirect but keeps `x-api-key` and `api-key`. A Gate 4J probe confirmed that both headers reached a second server, so keys sent with those auth styles could leak through a redirect. Gate 4J fixed this for every provider; see `docs/GATE4J_FINAL_REPORT.md`. The same applies to the key-release rule: only FreeLLMAPI released the stored key exclusively to the saved base URL. The generic model listing sent the stored key to an unsaved draft URL until Gate 4J.
-**User guide:** [FREELLMAPI.md](FREELLMAPI.md)
+> **Correction (Gate 4J, 2026-12-07).** Finding S3 below ("redirects could carry the key") was fixed for **FreeLLMAPI requests only**. The other API providers (OpenAI-compatible chat, Responses API, the Anthropic SDK, and model listing) still followed redirects. Node's `fetch` drops `Authorization` on a cross-origin redirect but keeps `x-api-key` and `api-key`. A Gate 4J probe confirmed that both headers reached a second server, so keys sent with those auth styles could leak through a redirect. Gate 4J fixed this for every provider; see `docs/archive/GATE4J_FINAL_REPORT.md`. The same applies to the key-release rule: only FreeLLMAPI released the stored key exclusively to the saved base URL. The generic model listing sent the stored key to an unsaved draft URL until Gate 4J.
+**User guide:** [FREELLMAPI.md](../FREELLMAPI.md)
 
 ## Verification
 
@@ -46,7 +46,7 @@ The last run was on a clean `npm ci` install, in `apps/kingagent`.
 - `src/main/agent/providers/freellmapi.ts`
 - `src/renderer/src/modelSelector.tsx`
 - `tests/freellmapi.test.ts`, `tests/freellmapi.catalog.test.ts`, `tests/freellmapi.execution.test.ts`, `tests/freellmapi.regression.test.ts`
-- `docs/FREELLMAPI.md`, `docs/GATE4I_FINAL_REPORT.md`
+- `docs/FREELLMAPI.md`, `docs/archive/GATE4I_FINAL_REPORT.md`
 
 **Changed**
 

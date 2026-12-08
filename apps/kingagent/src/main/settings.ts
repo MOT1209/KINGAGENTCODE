@@ -137,8 +137,17 @@ export function normalizeMcpServer(raw: unknown): McpServerConfig | null {
     out.url = typeof r.url === "string" ? r.url.trim().slice(0, 2048) : "";
     const headers = cleanHeaders(r.headers);
     if (Object.keys(headers).length) out.headers = headers;
-    if (r.oauth !== false) out.oauth = true;
-    else out.oauth = false;
+    out.oauth = r.oauth !== false;
+    if (out.oauth) {
+      if (typeof r.oauthClientId === "string" && /^[\x21-\x7e]{1,300}$/.test(r.oauthClientId.trim())) out.oauthClientId = r.oauthClientId.trim();
+      if (out.oauthClientId && typeof r.oauthClientSecret === "string" && /^[\x21-\x7e]{1,500}$/.test(r.oauthClientSecret.trim())) {
+        out.oauthClientSecret = r.oauthClientSecret.trim();
+      }
+      if (typeof r.oauthScope === "string" && r.oauthScope.trim() && /^[\x21-\x7e ]{1,2000}$/.test(r.oauthScope.trim())) out.oauthScope = r.oauthScope.trim().replace(/\s+/g, " ");
+      if (typeof r.oauthCallbackPort === "number" && Number.isInteger(r.oauthCallbackPort) && r.oauthCallbackPort >= 1024 && r.oauthCallbackPort <= 65535) {
+        out.oauthCallbackPort = r.oauthCallbackPort;
+      }
+    }
   }
   const src = r.source as Record<string, unknown> | undefined;
   if (src && (src.kind === "connector" || src.kind === "registry") && typeof src.id === "string") {
@@ -221,7 +230,8 @@ export function normalizeSettings(raw: unknown): Settings {
 const MCP_ENV_PREFIX = "mcp-env:";
 const MCP_HEADERS_PREFIX = "mcp-headers:";
 const MCP_OAUTH_PREFIX = "mcp-oauth:";
-const MCP_PREFIXES = [MCP_ENV_PREFIX, MCP_HEADERS_PREFIX, MCP_OAUTH_PREFIX];
+const MCP_CLIENT_SECRET_PREFIX = "mcp-client-secret:";
+const MCP_PREFIXES = [MCP_ENV_PREFIX, MCP_HEADERS_PREFIX, MCP_OAUTH_PREFIX, MCP_CLIENT_SECRET_PREFIX];
 
 export class SettingsStore {
   private settings: Settings;
@@ -240,7 +250,7 @@ export class SettingsStore {
     const secrets = readJson(this.secretsFile);
     this.secrets = secrets && typeof secrets === "object" ? (secrets as Record<string, string>) : {};
     const hadPlaintextEnv = this.settings.mcpServers.some(
-      (s) => (s.env && Object.keys(s.env).length > 0) || (s.headers && Object.keys(s.headers).length > 0),
+      (s) => (s.env && Object.keys(s.env).length > 0) || (s.headers && Object.keys(s.headers).length > 0) || !!s.oauthClientSecret,
     );
     this.restoreMcpEnv();
     // One-time migration: MCP environment values that older versions kept in
@@ -269,6 +279,8 @@ export class SettingsStore {
       if (server.transport === "http") {
         const headers = this.decryptJson<Record<string, unknown>>(MCP_HEADERS_PREFIX + server.id);
         if (headers) server.headers = { ...cleanHeaders(headers), ...(server.headers ?? {}) };
+        const secret = this.decryptJson<{ secret?: unknown }>(MCP_CLIENT_SECRET_PREFIX + server.id);
+        if (server.oauthClientId && !server.oauthClientSecret && typeof secret?.secret === "string") server.oauthClientSecret = secret.secret;
       }
     }
   }
@@ -312,12 +324,13 @@ export class SettingsStore {
       for (const s of this.settings.mcpServers) {
         put(MCP_ENV_PREFIX + s.id, s.env);
         put(MCP_HEADERS_PREFIX + s.id, s.transport === "http" ? s.headers : undefined);
+        put(MCP_CLIENT_SECRET_PREFIX + s.id, s.transport === "http" && s.oauthClientSecret ? { secret: s.oauthClientSecret } : undefined);
       }
     }
     writeJsonAtomic(this.secretsFile, this.secrets);
     const { mcpEnvEncrypted: _flag, ...base } = this.settings;
     const onDisk: Settings = encrypt
-      ? { ...base, mcpServers: base.mcpServers.map(({ env: _env, headers: _headers, ...rest }) => rest) }
+      ? { ...base, mcpServers: base.mcpServers.map(({ env: _env, headers: _headers, oauthClientSecret: _secret, ...rest }) => rest) }
       : base;
     writeJsonAtomic(this.settingsFile, onDisk);
   }

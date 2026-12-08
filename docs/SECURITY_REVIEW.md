@@ -89,7 +89,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
 | Medium (third party) | `rea-agents@7.0.0` bundles `cross-spawn@7.0.6` (critical in `npm audit`); used only by REA's own self-update command, which KingAgent does not call (see §7) |
-| Low | Packaged app accepts `--inspect` (main-process inspector for same-user processes; fix: disable the `EnableNodeCliInspectArguments` fuse, keep `RunAsNode`); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
+| Low | ~~Packaged app accepts `--inspect`~~ (fixed in 0.4.0, §13); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
 | Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
 ## 9. Gate 4G recheck (2026-12-06)
@@ -138,6 +138,14 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Headers | Header names must be RFC 9110 tokens; values without CR/LF/NUL; protocol headers (`Host`, `Content-Type`, `Mcp-Session-Id`, …) cannot be set. Stored encrypted (`mcp-headers:<id>` in `secrets.json`), never in `settings.json` while OS encryption is available. | `mcp.remote.test.ts` |
 | OAuth | SDK `OAuthClientProvider`: PKCE (S256), dynamic client registration, refresh. Redirect to a one-shot listener bound to `127.0.0.1` only, path `/callback`, random `state` compared exactly, single use, 5-minute timeout. Only an `https://` (or loopback) authorization page is opened. Tokens and registration stored encrypted (`mcp-oauth:<id>`), bound to the server URL (another URL starts over), refused without OS encryption, deleted with the server or on **Sign out**. Without stored tokens a background connect does not register a client or open a browser: the server shows *sign-in needed*. | `mcp.remote.test.ts` (full flow against a local authorization server) |
 | Registry | Fetched in the main process with `getJson` (no redirects, size cap, timeout). Entries are reduced to typed, length-limited fields; npm/PyPI names and versions must match safe patterns (no option or shell tricks); the exact command or URL is shown before adding; added servers start **disabled**. The registry address must be `https://`. | `mcp.remote.test.ts` |
+| Own OAuth client | Client ID, scopes and callback port live in `settings.json`; the client secret is encrypted (`mcp-client-secret:<id>`) and never written to `settings.json` while OS encryption is available. A configured client is never replaced by a dynamic registration. A fixed callback port that is busy fails the sign-in instead of moving to another port. | `mcp.remote.test.ts` (full flow with a client secret, no registration endpoint) |
 | Connection cards | Fixed vendor URLs; GitHub uses a token header (GitHub's server does not take dynamic client registration); OAuth cards start enabled, token/URL cards only once the value is filled in. Tools from every server still follow the MCP permission (default *ask*). | `mcp.remote.test.ts` |
 | Settings validation | `normalizeMcpServer` / `normalizeSettings` check every field; only REA is built in; REA cannot become remote. | `mcp.remote.test.ts` |
 | Logs | `redactText` / `summarizeInput` mask credential names and shapes before anything is written. | `mcp.remote.test.ts` |
+
+## 13. Release hardening (0.4.0, 2026-12-08)
+
+| Finding | Status |
+|---|---|
+| Packaged app accepted `--inspect` and `--remote-debugging-port`, exposing the main process / UI to other programs of the same user. | **Fixed.** Fuses `EnableNodeCliInspectArguments` and `EnableNodeOptionsEnvironmentVariable` off, `EnableCookieEncryption` on (`electron-builder.yml`, read back with `@electron/fuses` from a packaged build). `src/main/debugGuard.ts` makes a packaged build exit before any window when started with remote-debugging or inspect switches; verified on a packaged Linux build (exit 1 with both switches, normal start without). `KINGAGENT_DEVTOOLS=1` keeps them for support. Tests: `hardening.test.ts`. |
+| `RunAsNode` fuse on. | **Accepted.** Needed for the bundled REA server. The executable can serve as a Node runtime for code the user's own account runs anyway; it gives no access to a running KingAgent or its DPAPI-protected secrets. |

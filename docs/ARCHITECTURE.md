@@ -147,7 +147,7 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
 ## Renderer layout and design system (Gate 4L)
 
 - `renderer/src/styles.css` is the only stylesheet. Design tokens (surfaces, text roles, spacing, radius, type
-  scale, z-index, motion, terminal colors) are defined per theme at the top; see `docs/GATE4L_DESIGN_SYSTEM.md`.
+  scale, z-index, motion, terminal colors) are defined per theme at the top; see `docs/DESIGN_SYSTEM.md`.
 - `renderer/src/layout.tsx`: `useLayoutPrefs` (side/right panel widths, right panel collapsed, terminal height,
   stored in `localStorage` under `kingagent.layout.v1`; UI-only, not in settings), `Resizer` (pointer + keyboard,
   RTL-aware, `role="separator"`), `useMediaQuery`, `useFocusTrap` and `useDismiss`.

@@ -91,6 +91,17 @@ export interface McpServerConfig {
   headers?: Record<string, string>;
   /** http: sign in with OAuth when the server asks for it. */
   oauth?: boolean;
+  /**
+   * http + OAuth: a client registered by the user with the provider, for servers whose
+   * authorization server has no dynamic client registration (Google Workspace, Slack).
+   */
+  oauthClientId?: string;
+  /** Its secret, if the provider issued one; stored encrypted like headers. */
+  oauthClientSecret?: string;
+  /** Space-separated scopes to request (some providers require them). */
+  oauthScope?: string;
+  /** Fixed loopback port for the redirect, when the provider needs the exact redirect URL registered. */
+  oauthCallbackPort?: number;
   /** Where this server came from (a connection card or the MCP Registry), shown in Settings. */
   source?: { kind: "connector" | "registry"; id: string; version?: string };
   enabled: boolean;

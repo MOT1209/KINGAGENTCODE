@@ -43,9 +43,16 @@ export class SessionStore {
   private meta(id: string): SessionMeta | null {
     try {
       const recordTime = fs.statSync(this.file(id)).mtimeMs;
-      const metaPath = this.metaFile(id);
-      if (fs.existsSync(metaPath) && fs.statSync(metaPath).mtimeMs >= recordTime) {
-        const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as SessionMeta;
+      // Check the time and read the content through one open file, so both describe the same file.
+      const fd = fs.openSync(this.metaFile(id), "r");
+      let raw: string | undefined;
+      try {
+        if (fs.fstatSync(fd).mtimeMs >= recordTime) raw = fs.readFileSync(fd, "utf8");
+      } finally {
+        fs.closeSync(fd);
+      }
+      if (raw !== undefined) {
+        const meta = JSON.parse(raw) as SessionMeta;
         if (meta && meta.id === id && typeof meta.projectPath === "string") return { ...meta, mode: normalizeSessionMode(meta.mode) };
       }
     } catch {

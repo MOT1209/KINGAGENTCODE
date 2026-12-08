@@ -56,7 +56,7 @@ No OpenCode model is ever classed **Free**, so **Find free models** shows none f
 
 ## Limitations
 
-- **No live keyed validation.** No OpenCode key was available for Gate 4J. Completions over each wire are covered by offline tests only. The public catalogs and the invalid-key rejection were validated live (see `docs/GATE4J_FINAL_REPORT.md`).
+- **No live keyed validation.** No OpenCode key was available for Gate 4J. Completions over each wire are covered by offline tests only. The public catalogs and the invalid-key rejection were validated live (see `docs/archive/GATE4J_FINAL_REPORT.md`).
 - **Not on the validated-client list.** OpenCode documents validated clients for Go, and KingAgent is not one of them. Go usage from KingAgent may be limited or refused by OpenCode.
 - **Catalog drift.** The catalog changes often. Refresh the list if a model disappears. A saved model that is no longer listed is reported as *model not found*, not silently replaced.
 - **Google-only models** (Gemini over `generate-content`) cannot be used. KingAgent has no Gemini transport.

@@ -356,9 +356,16 @@ export async function readProjectInstructions(root: string): Promise<ProjectInst
     if (budget <= 0) break;
     try {
       const abs = resolveInWorkspace(root, name); // a symlink that leaves the workspace is refused
-      const stat = await fsp.stat(abs);
-      if (!stat.isFile() || stat.size > MAX_READ_BYTES) continue;
-      const buf = await fsp.readFile(abs);
+      // Check and read through one open handle, so a file swapped in between is never read.
+      const handle = await fsp.open(abs, "r");
+      let buf: Buffer;
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > MAX_READ_BYTES) continue;
+        buf = await handle.readFile();
+      } finally {
+        await handle.close();
+      }
       if (nonUtf8Reason(buf)) continue;
       const text = buf.toString("utf8").replace(/^\uFEFF/, "").trim();
       if (!text) continue;

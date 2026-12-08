@@ -223,7 +223,7 @@ npm run build
 
 ## 8. Gate 4J (2026-12-07)
 
-Base commit `76f83bd` plus the uncommitted Gate 4J changes. Full numbers and commands are in `docs/GATE4J_FINAL_REPORT.md`.
+Base commit `76f83bd` plus the uncommitted Gate 4J changes. Full numbers and commands are in `docs/archive/GATE4J_FINAL_REPORT.md`.
 
 | Command | Result |
 |---|---|

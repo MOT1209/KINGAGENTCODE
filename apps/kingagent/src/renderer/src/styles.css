@@ -1,5 +1,5 @@
 /* KingAgent visual identity — Alking.ai. Dark is the primary theme; light is optional.
-   Design tokens: see docs/GATE4L_DESIGN_SYSTEM.md. Colours live per theme; scale tokens are shared. */
+   Design tokens: see docs/DESIGN_SYSTEM.md. Colours live per theme; scale tokens are shared. */
 :root {
   /* spacing (4px grid) */
   --sp-1: 4px;
@@ -287,6 +287,7 @@ button {
 input[type="text"],
 input[type="password"],
 input[type="number"],
+input[type="url"],
 select,
 textarea {
   width: 100%;
@@ -2155,19 +2156,171 @@ html[dir="rtl"] .picker-item-model {
   clip: rect(0 0 0 0);
   white-space: nowrap;
 }
-/* ---------- MCP connections and registry (Settings → MCP servers) ---------- */
-.connector-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
-  gap: 10px;
-}
-.connector-card {
-  padding: 12px;
+/* ---------- MCP integrations and registry (Settings → MCP servers) ---------- */
+.integrations-head {
   display: flex;
-  flex-direction: column;
+  gap: var(--sp-3);
+  align-items: center;
+  margin-bottom: var(--sp-4);
 }
-.connector-card .row:last-child {
-  margin-top: auto;
+.integrations-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 0 var(--sp-3);
+  background: var(--panel-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-lg);
+}
+.integrations-search:focus-within {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+}
+.integrations-search input[type="text"] {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 9px 0;
+  font-size: var(--fs-md);
+}
+.connected-bar {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  margin-bottom: var(--sp-5);
+}
+.connected-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  width: 100%;
+  padding: var(--sp-3) var(--sp-4);
+  background: transparent;
+  border: none;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  cursor: pointer;
+  text-align: start;
+}
+.connected-toggle:disabled {
+  cursor: default;
+}
+.connected-marks {
+  display: flex;
+  gap: 6px;
+}
+.chev-down {
+  transition: transform 0.15s;
+}
+.chev-down.open {
+  transform: rotate(180deg);
+}
+.connected-list {
+  border-top: 1px solid var(--border);
+  padding: var(--sp-2) var(--sp-4);
+}
+.connected-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 6px 0;
+}
+.integration-section {
+  margin-bottom: var(--sp-5);
+}
+.integration-heading {
+  margin: 0 0 var(--sp-2);
+  font-size: var(--fs-lg);
+  font-weight: 600;
+}
+.integration-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--sp-6);
+}
+@media (max-width: 860px) {
+  .integration-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.integration-row {
+  border-radius: var(--r-lg);
+}
+.integration-row.open {
+  grid-column: 1 / -1;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  margin: var(--sp-1) 0;
+}
+.integration-main {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 10px var(--sp-2);
+}
+.integration-tile {
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+.integration-tile.generic {
+  background: var(--panel-3);
+  color: var(--muted);
+}
+.integration-text {
+  flex: 1;
+  min-width: 0;
+}
+.integration-name {
+  font-weight: 600;
+  font-size: var(--fs-md);
+}
+.integration-desc {
+  color: var(--muted);
+  font-size: var(--fs-base);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.integration-action {
+  flex: none;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-md);
+  border: none;
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+.integration-action:hover {
+  background: var(--panel-3);
+}
+.integration-action:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+.integration-action.done {
+  color: var(--ok);
+}
+.integration-setup {
+  padding: 0 var(--sp-4) var(--sp-4);
+  margin-inline-start: 52px;
+}
+.integrations-more {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+  padding: var(--sp-3) 0;
 }
 .registry-list {
   display: flex;

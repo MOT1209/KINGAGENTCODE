@@ -48,7 +48,7 @@ interface FakeRemote {
   registered: number;
 }
 
-async function startRemote(opts: { oauth?: boolean; requiredHeader?: [string, string] } = {}): Promise<FakeRemote> {
+async function startRemote(opts: { oauth?: boolean; requiredHeader?: [string, string]; staticClient?: { id: string; secret: string } } = {}): Promise<FakeRemote> {
   const state = { seenHeaders: [] as string[], registered: 0, codes: new Map<string, string>() };
   let base = "";
   const json = (res: http.ServerResponse, status: number, body: unknown) => {
@@ -72,11 +72,11 @@ async function startRemote(opts: { oauth?: boolean; requiredHeader?: [string, st
         issuer: base,
         authorization_endpoint: `${base}/authorize`,
         token_endpoint: `${base}/token`,
-        registration_endpoint: `${base}/register`,
+        ...(opts.staticClient ? {} : { registration_endpoint: `${base}/register` }),
         response_types_supported: ["code"],
         grant_types_supported: ["authorization_code", "refresh_token"],
         code_challenge_methods_supported: ["S256"],
-        token_endpoint_auth_methods_supported: ["none"],
+        token_endpoint_auth_methods_supported: opts.staticClient ? ["client_secret_basic", "client_secret_post"] : ["none"],
       });
     }
     if (url.pathname === "/register" && req.method === "POST") {
@@ -86,6 +86,12 @@ async function startRemote(opts: { oauth?: boolean; requiredHeader?: [string, st
     }
     if (url.pathname === "/token" && req.method === "POST") {
       const form = new URLSearchParams(await readBody(req));
+      if (opts.staticClient) {
+        const basic = req.headers.authorization?.startsWith("Basic ")
+          ? Buffer.from(req.headers.authorization.slice(6), "base64").toString().split(":").map(decodeURIComponent)
+          : [form.get("client_id"), form.get("client_secret")];
+        if (basic[0] !== opts.staticClient.id || basic[1] !== opts.staticClient.secret) return json(res, 401, { error: "invalid_client" });
+      }
       if (form.get("grant_type") === "authorization_code" && form.get("code") === "good-code") {
         return json(res, 200, { access_token: "access-123", token_type: "Bearer", refresh_token: "refresh-1", expires_in: 3600 });
       }
@@ -271,6 +277,52 @@ describe("OAuth sign-in", () => {
     }
   });
 
+  it("signs in with the user's own OAuth client when the server has no dynamic registration (Google, Slack)", async () => {
+    const remote = await startRemote({ oauth: true, staticClient: { id: "my-client.apps", secret: "s3cr3t" } });
+    const store = memoryStore();
+    let status: McpServerStatus[] = [];
+    const seen: URL[] = [];
+    const port = 31000 + Math.floor(Math.random() * 2000);
+    const mcp = new McpManager((s) => (status = s), "0.4.0-test", noLaunch, {
+      oauthStore: store,
+      openExternal: async (url) => {
+        const u = new URL(url);
+        seen.push(u);
+        const back = new URL(u.searchParams.get("redirect_uri")!);
+        back.searchParams.set("code", "good-code");
+        back.searchParams.set("state", u.searchParams.get("state")!);
+        await fetch(back);
+      },
+    });
+    try {
+      await mcp.reconcile(
+        settingsWith(remoteServer(remote.url, { oauthClientId: "my-client.apps", oauthClientSecret: "s3cr3t", oauthScope: "scope.a scope.b", oauthCallbackPort: port })),
+      );
+      await waitFor(() => status[0]?.state === "needs-auth", "needs-auth");
+      await mcp.signIn("remote");
+      await waitFor(() => status[0]?.state === "connected", "connected");
+      expect(remote.registered).toBe(0);
+      expect(seen[0]!.searchParams.get("client_id")).toBe("my-client.apps");
+      expect(seen[0]!.searchParams.get("scope")).toBe("scope.a scope.b");
+      expect(seen[0]!.searchParams.get("redirect_uri")).toBe(`http://127.0.0.1:${port}/callback`);
+      expect(store.data.get("remote")?.client).toBeUndefined(); // the user's client is never stored as a registration
+    } finally {
+      await mcp.closeAll();
+      await remote.close();
+    }
+  });
+
+  it("a fixed callback port that is busy fails clearly instead of using another port", async () => {
+    const blocker = http.createServer();
+    await new Promise<void>((r) => blocker.listen(0, "127.0.0.1", r));
+    const port = (blocker.address() as AddressInfo).port;
+    try {
+      await expect(startLoopback(() => "s", port, 1000, true)).rejects.toThrow(new RegExp(`Port ${port}`));
+    } finally {
+      blocker.close();
+    }
+  });
+
   it("the loopback accepts only the expected state, once", async () => {
     const listener = await startLoopback(() => "s3cret");
     const base = `http://127.0.0.1:${listener.port}/callback`;
@@ -396,15 +448,18 @@ describe("settings validation (review fix A2)", () => {
 describe("encrypted headers and OAuth storage", () => {
   it("headers and tokens stay out of settings.json and go with a removed server", () => {
     const store = new SettingsStore(dir, fakeCipher);
-    const server = remoteServer("https://mcp.example/mcp", { headers: { Authorization: "Bearer topsecret" } });
+    const server = remoteServer("https://mcp.example/mcp", { headers: { Authorization: "Bearer topsecret" }, oauthClientId: "cid", oauthClientSecret: "client-secret-zz" });
     store.update({ ...store.get(), mcpServers: [...store.get().mcpServers, server] });
     store.saveMcpOAuth("remote", { serverUrl: "https://mcp.example/mcp", tokens: { access_token: "tok-xyz", token_type: "Bearer" } });
     const onDisk = fs.readFileSync(path.join(dir, "settings.json"), "utf8");
     expect(onDisk).not.toContain("topsecret");
+    expect(onDisk).not.toContain("client-secret-zz");
+    expect(onDisk).toContain('"oauthClientId": "cid"');
     expect(onDisk).toContain("https://mcp.example/mcp");
 
     const reopened = new SettingsStore(dir, fakeCipher);
     expect(reopened.get().mcpServers.find((s) => s.id === "remote")!.headers).toEqual({ Authorization: "Bearer topsecret" });
+    expect(reopened.get().mcpServers.find((s) => s.id === "remote")!.oauthClientSecret).toBe("client-secret-zz");
     expect(reopened.loadMcpOAuth("remote")?.tokens?.access_token).toBe("tok-xyz");
 
     reopened.update({ ...reopened.get(), mcpServers: reopened.get().mcpServers.filter((s) => s.id !== "remote") });
@@ -550,13 +605,22 @@ describe("connection cards", () => {
     const { CONNECTORS, serverFromConnector } = await import("../src/shared/connectors");
     const notion = serverFromConnector(CONNECTORS.find((c) => c.id === "notion")!, "notion");
     expect(notion).toMatchObject({ transport: "http", url: "https://mcp.notion.com/mcp", oauth: true, enabled: true });
-    const gh = serverFromConnector(CONNECTORS.find((c) => c.id === "github")!, "github", " github_pat_x ");
+    const gh = serverFromConnector(CONNECTORS.find((c) => c.id === "github")!, "github", { token: " github_pat_x " });
     expect(gh).toMatchObject({ url: "https://api.githubcopilot.com/mcp/", headers: { Authorization: "Bearer github_pat_x" }, oauth: false, enabled: true });
     expect(serverFromConnector(CONNECTORS.find((c) => c.id === "github")!, "github").enabled).toBe(false);
-    const composio = serverFromConnector(CONNECTORS.find((c) => c.id === "composio")!, "composio", "https://mcp.composio.dev/abc");
+    const composio = serverFromConnector(CONNECTORS.find((c) => c.id === "composio")!, "composio", { url: "https://mcp.composio.dev/abc" });
     expect(composio.url).toBe("https://mcp.composio.dev/abc");
     for (const c of CONNECTORS) if (c.url) expect(checkMcpUrl(c.url).ok).toBe(true);
     // Every card survives settings validation unchanged.
     expect(normalizeMcpServer(gh)).toEqual(gh);
+    const gmailCard = CONNECTORS.find((c) => c.id === "gmail")!;
+    const { connectorReady } = await import("../src/shared/connectors");
+    expect(connectorReady(gmailCard, {})).toBe(false);
+    const gmail = serverFromConnector(gmailCard, "gmail", { clientId: "123.apps.googleusercontent.com", clientSecret: "GOCSPX-x" });
+    expect(gmail).toMatchObject({ url: "https://gmailmcp.googleapis.com/mcp/v1", oauth: true, enabled: true, oauthClientId: "123.apps.googleusercontent.com", oauthClientSecret: "GOCSPX-x" });
+    expect(gmail.oauthScope).toContain("gmail.readonly");
+    expect(normalizeMcpServer(gmail)).toEqual(gmail);
+    expect(serverFromConnector(CONNECTORS.find((c) => c.id === "slack")!, "slack", { clientId: "1.2" }).oauthCallbackPort).toBe(3118);
+    expect(new Set(CONNECTORS.map((c) => c.id)).size).toBe(CONNECTORS.length);
   });
 });

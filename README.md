@@ -224,20 +224,23 @@ The [release workflow](.github/workflows/release.yml) checks that the tag matche
 | Provider validation | [PROVIDER_VALIDATION.md](docs/PROVIDER_VALIDATION.md) |
 | Test results | [TEST_RESULTS.md](docs/TEST_RESULTS.md) |
 | Changelog | [CHANGELOG.md](CHANGELOG.md) |
+| Design system | [DESIGN_SYSTEM.md](docs/DESIGN_SYSTEM.md) |
+| MCP connections | [MCP_CONNECTIONS_PLAN.md](docs/MCP_CONNECTIONS_PLAN.md) |
 | Release checklist | [RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md) |
 | Roadmap | [IMPLEMENTATION_ROADMAP.md](docs/IMPLEMENTATION_ROADMAP.md) |
 | Third-party licenses | [THIRD_PARTY_LICENSES.md](docs/THIRD_PARTY_LICENSES.md) |
 
 <details>
-<summary><b>Audit and gate reports</b></summary>
+<summary><b>Audit and gate reports (archived in <code>docs/archive/</code>)</b></summary>
 
 | Report | Documents |
 |---|---|
-| Project audit | [PROJECT_AUDIT.md](docs/PROJECT_AUDIT.md) |
-| Stabilization & dependencies | [FINAL_STABILIZATION_AUDIT.md](docs/FINAL_STABILIZATION_AUDIT.md) · [GATE4_DEPENDENCY_AUDIT.md](docs/GATE4_DEPENDENCY_AUDIT.md) |
-| Gate 4G | [Audit](docs/GATE4G_AUDIT.md) · [Windows release](docs/WINDOWS_RELEASE_REPORT.md) · [REA runtime](docs/REA_RUNTIME_VALIDATION.md) · [CI](docs/CI_VALIDATION.md) · [Final report](docs/GATE4G_FINAL_REPORT.md) |
-| Gate 4I (FreeLLMAPI) | [Final report](docs/GATE4I_FINAL_REPORT.md) · [4I.1 final report](docs/GATE4I1_FINAL_REPORT.md) |
-| Gate 4J (providers, OpenCode) | [Final report](docs/GATE4J_FINAL_REPORT.md) |
+| Project audit | [PROJECT_AUDIT.md](docs/archive/PROJECT_AUDIT.md) |
+| Stabilization & dependencies | [FINAL_STABILIZATION_AUDIT.md](docs/archive/FINAL_STABILIZATION_AUDIT.md) · [GATE4_DEPENDENCY_AUDIT.md](docs/archive/GATE4_DEPENDENCY_AUDIT.md) |
+| Gate 4G | [Audit](docs/archive/GATE4G_AUDIT.md) · [Windows release](docs/archive/WINDOWS_RELEASE_REPORT.md) · [REA runtime](docs/archive/REA_RUNTIME_VALIDATION.md) · [CI](docs/archive/CI_VALIDATION.md) · [Final report](docs/archive/GATE4G_FINAL_REPORT.md) |
+| Gate 4I (FreeLLMAPI) | [Final report](docs/archive/GATE4I_FINAL_REPORT.md) · [4I.1 final report](docs/archive/GATE4I1_FINAL_REPORT.md) |
+| Gate 4J (providers, OpenCode) | [Final report](docs/archive/GATE4J_FINAL_REPORT.md) |
+| Gate 4L (UI) | [UI audit](docs/archive/GATE4L_UI_AUDIT.md) · [Final report](docs/archive/GATE4L_FINAL_REPORT.md) |
 
 </details>
 

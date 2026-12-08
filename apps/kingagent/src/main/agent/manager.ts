@@ -23,7 +23,8 @@ import { createProviderSession } from "./providers";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
-import { executeTool, toolSpecsFor, type DelegationHost } from "./tools";
+import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
+import type { ToolCall } from "./providers/types";
 import path from "node:path";
 import { tm } from "../i18n";
 
@@ -125,6 +126,27 @@ export class AgentManager {
     this.deps.sessions.save(record);
     this.live.set(record.id, { record, provider: null, providerFingerprint: "", abort: null, child });
     return record;
+  }
+
+  /**
+   * Run one built-in tool with the session's own current mode and permissions but rooted
+   * somewhere else (the orchestrator checks merged results in a temporary worktree). The
+   * normal policy and approval dialog apply; nothing is bypassed.
+   */
+  runToolIn(id: string, root: string, call: ToolCall, signal: AbortSignal): Promise<ToolOutcome> {
+    const l = this.get(id);
+    const eff = this.effective(l);
+    return executeTool(
+      call,
+      { root, mode: eff.mode, sessionId: l.record.id, permissions: eff.permissions, approvals: this.deps.approvals, log: this.deps.log, mcp: this.deps.mcp, signal },
+      [],
+    );
+  }
+
+  /** The policy's decision for writing one workspace-relative path with the session's current rights. */
+  decideWrite(id: string, relPath: string): "allow" | "ask" | "deny" {
+    const eff = this.effective(this.get(id));
+    return decide({ kind: "write", tool: "integrate", path: relPath }, eff.mode, eff.permissions).action;
   }
 
   /** Why the last run of a session ended, and its final assistant message. */

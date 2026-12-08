@@ -229,8 +229,20 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       isProviderUsable: (p) => !p.disabled && (p.kind === "claude-cli" || p.kind === "acp-agent" || p.authStyle === "none" || (p.kind === "anthropic" && !p.baseUrl) || Boolean(settings.getSecret(p.id))),
       worktreeBase: path.join(userData, "agent-worktrees"),
       requestApproval: async (r, signal) => {
-        const res = await approvals.request({ kind: "mcp", title: r.title, detail: r.detail, tool: "spawn_agent", args: r.args, mode: r.mode, sessionId: r.sessionId }, signal);
+        const res = await approvals.request(
+          { kind: r.kind ?? "mcp", title: r.title, detail: r.detail, ...(r.diff ? { diff: r.diff } : {}), ...(r.risk ? { risk: r.risk } : {}), ...(r.kind === "write" ? {} : { tool: "spawn_agent" }), args: r.args, mode: r.mode, sessionId: r.sessionId },
+          signal,
+        );
         return { approved: res.approved, feedback: res.feedback };
+      },
+      // Review/integration: check commands run through the normal command policy and approvals.
+      integration: {
+        stateDir: path.join(userData, "agent-checkpoints"),
+        decideWrite: (sessionId, rel) => agent.decideWrite(sessionId, rel),
+        runCommand: async (sessionId, command, cwd, signal) => {
+          const o = await agent.runToolIn(sessionId, cwd, { id: `verify-${Date.now()}`, name: "run_command", input: { command, reason: "Verify an agent's work before it is integrated." } }, signal);
+          return { status: o.status, content: o.content };
+        },
       },
     });
     const terminals = new TerminalManager(

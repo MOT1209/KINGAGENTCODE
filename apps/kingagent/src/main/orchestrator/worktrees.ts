@@ -82,6 +82,12 @@ export class WorktreeManager {
     return d.stdout;
   }
 
+  /** Diff of a branch against its base commit, from the main repository (works after the worktree is gone). */
+  async branchDiff(baseCommit: string, branch: string): Promise<string> {
+    const d = await runGit(this.repoRoot, ["diff", `${baseCommit}...${branch}`], { timeoutMs: 60_000 });
+    return d.stdout;
+  }
+
   /** Commit the agent's work on its branch (hooks stay off). Returns the new commit, or null when nothing changed. */
   async commitAll(ws: AgentWorkspace, message: string): Promise<string | null> {
     await runGit(ws.path, ["add", "-A"]);

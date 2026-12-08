@@ -1,6 +1,6 @@
 # Multi-agent orchestration (Gate 4N)
 
-Status: **phase 1 complete — engine wired into the agent loop; no UI yet.**
+Status: **phases 1–2 complete — engine, delegation, review/integration, checkpoints and report; no UI yet.**
 Everything is off by default (`Settings.agents.enabled = false`), so KingAgent behaves exactly as before.
 There is no settings screen yet: to try it, set `"agents": { "enabled": true }` in `settings.json` (userData).
 
@@ -28,11 +28,25 @@ The user's own session is the **main orchestrator**. When enabled (and the sessi
 - **Files:** tasks that declare the same file never run together (task graph + write locks); changes outside the declared files are reported as warnings.
 - **Cancel:** cancelling a primary cancels its subagents, aborts their sessions, drops queued requests and releases locks; stopping the main session stops everything.
 
-## Not done yet (phase 2–3)
-- Review/integration pipeline (merge agent branches into the user's workspace, run tests, security checks), checkpoints/rollback, final execution report. **Agent work stays on its branch; nothing is merged automatically.** Worktrees are not cleaned up automatically yet.
-- Persistence and recovery after an application restart (hierarchy and task graph are in memory; a restart drops running agents and their locks).
-- A planner step beyond what the main model decides itself; user-defined roles; per-agent model override UI.
-- Dashboard, hierarchy view, activity timeline, Agent Settings UI (the events exist: `Orchestrator.events()`), i18n for them.
+## Review and integration (main orchestrator only)
+Primary agents and subagents never merge; only the main orchestrator has `integrate_agent`, `list_checkpoints`, `checkpoint_diff`, `rollback_integration` and `final_report` (`orchestrator/integration.ts`). `integrate_agent` does, in order:
+1. refuse if the repository is mid-merge/rebase, the agent is not completed, changed nothing, or is read-only but changed files;
+2. policy check of every changed path (`decide`, a deny refuses);
+3. refuse if the user has uncommitted changes in any of those files (never overwritten);
+4. diff scan for credential-looking added lines and sensitive files (values are never echoed);
+5. **trial merge in a temporary worktree**: conflicts are reported and nothing is touched; the optional `verify_command` runs there through the normal command policy and approval dialog; a failing or denied check refuses the integration;
+6. **the user approves, always** (diff, check status and warnings shown; "NOT TESTED" if no check ran);
+7. checkpoint (`refs/kingagent/checkpoints/<id>` + record in `userData/agent-checkpoints`), then a `--no-ff` merge commit on the current branch; aborted and left unchanged if it fails or if HEAD / the user's files moved meanwhile;
+8. the check is repeated in the user's workspace; a failure is reported as failed and points to the rollback.
+
+Rollback is `git revert -m 1` of our merge commit (history kept, later work stays), needs the user's approval, and aborts cleanly if it would overwrite uncommitted changes. `final_report` returns the request, plan, agents/models, tasks, files, checks and their results, errors, approval/security events and one honest status (VERIFIED only when every integrated change has a recorded passing check; otherwise PARTIAL / NOT VERIFIED / FAILED), with implemented / tested / passed / failed / not tested / requires-user-action lists.
+
+Limits: the check runs in a fresh checkout of committed files, so it must work without installed dependencies (e.g. `npm ci && npm test`, which asks for approval as a high-risk command). Integrations of one run are serialized. Two agents that edited the same lines conflict at the second integration; resolving that is left to the orchestrator (for example, ask one agent to rework its change on top of the other).
+
+## Not done yet (phase 3)
+- Persistence and recovery after an application restart: the hierarchy and task graph are in memory (checkpoint records are on disk). A restart drops running agents, locks and the un-integrated worktrees' bookkeeping; leftover worktrees/branches (`kingagent/*`) must be cleaned by hand for now.
+- A separate planner step (the main model plans itself), user-defined roles, per-agent model override UI.
+- Dashboard, hierarchy view, activity timeline, Agent Settings UI (events exist: `Orchestrator.events()`), and their i18n (en/ar/de).
 - Subagents branch from the run's base commit, not from their primary's uncommitted work.
-- Cost estimates are not shown (no reliable pricing data wired in); token usage is real where the provider reports it.
-- Tested on Linux with unit tests and a scripted local model; nothing has run inside Electron on Windows 11.
+- Cost estimates are not shown (no reliable pricing data wired in); token usage is shown only where the provider reports it, else "Unavailable".
+- Tested on Linux with unit/integration tests, real git repositories and a scripted local model; nothing has run inside Electron on Windows 11.

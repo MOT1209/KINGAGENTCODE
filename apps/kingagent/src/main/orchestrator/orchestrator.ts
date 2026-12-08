@@ -11,6 +11,7 @@
  * Nothing here merges into the user's workspace: finished work stays on the agent's branch
  * for the main orchestrator to review (integration pipeline: next phase).
  */
+import fs from "node:fs";
 import { z } from "zod";
 import type { AgentEvent, ProviderConfig, SessionMode, Settings } from "../../shared/types";
 import { TASK_KINDS, effectiveSubagentCap, type AgentSettings, type TaskKind } from "../../shared/agents";
@@ -25,6 +26,7 @@ import { ModelRouter, NoModelAvailable, type Tier } from "./modelRouter";
 import { WorktreeManager, type AgentWorkspace } from "./worktrees";
 import { BUILTIN_ROLES, buildBrief, findRole, toolsFor } from "./roles";
 import { intersectTools } from "./permissionCeiling";
+import { CheckpointStore, Integrator, type CheckpointRecord, type IntegrationResult } from "./integration";
 
 /** What the orchestrator needs from AgentManager (which implements it as is). */
 export interface AgentRunner {
@@ -32,7 +34,7 @@ export interface AgentRunner {
   send(id: string, text: string): Promise<void>;
   cancel(id: string): void;
   lastRun(id: string): { reason: string | undefined; text: string };
-  load(id: string): { mode: SessionMode; projectPath: string; usage?: { input: number; output: number } };
+  load(id: string): { mode: SessionMode; projectPath: string; usage?: { input: number; output: number }; transcript: Array<{ kind: string; text?: string }> };
 }
 
 export type OrchestratorEventType =
@@ -48,6 +50,8 @@ export type OrchestratorEventType =
   | "retry"
   | "task-completed"
   | "task-failed"
+  | "integration"
+  | "rolled-back"
   | "cancelled"
   | "error";
 
@@ -85,7 +89,19 @@ export interface OrchestratorDeps {
   /** Base directory for agent worktrees (outside the project). */
   worktreeBase: string;
   /** Ask the user (Manual mode asks before an agent is started). */
-  requestApproval?: (req: { title: string; detail: string; sessionId: string; mode: SessionMode; args?: unknown }, signal: AbortSignal) => Promise<{ approved: boolean; feedback?: string }>;
+  requestApproval?: (
+    req: { title: string; detail: string; sessionId: string; mode: SessionMode; args?: unknown; kind?: "write" | "mcp"; diff?: string; risk?: "low" | "medium" | "high" },
+    signal: AbortSignal,
+  ) => Promise<{ approved: boolean; feedback?: string }>;
+  /** Review/integration pipeline. Without it the integration tools are not offered. */
+  integration?: {
+    /** Where checkpoint records are kept. */
+    stateDir: string;
+    /** Policy decision for writing a workspace-relative path with the main session's current rights. */
+    decideWrite: (sessionId: string, relPath: string) => "allow" | "ask" | "deny";
+    /** Run a check command through the normal command policy and approvals, rooted at `cwd`. */
+    runCommand: (sessionId: string, command: string, cwd: string, signal: AbortSignal) => Promise<{ status: "ok" | "error" | "denied"; content: string }>;
+  };
   onEvent?: (e: OrchestratorEvent) => void;
   /** Tests inject a clock and a scheduler sleep. */
   now?: () => string;
@@ -118,10 +134,16 @@ interface Run {
   agents: Map<string, AgentRt>;
   events: OrchestratorEvent[];
   waiters: Set<() => void>;
+  integrator?: Integrator;
+  /** Integrations and rollbacks of one run never overlap. */
+  integrationLock: Promise<unknown>;
 }
 
 const MAX_EVENTS = 2000;
+/** Delegation tools every orchestrating agent (main and primary) has. */
 const TOOL_NAMES = ["spawn_agent", "wait_agents", "agent_status", "cancel_agent", "agent_diff"] as const;
+/** Only the main orchestrator integrates, rolls back and reports: primaries and subagents never merge. */
+const MAIN_ONLY_TOOLS = ["integrate_agent", "list_checkpoints", "checkpoint_diff", "rollback_integration", "final_report"] as const;
 const DIFF_LIMIT = 20_000;
 
 const spawnSchema = z.object({
@@ -312,6 +334,7 @@ export class Orchestrator {
       agents: new Map(),
       events: [],
       waiters: new Set(),
+      integrationLock: Promise.resolve(),
     };
     const r = run;
     r.locks.setConflictListener((c) => this.emit(r, "conflict-detected", `${c.requester} wants ${c.path}, held by ${c.holder.agentId}.`, c.requester));
@@ -343,7 +366,7 @@ export class Orchestrator {
     return {
       specs,
       guidance,
-      handles: (name) => (TOOL_NAMES as readonly string[]).includes(name),
+      handles: (name) => (TOOL_NAMES as readonly string[]).includes(name) || (level === "main" && this.deps.integration !== undefined && (MAIN_ONLY_TOOLS as readonly string[]).includes(name)),
       call: async (name, input, signal) => {
         try {
           switch (name) {
@@ -364,6 +387,13 @@ export class Orchestrator {
               if (!this.isDescendant(run, callerId, id)) return err("You can only inspect agents you created.");
               return await this.toolDiff(run, id);
             }
+            case "integrate_agent":
+            case "list_checkpoints":
+            case "checkpoint_diff":
+            case "rollback_integration":
+            case "final_report":
+              if (callerId !== run.registry.mainId) return err("Only the main orchestrator can do this.");
+              return await this.mainOnlyTool(run, name, input, signal);
             default:
               return err(`Unknown tool ${name}.`);
           }
@@ -377,6 +407,35 @@ export class Orchestrator {
   }
 
   private specs(level: "main" | "primary"): ToolSpec[] {
+    const base = this.baseSpecs(level);
+    if (level !== "main" || !this.deps.integration) return base;
+    return [
+      ...base,
+      {
+        name: "integrate_agent",
+        description:
+          "Review and merge a COMPLETED agent's branch into the user's workspace. Order: conflict check by trial merge in a temporary workspace, optional check command run there (verify_command, e.g. the project's test command; it goes through the normal command approvals), security scan of the diff, then the USER approves, a checkpoint is saved, the merge is made, and the check is repeated in the workspace. Nothing is changed if any step fails. Without verify_command the result is reported as NOT TESTED. Integrate agents one at a time.",
+        inputSchema: { type: "object", properties: { id: { type: "string" }, verify_command: { type: "string", description: "Command that must pass on the merged result, e.g. 'npm test'." } }, required: ["id"] },
+        validatedLocally: true,
+      },
+      { name: "list_checkpoints", description: "Checkpoints of this run's integrations (what can be rolled back).", inputSchema: { type: "object", properties: {} }, validatedLocally: true },
+      { name: "checkpoint_diff", description: "What changed in the workspace since a checkpoint.", inputSchema: { type: "object", properties: { checkpoint_id: { type: "string" } }, required: ["checkpoint_id"] }, validatedLocally: true },
+      {
+        name: "rollback_integration",
+        description: "Undo an integration with a revert commit (history is kept). The user must approve. Refused if it would overwrite the user's uncommitted changes.",
+        inputSchema: { type: "object", properties: { checkpoint_id: { type: "string" } }, required: ["checkpoint_id"] },
+        validatedLocally: true,
+      },
+      {
+        name: "final_report",
+        description: "The structured execution report of this run: request, plan, agents and models, tasks, files, checks and their results, errors, approvals and an honest verification status. Use it as the basis of your final answer.",
+        inputSchema: { type: "object", properties: {} },
+        validatedLocally: true,
+      },
+    ];
+  }
+
+  private baseSpecs(level: "main" | "primary"): ToolSpec[] {
     const out: ToolSpec[] = [
       {
         name: "spawn_agent",
@@ -518,7 +577,8 @@ export class Orchestrator {
   private async toolDiff(run: Run, id: string) {
     const rt = run.agents.get(id);
     if (!rt?.workspace) return err("That agent has no workspace yet.");
-    const diff = await run.worktrees.diff(rt.workspace);
+    // After integration the worktree is removed; the branch still has the work.
+    const diff = fs.existsSync(rt.workspace.path) ? await run.worktrees.diff(rt.workspace) : await run.worktrees.branchDiff(rt.workspace.baseCommit, rt.workspace.branch);
     if (!diff.trim()) return ok("(no changes)");
     return ok(diff.length > DIFF_LIMIT ? `${diff.slice(0, DIFF_LIMIT)}\n… (diff truncated)` : diff);
   }
@@ -696,6 +756,148 @@ export class Orchestrator {
     this.emit(run, "task-failed", `${node.name}: ${message}`, rt.agentId, task.id);
     run.graph.refresh();
     this.pump(run);
+  }
+
+  /* ------------------------------------------------------------------ integration, checkpoints, report */
+
+  private store?: CheckpointStore;
+
+  private integratorFor(run: Run): Integrator {
+    if (run.integrator) return run.integrator;
+    const cfg = this.deps.integration!;
+    this.store ??= new CheckpointStore(cfg.stateDir);
+    const sessionId = run.mainSessionId;
+    run.integrator = new Integrator({
+      repoRoot: run.projectPath,
+      tempBase: this.deps.worktreeBase,
+      store: this.store,
+      decideWrite: (rel) => cfg.decideWrite(sessionId, rel),
+      requestApproval: async (req, signal) => {
+        if (!this.deps.requestApproval) return { approved: false, feedback: "No way to ask the user is available." };
+        return this.deps.requestApproval({ ...req, kind: "write", sessionId, mode: this.deps.runner.load(sessionId).mode }, signal);
+      },
+      runCommand: (command, cwd, signal) => cfg.runCommand(sessionId, command, cwd, signal),
+      now: this.now,
+    });
+    return run.integrator;
+  }
+
+  /** Run `fn` after earlier integrations/rollbacks of this run have finished. */
+  private serialized<T>(run: Run, fn: () => Promise<T>): Promise<T> {
+    const next = run.integrationLock.then(fn, fn);
+    run.integrationLock = next.catch(() => undefined);
+    return next;
+  }
+
+  private async mainOnlyTool(run: Run, name: string, input: unknown, signal: AbortSignal) {
+    const integrator = this.integratorFor(run);
+    switch (name) {
+      case "integrate_agent": {
+        const a = z.object({ id: z.string().min(1), verify_command: z.string().min(1).max(500).optional() }).parse(input);
+        const node = run.registry.get(a.id);
+        const rt = run.agents.get(a.id);
+        if (!node || !rt || node.level === "main") return err(`Unknown agent ${a.id}.`);
+        if (node.status !== "completed") return err(`Only a completed agent can be integrated; ${node.name} is ${node.status}.`);
+        if (!rt.workspace) return err("That agent has no workspace.");
+        const ws = rt.workspace;
+        const res = await this.serialized(run, async () => {
+          run.registry.setStatus(node.id, "reviewing");
+          this.emit(run, "integration", `Reviewing ${node.name}`, node.id, rt.taskId);
+          try {
+            return await integrator.integrate({ runId: run.id, agentId: node.id, agentName: node.name, taskId: rt.taskId, workspace: ws, ...(a.verify_command ? { verifyCommand: a.verify_command } : {}), readOnly: rt.readOnly }, signal);
+          } finally {
+            run.registry.setStatus(node.id, "completed");
+          }
+        });
+        this.afterIntegration(run, rt, node, res);
+        return { content: JSON.stringify(res, null, 1).slice(0, 20_000), isError: !res.ok };
+      }
+      case "list_checkpoints":
+        return ok(JSON.stringify(this.checkpoints(run), null, 1));
+      case "checkpoint_diff": {
+        const { checkpoint_id } = z.object({ checkpoint_id: z.string().min(1) }).parse(input);
+        if (!this.checkpoints(run).some((c) => c.id === checkpoint_id)) return err(`Unknown checkpoint ${checkpoint_id}.`);
+        const d = await integrator.compare(checkpoint_id);
+        return ok(!d?.trim() ? "(no changes since the checkpoint)" : d.length > DIFF_LIMIT ? `${d.slice(0, DIFF_LIMIT)}\n… (diff truncated)` : d);
+      }
+      case "rollback_integration": {
+        const { checkpoint_id } = z.object({ checkpoint_id: z.string().min(1) }).parse(input);
+        if (!this.checkpoints(run).some((c) => c.id === checkpoint_id)) return err(`Unknown checkpoint ${checkpoint_id}.`);
+        const res = await this.serialized(run, () => integrator.rollback(checkpoint_id, signal));
+        if (res.ok) this.emit(run, "rolled-back", res.message, res.checkpoint?.agentId);
+        return { content: JSON.stringify(res, null, 1).slice(0, 20_000), isError: !res.ok };
+      }
+      default:
+        return ok(JSON.stringify(this.finalReport(run.mainSessionId), null, 1).slice(0, 30_000));
+    }
+  }
+
+  private afterIntegration(run: Run, rt: AgentRt, node: AgentNode, res: IntegrationResult): void {
+    const c = res.checkpoint;
+    this.emit(run, "integration", `${node.name}: ${res.ok ? "integrated" : `not integrated (${res.stage})`}`, node.id, rt.taskId);
+    if (c) {
+      run.graph.setVerification(rt.taskId, c.trialVerify === "passed" && (c.afterVerify === "passed" || c.afterVerify === "not-run") && res.ok ? "passed" : c.trialVerify === "failed" || c.afterVerify === "failed" ? "failed" : "unverified");
+    }
+    if (res.integrated && rt.workspace) {
+      // The work is on the user's branch now; the temporary workspace is no longer needed (the agent branch stays for the record).
+      void run.worktrees.remove(run.id, node.id, false).catch(() => undefined);
+    }
+  }
+
+  checkpoints(run: Run): CheckpointRecord[] {
+    return this.store ? this.store.list(run.id) : this.deps.integration ? new CheckpointStore(this.deps.integration.stateDir).list(run.id) : [];
+  }
+
+  /**
+   * The execution report. Honest by construction: "verified" needs a recorded passing check on
+   * every integrated change; work that was never integrated or never checked is listed as such.
+   */
+  finalReport(mainSessionId: string) {
+    const run = this.runs.get(mainSessionId);
+    if (!run) return { error: "No multi-agent run in this session." };
+    const user = this.deps.runner.load(mainSessionId).transcript.find((i) => i.kind === "user");
+    const agents = run.registry.all().filter((n) => n.level !== "main");
+    const reports = this.reports(run);
+    const ckpts = this.checkpoints(run);
+    const integratedIds = new Set(ckpts.filter((c) => c.status === "integrated").map((c) => c.agentId));
+    const completed = agents.filter((n) => n.status === "completed");
+    const failed = agents.filter((n) => n.status === "failed");
+    const tests = ckpts.filter((c) => c.verifyCommand).map((c) => ({ checkpoint: c.id, agent: c.agentName, command: c.verifyCommand!, inTrialWorkspace: c.trialVerify, inWorkspaceAfterMerge: c.afterVerify }));
+    const integratedOk = ckpts.filter((c) => c.status === "integrated");
+    const allChecked = integratedOk.length > 0 && integratedOk.every((c) => c.trialVerify === "passed" && c.afterVerify === "passed");
+    const anyFailedCheck = ckpts.some((c) => c.trialVerify === "failed" || c.afterVerify === "failed");
+    const requiresUser: string[] = [];
+    for (const n of completed) if (!integratedIds.has(n.id)) requiresUser.push(`${n.name}: finished but not integrated (branch ${run.agents.get(n.id)?.workspace?.branch ?? "?"}).`);
+    for (const n of failed) requiresUser.push(`${n.name}: failed (${run.agents.get(n.id)?.report.error ?? n.error ?? "unknown"}).`);
+    for (const c of ckpts) if (c.status === "failed") requiresUser.push(`${c.agentName}: integration refused (${c.note ?? "see checkpoint"}).`);
+    for (const c of ckpts) if (c.status === "integrated" && c.afterVerify === "failed") requiresUser.push(`${c.agentName}: integrated, but the check failed afterwards; consider rollback ${c.id}.`);
+    const verification = anyFailedCheck ? "FAILED" : allChecked && requiresUser.length === 0 ? "VERIFIED" : integratedOk.length ? "PARTIAL: some changes are not tested or not integrated" : "NOT VERIFIED: nothing was integrated and tested";
+    const report = {
+      request: user?.text ?? "(unknown)",
+      plan: run.graph.all().map((t) => ({ id: t.id, kind: t.kind, description: t.description, dependsOn: t.dependsOn, files: t.files, state: t.state, verification: t.verification, attempts: t.attempts })),
+      agents: reports.map((r) => ({ name: r.name, role: r.role, level: r.level, status: r.status, provider: r.provider ?? "Unavailable", model: r.model ?? "Unavailable", tokens: r.tokens && r.tokens.input + r.tokens.output > 0 ? r.tokens : "Unavailable" })),
+      tasks: { ...run.graph.summary(), progress: run.graph.progress() },
+      filesChanged: [...new Set(reports.flatMap((r) => r.changedFiles ?? []))].sort(),
+      integratedFiles: [...new Set(integratedOk.flatMap((c) => c.files))].sort(),
+      tests,
+      errors: [...failed.map((n) => `${n.name}: ${run.agents.get(n.id)?.report.error ?? n.error ?? "failed"}`), ...run.events.filter((e) => e.type === "error").map((e) => e.detail)],
+      approvalsAndSecurity: {
+        approvalRequests: run.events.filter((e) => e.type === "approval-requested").length,
+        conflicts: run.events.filter((e) => e.type === "conflict-detected").map((e) => e.detail),
+        securityFindings: ckpts.flatMap((c) => c.findings.map((f) => `${c.agentName}: ${f}`)),
+        warnings: reports.flatMap((r) => (r.warnings ?? []).map((w) => `${r.name}: ${w}`)),
+      },
+      status: {
+        implemented: completed.map((n) => n.name),
+        tested: tests.map((x) => `${x.agent}: ${x.command}`),
+        passed: integratedOk.filter((c) => c.trialVerify === "passed").map((c) => c.agentName),
+        failed: [...failed.map((n) => n.name), ...ckpts.filter((c) => c.trialVerify === "failed" || c.afterVerify === "failed").map((c) => c.agentName)],
+        notTested: completed.filter((n) => !ckpts.some((c) => c.agentId === n.id && c.trialVerify === "passed")).map((n) => n.name),
+        requiresUserAction: requiresUser,
+      },
+      finalVerification: verification,
+    };
+    return report;
   }
 
   /** Cancel an agent and everything below it: runs stop, queued requests drop, locks are released. */

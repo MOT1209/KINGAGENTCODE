@@ -105,14 +105,91 @@ function setup(decide: (req: ApprovalRequest) => boolean, agents: Record<string,
     isProviderUsable: (p) => p.id === "ollama",
     worktreeBase: path.join(dir, "worktrees"),
     requestApproval: async (r, signal) => {
-      const res = await approvals.request({ kind: "mcp", title: r.title, detail: r.detail, tool: "spawn_agent", args: r.args, mode: r.mode, sessionId: r.sessionId }, signal);
+      const res = await approvals.request(
+        { kind: r.kind ?? "mcp", title: r.title, detail: r.detail, ...(r.diff ? { diff: r.diff } : {}), ...(r.risk ? { risk: r.risk } : {}), ...(r.kind === "write" ? {} : { tool: "spawn_agent" }), args: r.args, mode: r.mode, sessionId: r.sessionId },
+        signal,
+      );
       return { approved: res.approved, feedback: res.feedback };
+    },
+    integration: {
+      stateDir: path.join(dir, "checkpoints"),
+      decideWrite: (sid, rel) => agent.decideWrite(sid, rel),
+      runCommand: async (sid, command, cwd, signal) => {
+        const o = await agent.runToolIn(sid, cwd, { id: "verify", name: "run_command", input: { command, reason: "verify" } }, signal);
+        return { status: o.status, content: o.content };
+      },
     },
   });
   return { agent, orc: holder.orc, asked, events, settings };
 }
 
 describe("multi-agent end to end", () => {
+  it("integrates with a REAL check: trial workspace, normal command approval, user approval, merge", async () => {
+    // a project check that only passes when the greeting was changed by the agent
+    fs.writeFileSync(path.join(project, "check.js"), 'const g = require("./src/greet");\nif (g() !== "Hello agent") { console.error("FAIL " + g()); process.exit(1); }\nconsole.log("PASS");\n');
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "add check");
+    handler = (r) => {
+      if (isChild(r)) {
+        return toolResults(r).length === 0
+          ? { call: { name: "edit_file", args: { path: "src/greet.js", old_string: '"Hello"', new_string: '"Hello agent"' } } }
+          : { text: "done" };
+      }
+      const n = toolResults(r).length;
+      const spawned = n > 0 ? (JSON.parse(toolResults(r)[0]!.content ?? "{}") as { agentId?: string }) : {};
+      if (n === 0) return { call: { name: "spawn_agent", args: { name: "greeter", role: "coding", task: "Change the greeting to Hello agent.", files: ["src/greet.js"] } } };
+      if (n === 1) return { call: { name: "wait_agents", args: {} } };
+      if (n === 2) return { call: { name: "integrate_agent", args: { id: spawned.agentId, verify_command: "node check.js" } } };
+      return { text: `FINAL ${toolResults(r).at(-1)!.content}` };
+    };
+    const t = setup(() => true);
+    const main = t.agent.create(project, "acceptEdits");
+    await t.agent.send(main.id, "Change the greeting and integrate it.");
+
+    // the check ran as a normal command approval, inside the temporary trial workspace and then in the project
+    const cmdAsks = t.asked.filter((a) => a.kind === "command");
+    expect(cmdAsks.map((a) => a.command)).toEqual(["node check.js", "node check.js"]);
+    expect(cmdAsks[0]!.cwd).toContain("_trial");
+    expect(cmdAsks[1]!.cwd).toBe(project);
+    // the user approved the integration itself, with the diff
+    const integ = t.asked.find((a) => a.title.startsWith("Integrate agent"))!;
+    expect(integ.kind).toBe("write");
+    expect(integ.diff).toContain("+module.exports = () => \"Hello agent\"");
+    // the result: merged into the project, history has a merge commit, and the model saw the structured result
+    expect(fs.readFileSync(path.join(project, "src", "greet.js"), "utf8")).toContain("Hello agent");
+    expect(git(project, "log", "-1", "--format=%s")).toContain("KingAgent: integrate greeter");
+    const last = t.agent.load(main.id).transcript.filter((i) => i.kind === "assistant").at(-1) as { text: string };
+    expect(last.text).toContain('"ok": true');
+    expect(last.text).toContain("Checks passed on the merged result");
+  });
+
+  it("a check that fails in the trial workspace stops the integration and leaves the project untouched", async () => {
+    fs.writeFileSync(path.join(project, "check.js"), 'console.error("always fails"); process.exit(1);\n');
+    git(project, "add", "-A");
+    git(project, "commit", "-q", "-m", "failing check");
+    const head = git(project, "rev-parse", "HEAD");
+    handler = (r) => {
+      if (isChild(r)) {
+        return toolResults(r).length === 0 ? { call: { name: "edit_file", args: { path: "src/greet.js", old_string: '"Hello"', new_string: '"Hi"' } } } : { text: "done" };
+      }
+      const n = toolResults(r).length;
+      const spawned = n > 0 ? (JSON.parse(toolResults(r)[0]!.content ?? "{}") as { agentId?: string }) : {};
+      if (n === 0) return { call: { name: "spawn_agent", args: { name: "g", role: "coding", task: "Say Hi." } } };
+      if (n === 1) return { call: { name: "wait_agents", args: {} } };
+      if (n === 2) return { call: { name: "integrate_agent", args: { id: spawned.agentId, verify_command: "node check.js" } } };
+      return { text: `FINAL ${toolResults(r).at(-1)!.content}` };
+    };
+    const t = setup(() => true);
+    const main = t.agent.create(project, "acceptEdits");
+    await t.agent.send(main.id, "go");
+    expect(git(project, "rev-parse", "HEAD")).toBe(head);
+    expect(fs.readFileSync(path.join(project, "src", "greet.js"), "utf8")).toContain('"Hello"');
+    expect(t.asked.some((a) => a.title.startsWith("Integrate agent"))).toBe(false); // the user is not asked to merge something that failed its check
+    const last = t.agent.load(main.id).transcript.filter((i) => i.kind === "assistant").at(-1) as { text: string };
+    expect(last.text).toContain('"stage": "verify"');
+    expect(last.text).toContain("always fails");
+  });
+
   it("the main model delegates, the agent edits in its worktree, and the main model reads the report", async () => {
     handler = (r) => {
       if (isChild(r)) {

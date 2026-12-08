@@ -50,7 +50,7 @@ class FakeRunner implements AgentRunner {
   }
   load(id: string) {
     const s = this.sessions.get(id)!;
-    return { mode: s.mode, projectPath: s.projectPath, usage: { input: 10, output: 5 } };
+    return { mode: s.mode, projectPath: s.projectPath, usage: { input: 10, output: 5 }, transcript: s.spec ? [] : [{ kind: "user", text: "Please build the feature" }] };
   }
 }
 
@@ -59,7 +59,7 @@ afterEach(() => {
   for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
 });
 
-function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEdits") {
+function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEdits", withIntegration = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ka-orc-"));
   dirs.push(root);
   const repo = path.join(root, "repo");
@@ -78,8 +78,22 @@ function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEd
   const runner = new FakeRunner("main", repo, mode);
   const events: string[] = [];
   const approvals: string[] = [];
+  const commands: Array<{ command: string; cwd: string }> = [];
+  const verify = { status: "ok" as "ok" | "error" | "denied" };
   const orc = new Orchestrator({
     runner,
+    ...(withIntegration
+      ? {
+          integration: {
+            stateDir: path.join(root, "ckpt"),
+            decideWrite: () => "allow" as const,
+            runCommand: async (_s: string, command: string, cwd: string) => {
+              commands.push({ command, cwd });
+              return { status: verify.status, content: verify.status === "ok" ? "PASS" : "1 test failed" };
+            },
+          },
+        }
+      : {}),
     getSettings: () => settings,
     worktreeBase: path.join(root, "wt"),
     onEvent: (e) => events.push(e.type),
@@ -98,7 +112,7 @@ function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEd
     const r = await call(h, "wait_agents", { ids });
     return JSON.parse(r.content) as { pending: number; reports: Array<Record<string, unknown> & { agentId: string; status: string; changedFiles?: string[]; warnings?: string[]; error?: string; model?: string; provider?: string }> };
   };
-  return { root, repo, runner, orc, events, approvals, host, call, spawn, wait, setSettings: (s: Settings) => (settings = s), settings: () => settings };
+  return { root, repo, runner, orc, events, approvals, commands, verify, host, call, spawn, wait, setSettings: (s: Settings) => (settings = s), settings: () => settings };
 }
 
 describe("Orchestrator", () => {
@@ -426,5 +440,161 @@ describe("Orchestrator", () => {
     let ran = false;
     await t.orc.turnGate({ sessionId: "x", providerId: "mid" }, async () => (ran = true), new AbortController().signal);
     expect(ran).toBe(true);
+  });
+
+  describe("review, integration and report", () => {
+    const edit = (file: string, text: string): Script => ({ workspace }) => {
+      fs.writeFileSync(path.join(workspace, file), text);
+    };
+
+    it("only the main orchestrator is offered the integration tools, and only when the pipeline is configured", async () => {
+      const without = setup();
+      expect(without.host().specs.map((s) => s.name)).not.toContain("integrate_agent");
+      const t = setup({}, "acceptEdits", true);
+      const names = t.host().specs.map((s) => s.name);
+      expect(names).toEqual(expect.arrayContaining(["integrate_agent", "list_checkpoints", "checkpoint_diff", "rollback_integration", "final_report"]));
+      // a primary has the delegation tools but can neither integrate nor roll back
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      t.runner.script = () => gate;
+      const p = await t.spawn(t.host(), { name: "p", role: "coding", task: "x" });
+      await vi.waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
+      const ps = [...t.runner.sessions.entries()].find(([, x]) => x.spec?.agent.name === "p")!;
+      const ph = t.orc.delegation(ps[0])!;
+      expect(ph.specs.map((s) => s.name)).not.toContain("integrate_agent");
+      expect(ph.handles("integrate_agent")).toBe(false);
+      expect(ps[1].spec!.allowedTools).not.toContain("integrate_agent");
+      expect(ps[1].spec!.allowedTools).not.toContain("rollback_integration");
+      release();
+      await t.wait(t.host(), [p.json!.agentId]);
+    });
+
+    it("integrates a completed agent after a passing check, keeps working diff access, and the report says VERIFIED", async () => {
+      const t = setup({}, "acceptEdits", true);
+      t.runner.script = edit("a.txt", "from agent\n");
+      const h = t.host();
+      const a = await t.spawn(h, { name: "coder", role: "coding", task: "edit a", files: ["a.txt"] });
+      await t.wait(h);
+      const r = await t.call(h, "integrate_agent", { id: a.json!.agentId, verify_command: "npm test" });
+      const res = JSON.parse(r.content) as { ok: boolean; message: string; checkpoint: { id: string; status: string } };
+      expect(r.isError).toBe(false);
+      expect(res.ok).toBe(true);
+      expect(fs.readFileSync(path.join(t.repo, "a.txt"), "utf8")).toBe("from agent\n");
+      expect(t.commands.map((c) => c.command)).toEqual(["npm test", "npm test"]);
+      expect(t.approvals).toContain('Integrate agent "coder" into your workspace');
+      const run = t.orc.runFor("main")!;
+      expect(run.graph.require(run.agents.get(a.json!.agentId)!.taskId).verification).toBe("passed");
+      expect(run.registry.get(a.json!.agentId)!.status).toBe("completed");
+      // the agent's temporary workspace is gone but its work can still be inspected
+      await vi.waitFor(() => expect(fs.existsSync(run.agents.get(a.json!.agentId)!.workspace!.path)).toBe(false));
+      expect((await t.call(h, "agent_diff", { id: a.json!.agentId })).content).toContain("+from agent");
+      const listed = JSON.parse((await t.call(h, "list_checkpoints", {})).content) as Array<{ id: string }>;
+      expect(listed.map((c) => c.id)).toEqual([res.checkpoint.id]);
+      const rep = JSON.parse((await t.call(h, "final_report", {})).content) as Record<string, any>;
+      expect(rep.request).toBe("Please build the feature");
+      expect(rep.finalVerification).toBe("VERIFIED");
+      expect(rep.integratedFiles).toEqual(["a.txt"]);
+      expect(rep.status.passed).toEqual(["coder"]);
+      expect(rep.status.requiresUserAction).toEqual([]);
+      expect(rep.tests[0]).toMatchObject({ command: "npm test", inTrialWorkspace: "passed", inWorkspaceAfterMerge: "passed" });
+      expect(rep.agents[0]).toMatchObject({ name: "coder", provider: expect.any(String), model: expect.any(String) });
+      expect(t.events).toEqual(expect.arrayContaining(["integration"]));
+    });
+
+    it("refuses to integrate an unfinished agent and one it does not know", async () => {
+      const t = setup({}, "acceptEdits", true);
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      t.runner.script = () => gate;
+      const h = t.host();
+      const a = await t.spawn(h, { name: "slow", role: "coding", task: "x" });
+      await vi.waitFor(() => expect(t.orc.runFor("main")!.registry.get(a.json!.agentId)!.status).toBe("running"));
+      expect((await t.call(h, "integrate_agent", { id: a.json!.agentId })).content).toMatch(/Only a completed agent/);
+      expect((await t.call(h, "integrate_agent", { id: "agent-nope" })).content).toMatch(/Unknown agent/);
+      release();
+      await t.wait(h);
+    });
+
+    it("without a check command the work is merged but reported NOT TESTED, never verified", async () => {
+      const t = setup({}, "acceptEdits", true);
+      t.runner.script = edit("new.txt", "x\n");
+      const h = t.host();
+      const a = await t.spawn(h, { name: "w", role: "coding", task: "add file" });
+      await t.wait(h);
+      const r = JSON.parse((await t.call(h, "integrate_agent", { id: a.json!.agentId })).content) as { message: string };
+      expect(r.message).toContain("NOT TESTED");
+      const rep = JSON.parse((await t.call(h, "final_report", {})).content) as Record<string, any>;
+      expect(rep.finalVerification).toMatch(/^PARTIAL/);
+      expect(rep.status.notTested).toEqual(["w"]);
+      expect(rep.status.passed).toEqual([]);
+      const run = t.orc.runFor("main")!;
+      expect(run.graph.require(run.agents.get(a.json!.agentId)!.taskId).verification).toBe("unverified");
+    });
+
+    it("a failing check blocks the merge and the report says FAILED and what the user must do", async () => {
+      const t = setup({}, "acceptEdits", true);
+      t.verify.status = "error";
+      t.runner.script = edit("a.txt", "broken\n");
+      const h = t.host();
+      const a = await t.spawn(h, { name: "bad", role: "coding", task: "break it", files: ["a.txt"] });
+      await t.wait(h);
+      const r = await t.call(h, "integrate_agent", { id: a.json!.agentId, verify_command: "npm test" });
+      expect(r.isError).toBe(true);
+      expect(fs.readFileSync(path.join(t.repo, "a.txt"), "utf8")).toBe("one\n");
+      const run = t.orc.runFor("main")!;
+      expect(run.graph.require(run.agents.get(a.json!.agentId)!.taskId).verification).toBe("failed");
+      const rep = JSON.parse((await t.call(h, "final_report", {})).content) as Record<string, any>;
+      expect(rep.finalVerification).toBe("FAILED");
+      expect(rep.status.failed).toContain("bad");
+      expect(rep.status.requiresUserAction.join("\n")).toMatch(/integration refused/);
+    });
+
+    it("two agents that edited the same file: the first integrates, the second is refused with the conflict and nothing is overwritten", async () => {
+      const t = setup({ executionMode: "sequential" }, "acceptEdits", true);
+      t.runner.script = ({ spec, workspace }) => {
+        fs.writeFileSync(path.join(workspace, "a.txt"), `${spec.agent.name} version\n`);
+      };
+      const h = t.host();
+      const a = await t.spawn(h, { name: "first", role: "coding", task: "edit a (1)", files: ["a.txt"] });
+      const b = await t.spawn(h, { name: "second", role: "coding", task: "edit a (2)", files: ["a.txt"] });
+      await t.wait(h);
+      const ra = await t.call(h, "integrate_agent", { id: a.json!.agentId, verify_command: "t" });
+      expect(ra.isError).toBe(false);
+      const rb = await t.call(h, "integrate_agent", { id: b.json!.agentId, verify_command: "t" });
+      expect(rb.isError).toBe(true);
+      const res = JSON.parse(rb.content) as { stage: string; conflicts: string[] };
+      expect(res.stage).toBe("conflict");
+      expect(res.conflicts).toEqual(["a.txt"]);
+      expect(fs.readFileSync(path.join(t.repo, "a.txt"), "utf8")).toBe("first version\n");
+    });
+
+    it("rolls an integration back through the tool, after the user approves", async () => {
+      const t = setup({}, "acceptEdits", true);
+      t.runner.script = edit("a.txt", "agent\n");
+      const h = t.host();
+      const a = await t.spawn(h, { name: "c", role: "coding", task: "edit" });
+      await t.wait(h);
+      const res = JSON.parse((await t.call(h, "integrate_agent", { id: a.json!.agentId })).content) as { checkpoint: { id: string } };
+      const diff = (await t.call(h, "checkpoint_diff", { checkpoint_id: res.checkpoint.id })).content;
+      expect(diff).toContain("+agent");
+      const rb = await t.call(h, "rollback_integration", { checkpoint_id: res.checkpoint.id });
+      expect(rb.isError).toBe(false);
+      expect(fs.readFileSync(path.join(t.repo, "a.txt"), "utf8")).toBe("one\n");
+      expect(t.events).toContain("rolled-back");
+      expect((await t.call(h, "rollback_integration", { checkpoint_id: "ckpt-nope" })).content).toMatch(/Unknown checkpoint/);
+    });
+
+    it("final_report works with nothing integrated and says so", async () => {
+      const t = setup({}, "acceptEdits", true);
+      t.runner.script = edit("a.txt", "x\n");
+      const h = t.host();
+      await t.spawn(h, { name: "c", role: "coding", task: "edit" });
+      await t.wait(h);
+      const rep = JSON.parse((await t.call(h, "final_report", {})).content) as Record<string, any>;
+      expect(rep.finalVerification).toMatch(/^NOT VERIFIED/);
+      expect(rep.status.requiresUserAction[0]).toMatch(/finished but not integrated/);
+      expect(rep.filesChanged).toEqual(["a.txt"]);
+      expect(rep.integratedFiles).toEqual([]);
+    });
   });
 });

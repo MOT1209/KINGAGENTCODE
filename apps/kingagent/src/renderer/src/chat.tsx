@@ -116,7 +116,7 @@ export function ChatPanel(p: ChatPanelProps) {
   const { t } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const items = p.session?.transcript ?? [];
+  const items = useMemo(() => p.session?.transcript ?? [], [p.session?.transcript]);
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;

@@ -1,0 +1,22 @@
+# Weekly dependency update pull requests. CI must pass before any of them is merged.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /apps/kingagent
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      # Small, related updates in one PR each.
+      dev-tooling:
+        dependency-type: development
+        update-types: [minor, patch]
+    ignore:
+      # Pinned on purpose (see docs/SECURITY_REVIEW.md §7): updated by hand after REA testing.
+      - dependency-name: rea-agents
+      - dependency-name: "@lydell/node-pty"
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5

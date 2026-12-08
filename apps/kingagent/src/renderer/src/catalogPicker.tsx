@@ -136,7 +136,7 @@ export function CatalogPicker({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [provider.id, provider.baseUrl, provider.kind]);
 
-  const models = view?.models ?? [];
+  const models = useMemo(() => view?.models ?? [], [view]);
   const owners = useMemo(() => catalogOwners(models), [models]);
   const list = useMemo(() => filterCatalog(models, { filter, text: query, owner }), [models, filter, query, owner]);
   const freeCount = useMemo(() => findFreeModels(models).length, [models]);

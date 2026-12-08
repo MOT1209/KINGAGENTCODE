@@ -14,7 +14,7 @@ import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
 import type { ToolLog } from "../toolLog";
-import { summarizeProject } from "../workspace";
+import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
 import { buildSystemPrompt } from "./systemPrompt";
@@ -232,6 +232,7 @@ export class AgentManager {
       const provider = this.ensureProvider(l);
       provider.addUserMessage(text);
       const summary = await summarizeProject(l.record.projectPath);
+      const instructions = await readProjectInstructions(l.record.projectPath);
 
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
@@ -252,6 +253,7 @@ export class AgentManager {
         const system = buildSystemPrompt({
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
+          instructions,
           mode: l.record.mode,
           reaAvailable: mcpTools.some((t) => t.serverId === REA_SERVER_ID),
           runsOwnTools: provider.runsOwnTools,

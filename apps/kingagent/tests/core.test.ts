@@ -383,3 +383,76 @@ describe("REA integration", () => {
     expect(buildSystemPrompt({ ...base, mode: "plan", reaAvailable: false })).toContain("Plan mode");
   });
 });
+
+describe("session list", () => {
+  it("lists sessions from small meta files and rebuilds missing or outdated ones", async () => {
+    const { SessionStore } = await import("../src/main/sessions");
+    const sdir = fs.mkdtempSync(path.join(os.tmpdir(), "kingagent-sessions-"));
+    try {
+      const store = new SessionStore(sdir);
+      const a = store.create("C:/proj/A", "p", "build");
+      const b = store.create("C:/proj/B", "p", "plan");
+      a.title = "First";
+      a.transcript.push({ kind: "user", text: "x".repeat(100_000), at: a.createdAt });
+      store.save(a);
+      expect(fs.existsSync(path.join(sdir, `${a.id}.meta.json`))).toBe(true);
+      expect(fs.statSync(path.join(sdir, `${a.id}.meta.json`)).size).toBeLessThan(1_000);
+
+      expect(store.list("c:/proj/a").map((m) => m.title)).toEqual(["First"]);
+      expect(store.list().map((m) => m.id).sort()).toEqual([a.id, b.id].sort());
+      expect(Object.keys(store.list("C:/proj/A")[0]!)).not.toContain("transcript");
+
+      // A session from before meta files existed is listed and gets one.
+      fs.rmSync(path.join(sdir, `${b.id}.meta.json`));
+      expect(store.list("C:/proj/B").map((m) => m.id)).toEqual([b.id]);
+      expect(fs.existsSync(path.join(sdir, `${b.id}.meta.json`))).toBe(true);
+
+      // A meta file older than its session file (crash between the two writes) is not trusted.
+      const metaPath = path.join(sdir, `${a.id}.meta.json`);
+      const old = new Date(Date.now() - 60_000);
+      fs.writeFileSync(metaPath, JSON.stringify({ ...store.list("C:/proj/A")[0], title: "Stale" }));
+      fs.utimesSync(metaPath, old, old);
+      expect(store.list("C:/proj/A").map((m) => m.title)).toEqual(["First"]);
+
+      store.delete(a.id);
+      expect(fs.existsSync(metaPath)).toBe(false);
+      expect(store.list().map((m) => m.id)).toEqual([b.id]);
+    } finally {
+      fs.rmSync(sdir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("project instructions (AGENTS.md)", () => {
+  it("reads AGENTS.md, KINGAGENT.md and CLAUDE.md from the root into the system prompt", async () => {
+    const { readProjectInstructions, INSTRUCTIONS_LIMIT } = await import("../src/main/workspace");
+    const pdir = fs.mkdtempSync(path.join(os.tmpdir(), "kingagent-instr-"));
+    try {
+      expect(await readProjectInstructions(pdir)).toEqual([]);
+      fs.writeFileSync(path.join(pdir, "AGENTS.md"), "\uFEFF# Rules\nRun `npm test` before reporting.\n");
+      fs.writeFileSync(path.join(pdir, "CLAUDE.md"), "Use tabs.");
+      fs.mkdirSync(path.join(pdir, "AGENTS.md.d"));
+      const found = await readProjectInstructions(pdir);
+      expect(found.map((f) => f.file)).toEqual(["AGENTS.md", "CLAUDE.md"]);
+      expect(found[0]!.text.startsWith("# Rules")).toBe(true);
+
+      const summary = await summarizeProject(pdir);
+      const prompt = buildSystemPrompt({ summary, mode: "build", reaAvailable: false, runsOwnTools: false, platform: "win32", instructions: found });
+      expect(prompt).toContain("## Project instructions");
+      expect(prompt).toContain("### AGENTS.md\n# Rules\nRun `npm test` before reporting.");
+      expect(prompt).toContain("### CLAUDE.md\nUse tabs.");
+      expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Project instructions"));
+      expect(buildSystemPrompt({ summary, mode: "build", reaAvailable: false, runsOwnTools: false, platform: "win32" })).not.toContain("Project instructions");
+
+      // Long files are cut at the shared limit; non-UTF-8 files are skipped.
+      fs.writeFileSync(path.join(pdir, "AGENTS.md"), "a".repeat(INSTRUCTIONS_LIMIT + 500));
+      fs.writeFileSync(path.join(pdir, "KINGAGENT.md"), Buffer.from([0xc7, 0xe1, 0x0a]));
+      const capped = await readProjectInstructions(pdir);
+      expect(capped).toHaveLength(1);
+      expect(capped[0]).toMatchObject({ file: "AGENTS.md", truncated: true });
+      expect(capped[0]!.text).toHaveLength(INSTRUCTIONS_LIMIT);
+    } finally {
+      fs.rmSync(pdir, { recursive: true, force: true });
+    }
+  });
+});

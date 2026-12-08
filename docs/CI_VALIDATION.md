@@ -29,7 +29,11 @@ Not in CI by design: the live provider tests (`providers.live.test.ts`, need cre
 | Step 4 `npm ci` | not re-run locally in Gate 4G (≈17 min on this connection); clean-clone `npm ci` passed in Gate 4A | PASS (historical) |
 | **Workflow run on GitHub Actions** | run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on push of `d529471` (pushed with the owner's authorization), `windows-latest`, 2026-12-06 15:33–15:35 UTC: **all 9 steps succeeded**. `npm ci`: 475 packages in 51 s. Default tests: **108 — 100 passed, 8 skipped** (4 live-provider + 4 REA runtime, opt-in). REA runtime step: **4 passed**. (Counts before the Phase 9 correction removed 2 unit tests.) | **PASS** |
 
-## 3. Lint (ESLint) — evaluated, not added
+## 3. Lint (ESLint) — added in 0.4
+
+`apps/kingagent/eslint.config.mjs`, run by `npm run lint` and in CI. The notes below record the earlier Gate 4G evaluation.
+
+### Gate 4G evaluation (historical)
 
 - No lint configuration exists. TypeScript runs with `strict: true` and `noUnusedLocals: true`, which already catches unused code and most type errors.
 - Adding ESLint needs at least `eslint`, `typescript-eslint` and `eslint-plugin-react-hooks` as new devDependencies and a lockfile update, and a first run would likely require many unrelated edits. The gate rules ask not to add unnecessary dependencies or start a large lint migration.

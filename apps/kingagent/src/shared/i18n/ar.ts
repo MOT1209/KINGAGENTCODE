@@ -745,4 +745,5 @@ export const ar: Record<keyof typeof en, string> = {
   "main.settings.noEncryption": "تشفير بيانات الاعتماد في النظام غير متاح؛ لن يُحفظ المفتاح كنص صريح.",
   "main.terminal.noPty": "تعذّر تحميل واجهة الطرفية (node-pty) على هذا النظام.",
   "main.mcp.exited": "انتهت عملية الخادم.",
+  "main.mcp.reconnecting": "توقفت عملية الخادم. تجري إعادة الاتصال تلقائياً (المحاولة {attempt} من {total})…",
 };

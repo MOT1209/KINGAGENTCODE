@@ -12,13 +12,14 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 | Agent-driven REA analysis | Not verified with a real model. REA itself was verified in the installed app: start, 274 tools, PE analysis, invalid input, crash + restart, no orphan processes (`REA_RUNTIME_VALIDATION.md`). |
 | Installed application (from the NSIS installer) | Verified in Gate 4F: install, upgrade install, launch, REA, terminal, approvals, Gemini task, session restore, uninstall. Driven through the DevTools protocol, not by hand. |
 | Frida-based REA tools | Verified: device/process listing and attach + inline script + session close on a test process. Not verified: spawn mode, `instrument_with_frida`, remote devices. |
-| ESLint | Not configured (evaluated in Gate 4G, deferred — `CI_VALIDATION.md` §3). CI runs typecheck, tests, build and REA runtime tests on Windows. |
+| ESLint | Configured since 0.4 (`eslint.config.mjs`: recommended + typescript-eslint, floating promises, React hooks); CI runs `npm run lint` with typecheck, tests, build and REA runtime tests on Windows. CodeQL scans the code on every pull request. |
 | UI automation | No test framework; live UI checks were done manually through the DevTools protocol. |
 
 ## Functional limitations
 
 - **Context management:** long sessions shorten the oldest tool outputs at 70 % of the provider's context limit — except Anthropic with adaptive thinking, whose history cannot be edited safely; those sessions rely on the 1M-token context.
-- **MCP servers** do not reconnect automatically after a crash; use Restart in the MCP panel.
+- **MCP servers** (since 0.4) reconnect automatically after a crash, up to 3 times (after 2, 5 and 15 s); a server that ran for 5 minutes gets all attempts again. After that, or if it fails to start at all, use Restart in the MCP panel. A tool call that was running when the server crashed fails and is not retried.
+- **Project instructions** (since 0.4): `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are added to the agent's system prompt (16,000 characters together at most; non-UTF-8 files are skipped). They come from the project, so a repository you do not trust can use them to steer the agent; approvals still apply to every change and command.
 - **Claude Code CLI provider** bypasses KingAgent's approval dialogs (Claude Code's own permission mode applies).
 - **Model IDs** in the provider catalog are researched suggestions (December 2026) and change often; use "Fetch models".
 - **Coding-plan subscriptions** (Z.ai, Kimi, Alibaba, BytePlus) may forbid third-party clients; KingAgent shows the terms but cannot enforce them.

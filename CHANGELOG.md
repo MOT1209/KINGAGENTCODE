@@ -2,6 +2,16 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
+## [Unreleased]
+
+### Added
+- **Project instructions:** `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are given to the agent (up to 16,000 characters together).
+- **MCP servers reconnect automatically** after a crash (up to 3 attempts after 2, 5 and 15 s).
+- **ESLint** (`npm run lint`) in CI, **CodeQL** code scanning and **Dependabot** updates for npm and GitHub Actions.
+
+### Changed
+- The session list reads a small `<id>.meta.json` per session instead of every full transcript, so it stays fast with many long sessions. Older sessions get their meta file on first listing.
+
 ## [0.3.2] — 2026-12-08
 
 ### Security

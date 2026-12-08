@@ -743,4 +743,5 @@ export const en = {
   "main.settings.noEncryption": "OS credential encryption is unavailable; refusing to store the key in plain text.",
   "main.terminal.noPty": "The terminal backend (node-pty) could not be loaded on this system.",
   "main.mcp.exited": "Server process exited.",
+  "main.mcp.reconnecting": "Server process exited. Reconnecting automatically (attempt {attempt} of {total})…",
 } as const;

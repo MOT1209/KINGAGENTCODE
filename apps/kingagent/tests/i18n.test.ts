@@ -75,8 +75,10 @@ describe("language and appearance settings", () => {
       language: "ar",
       agentLanguage: "en",
       fontScale: 1.1,
-      defaultSessionMode: "build",
+      // "build" from before 0.4 becomes "manual", which asks exactly as "build" did.
+      defaultSessionMode: "manual",
     });
+    for (const m of ["auto", "acceptEdits", "plan", "manual"] as const) expect(normalizeSettings({ defaultSessionMode: m }).defaultSessionMode).toBe(m);
     const bad = normalizeSettings({ language: "fr", agentLanguage: 3, fontScale: "big", defaultSessionMode: "yolo" } as never);
     expect(bad).toMatchObject({ language: "system", agentLanguage: "auto", fontScale: 1, defaultSessionMode: "plan" });
   });
@@ -103,7 +105,7 @@ describe("agent reply language", () => {
     isGitRepo: false,
     branch: null,
   };
-  const base = { summary, mode: "build" as const, reaAvailable: false, runsOwnTools: false, platform: "win32" as const };
+  const base = { summary, mode: "manual" as const, reaAvailable: false, runsOwnTools: false, platform: "win32" as const };
   it("asks for Arabic replies only when requested", () => {
     expect(buildSystemPrompt({ ...base, replyLanguage: "ar" })).toContain("in Arabic");
     expect(buildSystemPrompt({ ...base, replyLanguage: "en" })).not.toContain("in Arabic");

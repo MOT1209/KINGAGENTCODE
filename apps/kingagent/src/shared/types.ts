@@ -1,3 +1,4 @@
+import type { SessionMode } from "./modes";
 // Types shared by the main process, the preload bridge and the renderer.
 
 /**
@@ -154,7 +155,7 @@ export interface GitCommit {
   subject: string;
 }
 
-export type ApprovalKind = "write" | "command" | "mcp" | "git";
+export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git";
 
 export interface ApprovalRequest {
   id: string;
@@ -167,6 +168,12 @@ export interface ApprovalRequest {
   cwd?: string;
   tool?: string;
   args?: unknown;
+  /** Why this needs approval, in the interface language. */
+  reason?: string;
+  risk?: "low" | "medium" | "high";
+  /** Mode of the session that asks, and the session itself (so the dialog can stop its task). */
+  mode?: SessionMode;
+  sessionId?: string;
 }
 
 export interface ApprovalResponse {
@@ -176,7 +183,21 @@ export interface ApprovalResponse {
   feedback?: string;
 }
 
-export type SessionMode = "plan" | "build";
+export type { SessionMode, ExecutionMode } from "./modes";
+
+/** How the permission policy settled one agent operation (shown in the activity log). */
+export interface PermissionRecord {
+  mode: SessionMode;
+  /** What the policy decided before asking anyone. */
+  action: "allow" | "ask" | "deny";
+  risk: "low" | "medium" | "high";
+  /** Stable rule id from the policy, e.g. "write:acceptEdits" or "command:high:delete". */
+  rule: string;
+  /** The reason, in the interface language at the time of the decision. */
+  reason: string;
+  /** For "ask": whether the user approved. */
+  approved?: boolean;
+}
 
 export type TranscriptItem =
   | { kind: "user"; text: string; at: string }
@@ -190,6 +211,8 @@ export type TranscriptItem =
       status: "running" | "ok" | "error" | "denied";
       output?: string;
       at: string;
+      /** How the permission policy settled this call. */
+      permission?: PermissionRecord;
     }
   | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string };
 
@@ -231,6 +254,8 @@ export interface ToolLogEntry {
   approved: boolean | null;
   output: string;
   durationMs: number;
+  /** Mode, rule and decision of the permission policy, when it ran. */
+  permission?: { mode: string; action: string; rule: string; risk: string };
 }
 
 export type McpServerState = "disabled" | "connecting" | "connected" | "error";

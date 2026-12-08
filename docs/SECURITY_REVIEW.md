@@ -28,13 +28,15 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | File create/modify | `ask` by default; dialog shows a unified diff; decline returns feedback to the model | Test + Live |
 | Shell commands (agent) | `ask` by default; dialog shows the exact command and working directory | Test |
 | MCP tools (incl. REA) | `ask` by default, per-tool override, `deny` hides the tool | Test |
-| ACP agents' own tools | Routed through the same permissions and dialog; plan mode refuses writes | Test |
-| Plan mode | Write/command tools not offered; refused if called | Test |
+| Permission modes (0.4, Gate 4K) | Auto / Accept Edits / Plan / Manual per session, enforced in the main process by one policy (`agent/permissionPolicy.ts`) at the tool layer; a setting of `deny` wins in every mode; credential files, code-running configs (CI, hooks, editor tasks, agent instruction files), deleting and high-risk commands (delete, publish, network, install, dynamic code, system) always ask. Deterministic rules, not a classifier (see `KNOWN_LIMITATIONS.md`) | Test (`permissions.test.ts`, `agent.e2e.test.ts`) |
+| ACP agents' own tools | Routed through the same policy and dialog with the session's mode; deletes and edits outside the workspace always ask; plan mode refuses writes | Test |
+| Plan mode | Write tools not offered and refused if called; only read-only inspection commands, each approved; leaving plan needs the user's explicit approval (separate IPC call) | Test |
+| Credentials in reads and dialogs | Reading a credential file (`.env`, keys, `.npmrc`, …) asks in every mode; `search_files` skips them; commands and tool arguments in approval dialogs are shown with credential values masked | Test |
 | Accidental approval | Focus lands on the dialog, not on Approve; real Enter key presses do nothing | Live |
 | Approvals across reloads | Pending requests restored after a renderer reload; dialogs close when settled by cancellation | Test + Live |
 | Cancellation | Aborts the model call, denies pending approvals, kills command process trees | Test |
 | Git | Discard and commit only on explicit user action; KingAgent never pushes. Git calls run with hooks off and `log.showSignature=false`; a repository-local `gpg.program` is refused; repository commit hooks run only when the user picks *Commit and run hooks* (0.3.2) | Test (`review.test.ts`) |
-| **Exception: Claude Code CLI provider** | Claude Code runs its own tools under its own `--permission-mode`; KingAgent's dialogs do not apply. Documented in the UI and docs. | Code |
+| **Exception: Claude Code CLI provider** | Claude Code runs its own tools, so KingAgent's dialogs do not apply. Since 0.4 its `--permission-mode` follows the session mode, capped by the provider setting (the more restrictive wins; Plan → `plan`, Manual → `default`, Accept Edits/Auto → `acceptEdits`, never `bypassPermissions`). | Test |
 
 ## 4. Workspace restrictions
 

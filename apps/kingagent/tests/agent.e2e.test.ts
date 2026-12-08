@@ -103,7 +103,7 @@ function setup(decide: (req: ApprovalRequest) => boolean | "never") {
 describe("agent loop (end to end)", () => {
   it("plans nothing, edits with approval, runs the test, and reports", async () => {
     const { agent, events, asked, log } = setup(() => true);
-    const session = agent.create(project, "build");
+    const session = agent.create(project, "manual");
     await agent.send(session.id, "Make the greeting say Hello from KingAgent and run the tests.");
 
     // The file really changed and the project's own test passed.
@@ -139,7 +139,7 @@ describe("agent loop (end to end)", () => {
 
   it("keeps the file unchanged and tells the model when the user declines", async () => {
     const { agent } = setup((req) => req.kind !== "write");
-    const session = agent.create(project, "build");
+    const session = agent.create(project, "manual");
     await agent.send(session.id, "Change the greeting.");
     expect(fs.readFileSync(path.join(project, "src", "greet.js"), "utf8")).toBe('module.exports = () => "Hello";\n');
     const edit = agent.load(session.id).transcript.find((t) => t.kind === "tool" && t.name === "edit_file");
@@ -159,7 +159,7 @@ describe("agent loop (end to end)", () => {
 
   it("saves the transcript to disk while a task is still running", async () => {
     const { agent } = setup(() => "never"); // the edit waits for approval indefinitely
-    const session = agent.create(project, "build");
+    const session = agent.create(project, "manual");
     const run = agent.send(session.id, "Change the greeting.");
     const store = new SessionStore(path.join(dir, "sessions"));
     const deadline = Date.now() + 15_000;
@@ -178,7 +178,7 @@ describe("agent loop (end to end)", () => {
 
   it("does not recreate a session file deleted while a save was pending", async () => {
     const { agent } = setup(() => "never");
-    const session = agent.create(project, "build");
+    const session = agent.create(project, "manual");
     const run = agent.send(session.id, "Change the greeting.");
     await new Promise((r) => setTimeout(r, 300));
     agent.delete(session.id);
@@ -190,7 +190,7 @@ describe("agent loop (end to end)", () => {
   it("cancels cleanly while waiting for approval", async () => {
     let hold = true;
     const { agent, events } = setup(() => (hold ? "never" : false));
-    const session = agent.create(project, "build");
+    const session = agent.create(project, "manual");
     const run = agent.send(session.id, "Change the greeting.");
     await new Promise((r) => setTimeout(r, 400));
     expect(agent.isRunning(session.id)).toBe(true);
@@ -203,5 +203,83 @@ describe("agent loop (end to end)", () => {
     hold = false;
     await agent.send(session.id, "Never mind, just report.");
     expect(events.at(-1)).toMatchObject({ type: "done" });
+  }, 60_000);
+});
+
+describe("permission modes (end to end, real agent loop)", () => {
+  const greet = () => fs.readFileSync(path.join(project, "src", "greet.js"), "utf8");
+  const toolStates = (agent: AgentManager, id: string) =>
+    agent.load(id).transcript.flatMap((t) => (t.kind === "tool" ? [`${t.name}:${t.status}:${t.permission?.action ?? "-"}`] : []));
+
+  it("Accept Edits applies the edit without asking; the command still asks", async () => {
+    const { agent, asked } = setup(() => true);
+    const s = agent.create(project, "acceptEdits");
+    await agent.send(s.id, "Change the greeting and run the tests.");
+    expect(greet()).toContain("Hello from KingAgent");
+    expect(asked.map((a) => a.kind)).toEqual(["command"]);
+    expect(asked[0]).toMatchObject({ mode: "acceptEdits", sessionId: s.id });
+    expect(toolStates(agent, s.id)).toEqual(["list_directory:ok:allow", "read_file:ok:allow", "edit_file:ok:allow", "run_command:ok:ask"]);
+  }, 30_000);
+
+  it("Auto applies the edit and asks before a command it does not recognise as read-only", async () => {
+    const { agent, asked } = setup(() => false);
+    const s = agent.create(project, "auto");
+    await agent.send(s.id, "Change the greeting and run the tests.");
+    expect(greet()).toContain("Hello from KingAgent");
+    expect(asked.map((a) => `${a.kind}:${a.mode}`)).toEqual(["command:auto"]);
+    expect(toolStates(agent, s.id).at(-1)).toBe("run_command:denied:ask");
+  }, 30_000);
+
+  it("Plan refuses the edit and the command in the main process, even when the model calls them", async () => {
+    const { agent, asked } = setup(() => true);
+    const s = agent.create(project, "plan");
+    await agent.send(s.id, "Investigate and plan.");
+    expect(greet()).not.toContain("KingAgent");
+    expect(asked).toHaveLength(0);
+    expect(toolStates(agent, s.id)).toEqual(["list_directory:ok:allow", "read_file:ok:allow", "edit_file:denied:deny", "run_command:denied:deny"]);
+    // The model was offered no write tools in plan mode.
+    expect(requests[0]!.tools!.map((t) => t.function.name)).not.toContain("edit_file");
+  }, 30_000);
+
+  it("a mode change during a task applies to the very next operation", async () => {
+    const ref: { agent?: AgentManager; sid: string } = { sid: "" };
+    const { agent, asked } = setup((req) => {
+      // While the edit waits for approval, the user switches to Plan, then approves the edit.
+      if (req.kind === "write") ref.agent!.setMode(ref.sid, "plan");
+      return true;
+    });
+    ref.agent = agent;
+    const s = agent.create(project, "manual");
+    ref.sid = s.id;
+    await agent.send(s.id, "Change the greeting and run the tests.");
+    expect(greet()).toContain("Hello from KingAgent"); // approved before the switch took effect
+    expect(asked.map((a) => a.kind)).toEqual(["write"]); // the command was never offered for approval
+    expect(toolStates(agent, s.id).at(-1)).toBe("run_command:denied:deny");
+    const notices = agent.load(s.id).transcript.filter((t) => t.kind === "notice").map((t) => (t.kind === "notice" ? t.text : ""));
+    expect(notices.some((n) => /Manual.*Plan/.test(n))).toBe(true);
+  }, 30_000);
+
+  it("plan approval: only an explicit approval leaves Plan, into the chosen mode; rejection stays in Plan", async () => {
+    const { agent, asked } = setup(() => true);
+    const s = agent.create(project, "plan");
+    // No plan yet: nothing to approve.
+    expect(() => agent.approvePlan(s.id, "acceptEdits", "go")).toThrow(/no plan/i);
+    await agent.send(s.id, "Plan the change.");
+    expect(agent.load(s.id).mode).toBe("plan");
+
+    agent.rejectPlan(s.id);
+    expect(agent.load(s.id).mode).toBe("plan");
+    expect(agent.load(s.id).transcript.at(-1)).toMatchObject({ kind: "notice", text: expect.stringMatching(/rejected/) });
+
+    await agent.approvePlan(s.id, "acceptEdits", "The plan is approved. Implement it.");
+    expect(agent.load(s.id).mode).toBe("acceptEdits");
+    expect(greet()).toContain("Hello from KingAgent");
+    expect(asked.map((a) => a.kind)).toEqual(["command"]);
+    const texts = agent.load(s.id).transcript.map((t) => (t.kind === "notice" || t.kind === "user" ? t.text : ""));
+    expect(texts.some((t) => /approved the plan.*Accept Edits/i.test(t))).toBe(true);
+    // Persisted: a restart keeps the new mode.
+    expect(new SessionStore(path.join(dir, "sessions")).load(s.id)?.mode).toBe("acceptEdits");
+    // Approving again is refused: the session is no longer planning.
+    expect(() => agent.approvePlan(s.id, "auto", "again")).toThrow(/not in Plan mode/);
   }, 60_000);
 });

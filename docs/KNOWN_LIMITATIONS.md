@@ -61,3 +61,16 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Tool test "unverified"** means the model answered without calling the test tool. It does not prove the model lacks tool support.
 - **The UI was not inspected visually** in Gate 4J (no UI automation was available in the session). The picker and test panel are covered by typecheck and build only.
 - **Live tests for Anthropic, OpenAI-compatible and FreeLLMAPI with real keys** were not run: no credentials.
+
+## Permission modes (0.4, Gate 4K)
+
+- **Rules, not a classifier.** Auto mode decides with deterministic rules (`src/main/agent/permissionPolicy.ts`). It runs a command without asking only when every part of it is on a short read-only list (listing, printing named files, `--version`) with plain arguments inside the workspace. Anything it cannot parse with certainty (pipes into other programs, redirection, `$`, parentheses, wildcards, absolute or `..` paths) asks. There is no model-based risk assessment.
+- **High-risk detection is pattern-based.** Deleting, publishing, network, installs, dynamic code and system commands are recognised by patterns and always ask, even when commands are set to Allow. An obfuscated command can avoid these patterns. That only matters when *Run commands* is set to Allow: under the default (*Ask*), every command that is not on the read-only list asks anyway.
+- **Commands are not sandboxed.** Once a command is approved (or allowed by your settings), it can do anything your user account can. The policy decides whether it starts, not what it does.
+- **Test and build commands still ask in Auto.** `npm test` runs code from the project (which Auto may just have edited), so it is not treated as read-only. Set *Run commands* to Allow if you want that.
+- **Shell git asks in Auto.** A repository's own config can make git start programs. The built-in `git_status` / `git_diff` tools are safe and run without asking.
+- **MCP tools are not classified.** They follow their own setting (Ask / Allow / Deny) in every mode; Auto does not trust a server's "read-only" hints.
+- **External agents.** ACP agents ask through the same policy only for the actions they choose to ask about. Claude Code runs its own tools with a permission mode derived from the session mode (see `SECURITY_REVIEW.md` §3).
+- **Approve once only.** There is no "always allow this command" option; every approval applies to one action.
+- **Shift+Tab in the message box** switches the mode instead of moving focus backwards. Elsewhere (other inputs, buttons, dialogs, the terminal) Shift+Tab keeps its normal meaning, and the mode menu can be reached with Tab.
+

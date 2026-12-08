@@ -1,5 +1,5 @@
 import { spawn, execFile } from "node:child_process";
-import type { ProviderConfig } from "../../../shared/types";
+import type { ProviderConfig, SessionMode } from "../../../shared/types";
 import { tm } from "../../i18n";
 import { ProviderError, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
@@ -53,6 +53,22 @@ export function handleCliEvent(
   return { sessionId };
 }
 
+type CliMode = NonNullable<ProviderConfig["cliPermissionMode"]>;
+const CLI_RANK: Record<CliMode, number> = { plan: 0, default: 1, acceptEdits: 2 };
+
+/**
+ * Claude Code runs its own tools, so KingAgent cannot check each one; it passes the
+ * session's mode on as Claude Code's own --permission-mode. The provider setting is an
+ * upper bound: the more restrictive of the two wins. Plan stays plan; Manual is Claude
+ * Code's default (headless, so a tool that needs permission is refused); Accept Edits and
+ * Auto allow edits. Claude Code's own bypass mode is never used.
+ */
+export function cliPermissionModeFor(mode: SessionMode | undefined, configured: CliMode | undefined): CliMode {
+  const fromSession: CliMode = mode === "plan" ? "plan" : mode === "acceptEdits" || mode === "auto" ? "acceptEdits" : "default";
+  if (!configured) return mode === undefined ? "default" : fromSession;
+  return CLI_RANK[configured] < CLI_RANK[fromSession] ? configured : fromSession;
+}
+
 /**
  * Claude Code CLI in headless mode (`claude -p --output-format stream-json`).
  * Claude Code runs its own tools under its own `--permission-mode`; KingAgent shows them.
@@ -82,10 +98,10 @@ export class ClaudeCliSession implements ProviderSession {
     /* Claude Code executes its own tools. */
   }
 
-  runTurn({ system, signal, cwd, cb }: TurnArgs): Promise<TurnResult> {
+  runTurn({ system, signal, cwd, cb, mode }: TurnArgs): Promise<TurnResult> {
     const exe = this.cfg.cliPath || "claude";
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
-    args.push("--permission-mode", this.cfg.cliPermissionMode ?? "default");
+    args.push("--permission-mode", cliPermissionModeFor(mode, this.cfg.cliPermissionMode));
     if (this.cfg.model) {
       if (!SAFE_ARG.test(this.cfg.model)) throw new ProviderError(tm("main.provider.cliBadModel"));
       args.push("--model", this.cfg.model);

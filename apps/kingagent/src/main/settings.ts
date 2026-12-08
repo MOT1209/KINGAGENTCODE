@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { normalizeSessionMode } from "../shared/modes";
 import path from "node:path";
 import type { ProviderConfig, Settings } from "../shared/types";
 import { tm } from "./i18n";
@@ -94,7 +95,8 @@ export function normalizeSettings(raw: unknown): Settings {
     language: r.language === "en" || r.language === "ar" ? r.language : "system",
     agentLanguage: r.agentLanguage === "en" || r.agentLanguage === "ar" ? r.agentLanguage : "auto",
     fontScale: clampFontScale(r.fontScale),
-    defaultSessionMode: r.defaultSessionMode === "build" ? "build" : "plan",
+    // "build" (before 0.4) becomes "manual", which asks exactly as "build" did.
+    defaultSessionMode: normalizeSessionMode(r.defaultSessionMode),
     providers: providers.map((p) => {
       const { hasSecret: _ignored, ...rest } = p;
       return migrateProvider(rest);

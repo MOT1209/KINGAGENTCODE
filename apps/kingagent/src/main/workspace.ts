@@ -248,7 +248,7 @@ function createMatcher(pattern: string, flags: string) {
 export async function searchText(
   root: string,
   pattern: string,
-  opts: { glob?: string; maxResults?: number; caseSensitive?: boolean } = {},
+  opts: { glob?: string; maxResults?: number; caseSensitive?: boolean; skip?: (rel: string) => boolean } = {},
 ): Promise<{ hits: SearchHit[]; truncated: boolean }> {
   const flags = opts.caseSensitive ? "" : "i";
   try {
@@ -285,6 +285,7 @@ export async function searchText(
   for await (const file of walkFiles(root, 50_000)) {
     const rel = toWorkspaceRelative(root, file);
     if (globRe && !globRe.test(rel)) continue;
+    if (opts.skip?.(rel)) continue;
     let buf: Buffer;
     try {
       const stat = await fsp.stat(file);

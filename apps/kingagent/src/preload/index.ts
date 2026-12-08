@@ -11,6 +11,7 @@ import type {
   McpServerStatus,
   ProjectSummary,
   ProviderConfig,
+  ExecutionMode,
   SessionMeta,
   SessionMode,
   SessionRecord,
@@ -98,6 +99,8 @@ const api = {
     setMode: (id: string, mode: SessionMode) => invoke<SessionRecord>("sessions:setMode", id, mode),
     send: (id: string, text: string) => invoke<void>("sessions:send", id, text),
     cancel: (id: string) => invoke<void>("sessions:cancel", id),
+    approvePlan: (id: string, mode: ExecutionMode, message: string) => invoke<void>("sessions:approvePlan", id, mode, message),
+    rejectPlan: (id: string) => invoke<SessionRecord>("sessions:rejectPlan", id),
   },
   approvals: {
     respond: (res: ApprovalResponse) => invoke<boolean>("approval:respond", res),

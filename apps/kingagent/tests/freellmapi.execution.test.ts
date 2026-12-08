@@ -265,7 +265,7 @@ describe("FreeLLMAPI through the agent loop", () => {
   it("routes the active FreeLLMAPI model through the gateway, runs a tool and answers", async () => {
     setup({}, model({ supported_parameters: ["tools"] }));
     replies.push(toolReply("read_file", { path: "note.txt" }), textReply("It says secret sauce."));
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "What is in note.txt?");
     expect(requests).toHaveLength(2);
     expect(requests.every((r) => r.url === "/v1/chat/completions" && r.headers.authorization === `Bearer ${KEY}`)).toBe(true);
@@ -279,14 +279,14 @@ describe("FreeLLMAPI through the agent loop", () => {
   });
   it("shows a clear error for a model without tool support and sends nothing", async () => {
     setup({}, model({ supported_parameters: ["temperature"] }));
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "hi");
     expect(requests).toHaveLength(0);
     expect(transcript(s.id).some((t) => t.kind === "notice" && t.level === "error" && /does not support tool calls/.test(t.text))).toBe(true);
   });
   it("refuses a disabled provider", async () => {
     setup({ disabled: true });
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "hi");
     expect(requests).toHaveLength(0);
     expect(transcript(s.id).some((t) => t.kind === "notice" && /is disabled/.test(t.text))).toBe(true);

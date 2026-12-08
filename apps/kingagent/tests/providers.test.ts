@@ -290,7 +290,7 @@ describe("ACP agent through the agent loop", () => {
 
   it("streams text, shows tool calls, and routes permission requests to the approval dialog", async () => {
     const { asked, events } = setup(() => true);
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "Change the greeting");
     expect(asked).toHaveLength(1);
     expect(asked[0]).toMatchObject({ kind: "write", title: "Fake ACP: Edit greet.js" });
@@ -316,7 +316,7 @@ describe("ACP agent through the agent loop", () => {
 
   it("follows the Permissions setting without a dialog", async () => {
     const { asked } = setup(() => true, "deny");
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "Change the greeting");
     expect(asked).toHaveLength(0);
     expect(texts(s.id)).toContain("permission:no");
@@ -336,7 +336,7 @@ describe("ACP agent through the agent loop", () => {
       getSecret: () => undefined,
       emit: () => {},
     });
-    const s = local.create(dir, "build");
+    const s = local.create(dir, "manual");
     await local.send(s.id, "hi");
     const notice = local.load(s.id).transcript.find((t) => t.kind === "notice");
     expect(notice?.kind === "notice" && notice.text).toMatch(/Could not start|exited/);

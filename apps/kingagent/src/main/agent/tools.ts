@@ -1,6 +1,6 @@
 import { createTwoFilesPatch } from "diff";
 import { z } from "zod";
-import type { ApprovalRequest, PermissionMode, SessionMode, ToolPermissions } from "../../shared/types";
+import type { ApprovalRequest, PermissionRecord, SessionMode, ToolPermissions } from "../../shared/types";
 import type { ApprovalBroker } from "../approvals";
 import { runShellCommand } from "../commandRunner";
 import { gitDiff, gitStatus } from "../git";
@@ -10,12 +10,16 @@ import type { ToolLog } from "../toolLog";
 import { listDir, readTextIfExists, readTextForEdit, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../workspace";
 import type { ToolCall, ToolSpec } from "./providers/types";
 import { tm } from "../i18n";
+import { decide, isSecretPath, redactArgs, redactSecrets, type Operation, type PolicyDecision } from "./permissionPolicy";
 
 export const RESULT_LIMIT = 30_000;
 
 export interface ToolContext {
   root: string;
+  /** Read at every call, so a mode change applies to the next operation. */
   mode: SessionMode;
+  /** Session that runs the tool (lets the approval dialog stop its task). */
+  sessionId?: string;
   permissions: ToolPermissions;
   approvals: ApprovalBroker;
   log: ToolLog;
@@ -27,6 +31,8 @@ export interface ToolOutcome {
   content: string;
   isError: boolean;
   status: "ok" | "error" | "denied";
+  /** How the permission policy settled the call (absent when it failed before reaching the policy). */
+  permission?: PermissionRecord;
 }
 
 const schemas = {
@@ -119,7 +125,7 @@ const WRITE_TOOLS: ToolSpec[] = [
   {
     name: "write_file",
     description:
-      "Create or overwrite a text file in the workspace with the full new content. The user reviews a diff and must approve it.",
+      "Create or overwrite a text file in the workspace with the full new content. Depending on the session's permission mode the user reviews a diff and approves it first.",
     inputSchema: {
       type: "object",
       properties: { path: { type: "string" }, content: { type: "string" } },
@@ -130,7 +136,7 @@ const WRITE_TOOLS: ToolSpec[] = [
   {
     name: "edit_file",
     description:
-      "Replace an exact string in a workspace file. old_string must match exactly once unless replace_all is true. Read the file first. The user reviews a diff and must approve it.",
+      "Replace an exact string in a workspace file. old_string must match exactly once unless replace_all is true. Read the file first. Depending on the session's permission mode the user reviews a diff and approves it first.",
     inputSchema: {
       type: "object",
       properties: {
@@ -146,7 +152,7 @@ const WRITE_TOOLS: ToolSpec[] = [
   {
     name: "run_command",
     description:
-      "Run one PowerShell command (Windows) or sh command in the workspace root, e.g. tests, builds or linters. The user must approve each command. Never use it to publish, upload or deploy.",
+      "Run one PowerShell command (Windows) or sh command in the workspace root, e.g. tests, builds or linters. Commands need the user's approval unless the permission mode recognises them as read-only. Never use it to publish, upload or deploy.",
     inputSchema: {
       type: "object",
       properties: {
@@ -160,10 +166,28 @@ const WRITE_TOOLS: ToolSpec[] = [
   },
 ];
 
-/** Tools offered to the model. Plan mode is read-only: no edits, no commands. */
+/** run_command as offered in plan mode: read-only inspection only. */
+const PLAN_COMMAND: ToolSpec = {
+  name: "run_command",
+  description:
+    "Plan mode: run one read-only inspection command in the workspace root (listing, reading or searching files, git status/diff/log, --version). Anything that changes files or state is refused. The user approves each command.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      command: { type: "string" },
+      timeout_ms: { type: "integer", description: "Default 120000, max 600000." },
+      reason: { type: "string", description: "One sentence: why this command is needed." },
+    },
+    required: ["command"],
+  },
+  validatedLocally: true,
+};
+
+/** Tools offered to the model. Plan mode is read-only: no edits, inspection commands only. */
 export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[]): ToolSpec[] {
   const specs = [...READ_TOOLS];
-  if (mode === "build") specs.push(...WRITE_TOOLS);
+  if (mode === "plan") specs.push(PLAN_COMMAND);
+  else specs.push(...WRITE_TOOLS);
   for (const t of mcpTools) {
     specs.push({
       name: t.qualifiedName,
@@ -223,15 +247,40 @@ async function changedSince(abs: string, before: string | null): Promise<boolean
   return (await readTextIfExists(abs)) !== before;
 }
 
-type GateResult = { ok: true; approved: boolean | null } | { ok: false; reason: string; approved: boolean | null };
+type GateResult = ({ ok: true } | { ok: false; reason: string }) & { approved: boolean | null; permission: PermissionRecord };
 
-async function gate(mode: PermissionMode, req: Omit<ApprovalRequest, "id">, ctx: ToolContext): Promise<GateResult> {
-  if (mode === "allow") return { ok: true, approved: null };
-  if (mode === "deny") return { ok: false, reason: "Blocked by KingAgent permission settings.", approved: null };
-  const res = await ctx.approvals.request(req, ctx.signal);
-  if (res.approved) return { ok: true, approved: true };
+function record(ctx: ToolContext, dec: PolicyDecision, approved?: boolean): PermissionRecord {
+  return { mode: ctx.mode, action: dec.action, risk: dec.risk, rule: dec.rule, reason: tm(dec.reasonKey, dec.reasonVars), approved };
+}
+
+/**
+ * Every agent operation passes through here: the policy decides, and only "ask" reaches
+ * the user. Nothing runs before this returns ok.
+ */
+async function gate(op: Operation, req: Omit<ApprovalRequest, "id">, ctx: ToolContext): Promise<GateResult> {
+  const dec = decide(op, ctx.mode, ctx.permissions);
+  if (dec.action === "allow") return { ok: true, approved: null, permission: record(ctx, dec) };
+  if (dec.action === "deny") return { ok: false, reason: dec.reason, approved: null, permission: record(ctx, dec) };
+  const res = await ctx.approvals.request(
+    {
+      ...req,
+      command: req.command === undefined ? undefined : redactSecrets(req.command),
+      args: req.args === undefined ? undefined : redactArgs(req.args),
+      reason: tm(dec.reasonKey, dec.reasonVars),
+      risk: dec.risk,
+      mode: ctx.mode,
+      sessionId: ctx.sessionId,
+    },
+    ctx.signal,
+  );
+  if (res.approved) return { ok: true, approved: true, permission: record(ctx, dec, true) };
   const note = res.feedback ? ` User feedback: ${res.feedback}` : "";
-  return { ok: false, reason: `The user declined this action.${note}`, approved: false };
+  return { ok: false, reason: `The user declined this action.${note}`, approved: false, permission: record(ctx, dec, false) };
+}
+
+/** A read operation needs no dialog content beyond its title; it only asks when settings or a credential file require it. */
+async function gateRead(op: Operation, title: string, ctx: ToolContext, target?: string): Promise<GateResult> {
+  return gate(op, { kind: "read", title, detail: target ? tm("main.approval.readPath", { path: target }) : title, tool: op.kind === "read" || op.kind === "git-read" ? op.tool : undefined }, ctx);
 }
 
 async function proposeWrite(
@@ -252,7 +301,7 @@ async function proposeWrite(
     { context: 3 },
   );
   const g = await gate(
-    ctx.permissions.writeFiles,
+    { kind: "write", tool: title, path: relPath },
     { kind: "write", title, detail: tm(before === null ? "main.approval.createPath" : "main.approval.modifyPath", { path: relPath }), diff },
     ctx,
   );
@@ -263,6 +312,11 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
   const started = Date.now();
   const mcpTool = mcpTools.find((t) => t.qualifiedName === call.name);
   let approved: boolean | null = null;
+  let permission: PermissionRecord | undefined;
+  const settle = (g: GateResult) => {
+    approved = g.approved;
+    permission = g.permission;
+  };
   const finish = (outcome: ToolOutcome): ToolOutcome => {
     ctx.log.record({
       source: mcpTool ? "mcp" : "builtin",
@@ -273,20 +327,21 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       approved,
       output: outcome.content,
       durationMs: Date.now() - started,
+      permission: permission && { mode: permission.mode, action: permission.action, rule: permission.rule, risk: permission.risk },
     });
-    return { ...outcome, content: truncate(outcome.content) };
+    return { ...outcome, content: truncate(outcome.content), permission };
   };
   const fail = (content: string) => finish({ content, isError: true, status: "error" });
   const deny = (content: string) => finish({ content, isError: true, status: "denied" });
 
   try {
     if (mcpTool) {
-      if (ctx.mode === "plan" && mcpTool.permission !== "allow") {
-        return deny("Plan mode is read-only: MCP tools that need approval are not available until the plan is approved.");
+      if (call.input !== undefined && call.input !== null && (typeof call.input !== "object" || Array.isArray(call.input))) {
+        return fail(`Invalid input for ${call.name}: arguments must be a JSON object.`);
       }
-      const args = call.input && typeof call.input === "object" ? (call.input as Record<string, unknown>) : {};
+      const args = (call.input ?? {}) as Record<string, unknown>;
       const g = await gate(
-        mcpTool.permission,
+        { kind: "mcp", tool: `${mcpTool.serverId}/${mcpTool.toolName}`, permission: mcpTool.permission },
         {
           kind: "mcp",
           title: tm("main.approval.mcpTool", { server: mcpTool.serverName, tool: mcpTool.toolName }),
@@ -296,7 +351,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         },
         ctx,
       );
-      approved = g.approved;
+      settle(g);
       if (!g.ok) return deny(g.reason);
       const res = await ctx.mcp.callTool(mcpTool.serverId, mcpTool.toolName, args, ctx.signal);
       return finish({ content: res.text || "(no output)", isError: res.isError, status: res.isError ? "error" : "ok" });
@@ -309,12 +364,20 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       return fail(`Invalid input for ${name}: ${parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`);
     }
     const input = parsed.data as Record<string, unknown>;
-    if (ctx.mode === "plan" && WRITE_TOOLS.some((t) => t.name === name)) {
-      return deny("Plan mode is read-only. Finish the plan; the user approves it before implementation.");
+    if (ctx.mode === "plan" && (name === "write_file" || name === "edit_file")) {
+      // Refused before the path is even resolved; the policy would refuse it too.
+      const g = await gate({ kind: "write", tool: name, path: String(input.path) }, { kind: "write", title: name, detail: "" }, ctx);
+      settle(g);
+      return deny(g.ok ? "Plan mode is read-only." : g.reason);
     }
 
     switch (name) {
       case "list_directory": {
+        const target = String(input.path ?? ".");
+        resolveInWorkspace(ctx.root, target);
+        const g = await gateRead({ kind: "read", tool: name, path: target }, tm("main.approval.listDirectory"), ctx, target);
+        settle(g);
+        if (!g.ok) return deny(g.reason);
         const entries = await listDir(ctx.root, String(input.path ?? "."));
         return finish({
           content: entries.map((e) => (e.type === "dir" ? `${e.path}/` : e.path)).join("\n") || "(empty directory)",
@@ -323,6 +386,10 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         });
       }
       case "read_file": {
+        const target = toWorkspaceRelative(ctx.root, resolveInWorkspace(ctx.root, String(input.path)));
+        const g = await gateRead({ kind: "read", tool: name, path: target }, tm("main.approval.readFile"), ctx, target);
+        settle(g);
+        if (!g.ok) return deny(g.reason);
         const file = await readWorkspaceFile(ctx.root, String(input.path));
         if (file.binary) return fail(`${file.path} is a binary file (${file.size} bytes).`);
         const { text, total } = numberLines(file.content, (input.offset as number) ?? 1, (input.limit as number) ?? 2000);
@@ -332,24 +399,39 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         return finish({ content: `${file.path} (${total} lines)\n${text}${more}`, isError: false, status: "ok" });
       }
       case "search_files": {
+        const g = await gateRead({ kind: "read", tool: name }, tm("main.approval.searchFiles"), ctx);
+        settle(g);
+        if (!g.ok) return deny(g.reason);
+        let skipped = 0;
         const { hits, truncated } = await searchText(ctx.root, String(input.pattern), {
           glob: input.glob as string | undefined,
           maxResults: input.max_results as number | undefined,
+          // Credential files are not searched: their lines would reach the model without approval.
+          skip: (rel) => isSecretPath(rel) && ++skipped > 0,
         });
         const lines = hits.map((h) => `${h.path}:${h.line}: ${h.text}`);
         if (truncated) lines.push("[more matches omitted]");
+        if (skipped) lines.push(`[${skipped} credential file(s) such as .env were not searched; read_file asks before reading one]`);
         return finish({ content: lines.join("\n") || "No matches.", isError: false, status: "ok" });
       }
-      case "project_overview":
+      case "project_overview": {
+        const g = await gateRead({ kind: "read", tool: name }, tm("main.approval.projectOverview"), ctx);
+        settle(g);
+        if (!g.ok) return deny(g.reason);
         return finish({ content: JSON.stringify(await summarizeProject(ctx.root), null, 2), isError: false, status: "ok" });
+      }
       case "git_status":
-        return finish({ content: JSON.stringify(await gitStatus(ctx.root), null, 2), isError: false, status: "ok" });
-      case "git_diff":
+      case "git_diff": {
+        const g = await gateRead({ kind: "git-read", tool: name }, tm(name === "git_status" ? "main.approval.gitStatus" : "main.approval.gitDiff"), ctx);
+        settle(g);
+        if (!g.ok) return deny(g.reason);
+        if (name === "git_status") return finish({ content: JSON.stringify(await gitStatus(ctx.root), null, 2), isError: false, status: "ok" });
         return finish({
           content: (await gitDiff(ctx.root, input.path as string | undefined)) || "No changes.",
           isError: false,
           status: "ok",
         });
+      }
       case "write_file": {
         const abs = resolveInWorkspace(ctx.root, String(input.path));
         assertWritable(ctx.root, abs);
@@ -357,7 +439,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const after = String(input.content);
         if (before === after) return finish({ content: "File already has this content; nothing written.", isError: false, status: "ok" });
         const g = await proposeWrite(ctx, abs, before, after, tm(before === null ? "main.approval.createFile" : "main.approval.overwriteFile"));
-        approved = g.approved;
+        settle(g);
         if (!g.ok) return deny(g.reason);
         if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
         await writeTextAtomic(abs, after);
@@ -375,7 +457,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
         const edit = applyEdit(before, String(input.old_string), String(input.new_string), input.replace_all === true);
         if (!edit.ok) return fail(edit.error);
         const g = await proposeWrite(ctx, abs, before, edit.content, tm("main.approval.editFile"));
-        approved = g.approved;
+        settle(g);
         if (!g.ok) return deny(g.reason);
         if (await changedSince(abs, before)) return fail(CHANGED_DURING_APPROVAL);
         await writeTextAtomic(abs, edit.content);
@@ -383,8 +465,16 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       }
       case "run_command": {
         const command = String(input.command);
+        const isInsideWorkspace = (arg: string) => {
+          try {
+            resolveInWorkspace(ctx.root, arg);
+            return true;
+          } catch {
+            return false;
+          }
+        };
         const g = await gate(
-          ctx.permissions.runCommands,
+          { kind: "command", command, isInsideWorkspace },
           {
             kind: "command",
             title: tm("main.approval.runCommand"),
@@ -394,7 +484,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
           },
           ctx,
         );
-        approved = g.approved;
+        settle(g);
         if (!g.ok) return deny(g.reason);
         const res = await runShellCommand(command, ctx.root, {
           timeoutMs: input.timeout_ms as number | undefined,

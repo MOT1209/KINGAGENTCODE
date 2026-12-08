@@ -2,6 +2,7 @@ import fs from "node:fs";
 import type { UpdateController } from "./updater";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings } from "../shared/types";
+import { EXECUTION_MODES, SESSION_MODES } from "../shared/modes";
 import { detectLocalServers, listModels } from "./providerTools";
 import {
   connectionResultFromError,
@@ -311,7 +312,8 @@ export function registerIpc(d: IpcDeps): void {
   });
 
   handle("sessions:list", () => (root ? d.sessions.list(root) : []));
-  const MODES = ["plan", "build"] as const satisfies readonly SessionMode[];
+  // Only these values reach the agent; the renderer cannot invent a wider mode.
+  const MODES = SESSION_MODES satisfies readonly SessionMode[];
   handle("sessions:create", (mode: unknown) => d.agent.create(requireRoot(), oneOf(mode, "mode", MODES)));
   handle("sessions:load", (idRaw: unknown) => {
     const id = str(idRaw, "session id", 100);
@@ -325,6 +327,15 @@ export function registerIpc(d: IpcDeps): void {
     void d.agent.send(str(id, "session id", 100), text.trim()); // progress arrives as agent:event
   });
   handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));
+  // Plan approval is its own explicit request; the agent cannot leave plan mode by itself.
+  handle("sessions:approvePlan", (id: unknown, mode: unknown, textRaw: unknown) => {
+    const text = str(textRaw, "message", 20_000);
+    if (!text.trim()) throw new Error(tm("main.ipc.messageEmpty"));
+    void d.agent.approvePlan(str(id, "session id", 100), oneOf(mode, "mode", EXECUTION_MODES), text.trim()).catch(() => {
+      /* failures after the start are reported in the transcript */
+    });
+  });
+  handle("sessions:rejectPlan", (id: unknown) => d.agent.rejectPlan(str(id, "session id", 100)));
 
   handle("approval:respond", (resRaw: unknown) => {
     const res = obj(resRaw, "approval response");

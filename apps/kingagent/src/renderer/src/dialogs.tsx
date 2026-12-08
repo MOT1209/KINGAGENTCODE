@@ -9,9 +9,24 @@ import { DiffView } from "./views";
 
 /* ---------- approval ---------- */
 
-const KIND_ICON: Record<ApprovalRequest["kind"], string> = { write: "file", command: "terminal", mcp: "plug", git: "git" };
+const KIND_ICON: Record<ApprovalRequest["kind"], string> = { read: "search", write: "file", command: "terminal", mcp: "plug", git: "git" };
 
-export function ApprovalDialog({ request, queued, onRespond }: { request: ApprovalRequest; queued: number; onRespond: (approved: boolean, feedback?: string) => void }) {
+/**
+ * One pending approval. The main process waits for the answer; nothing runs before it.
+ * Approving applies to this request only; declining never runs it. "Stop task" declines
+ * and cancels the agent's task.
+ */
+export function ApprovalDialog({
+  request,
+  queued,
+  onRespond,
+  onStopTask,
+}: {
+  request: ApprovalRequest;
+  queued: number;
+  onRespond: (approved: boolean, feedback?: string) => void;
+  onStopTask?: () => void;
+}) {
   const [feedback, setFeedback] = useState("");
   const [declining, setDeclining] = useState(false);
   const { t } = useT();
@@ -40,6 +55,21 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
         </div>
         <div className="dialog-body">
           <p style={{ marginTop: 0 }} dir="auto">{request.detail}</p>
+          {(request.reason || request.mode) && (
+            <div className={`approval-reason risk-${request.risk ?? "medium"}`}>
+              <div className="row" style={{ gap: 8, marginBottom: request.reason ? 4 : 0 }}>
+                <b>{t("approval.reason")}</b>
+                <span className="spacer" />
+                {request.risk && <span className={`chip risk-chip risk-${request.risk}`}>{t(`approval.risk.${request.risk}`)}</span>}
+                {request.mode && (
+                  <span className={`chip mode-chip mode-${request.mode}`}>
+                    <Icon name={`mode-${request.mode}`} size={12} /> {t("approval.modeLine", { mode: t(`chat.mode.${request.mode}`) })}
+                  </span>
+                )}
+              </div>
+              {request.reason && <div dir="auto">{request.reason}</div>}
+            </div>
+          )}
           {request.diff && (
             <div className="approval-diff">
               <DiffView diff={request.diff} />
@@ -73,9 +103,14 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
         <div className="dialog-foot">
           <Icon name="shield" size={15} className="faint" />
           <span className="faint" style={{ fontSize: 12 }}>
-            {t("approval.nothingRuns")}
+            {t("approval.nothingRuns")} {t("approval.onceNote")}
           </span>
           <span className="spacer" />
+          {onStopTask && (
+            <button className="btn ghost" onClick={onStopTask}>
+              <Icon name="stop" size={13} /> {t("approval.stopTask")}
+            </button>
+          )}
           {declining ? (
             <button className="btn danger" onClick={() => onRespond(false, feedback.trim() || undefined)}>
               {t("approval.decline")}
@@ -86,7 +121,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
             </button>
           )}
           <button className="btn primary" onClick={() => onRespond(true)}>
-            <Icon name="check" size={14} /> {t("approval.approve")}
+            <Icon name="check" size={14} /> {t("approval.approveOnce")}
           </button>
         </div>
       </div>

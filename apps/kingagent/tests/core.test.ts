@@ -15,7 +15,7 @@ import { ToolLog } from "../src/main/toolLog";
 import { globToRegExp, summarizeProject } from "../src/main/workspace";
 import { REA_BUNDLED_COMMAND, REA_SERVER_ID } from "../src/rea/shared/reaConfig";
 import { resolveLaunch } from "../src/rea/main/reaLauncher";
-import type { ApprovalRequest, ToolPermissions } from "../src/shared/types";
+import type { ApprovalRequest, SessionMode, ToolPermissions } from "../src/shared/types";
 
 let dir: string;
 beforeEach(() => {
@@ -57,11 +57,13 @@ describe("edit helpers", () => {
 });
 
 describe("tool specs", () => {
-  it("plan mode exposes no write or command tools", () => {
-    const plan = toolSpecsFor("plan", []).map((t) => t.name);
+  it("plan mode exposes no write tools, and run_command only for inspection", () => {
+    const specs = toolSpecsFor("plan", []);
+    const plan = specs.map((t) => t.name);
     expect(plan).not.toContain("write_file");
-    expect(plan).not.toContain("run_command");
-    expect(toolSpecsFor("build", []).map((t) => t.name)).toContain("edit_file");
+    expect(plan).not.toContain("edit_file");
+    expect(specs.find((t) => t.name === "run_command")?.description).toMatch(/^Plan mode: run one read-only inspection command/);
+    expect(toolSpecsFor("manual", []).map((t) => t.name)).toContain("edit_file");
   });
   it("qualifies MCP tool names within 64 safe characters", () => {
     expect(qualifyToolName("rea", "open_binary")).toBe("mcp__rea__open_binary");
@@ -71,7 +73,7 @@ describe("tool specs", () => {
   });
 });
 
-function ctx(overrides: Partial<ToolPermissions>, responder: (r: ApprovalRequest) => boolean, mode: "plan" | "build" = "build"): ToolContext & { asked: ApprovalRequest[] } {
+function ctx(overrides: Partial<ToolPermissions>, responder: (r: ApprovalRequest) => boolean, mode: SessionMode = "manual"): ToolContext & { asked: ApprovalRequest[] } {
   const asked: ApprovalRequest[] = [];
   const broker: ApprovalBroker = new ApprovalBroker((req) => {
     asked.push(req);
@@ -377,7 +379,7 @@ describe("REA integration", () => {
   });
   it("mentions REA in the system prompt only when its tools are available", async () => {
     const summary = await summarizeProject(dir);
-    const base = { summary, mode: "build" as const, runsOwnTools: false, platform: "win32" as const };
+    const base = { summary, mode: "manual" as const, runsOwnTools: false, platform: "win32" as const };
     expect(buildSystemPrompt({ ...base, reaAvailable: true })).toContain("mcp__rea__");
     expect(buildSystemPrompt({ ...base, reaAvailable: false })).not.toContain("mcp__rea__");
     expect(buildSystemPrompt({ ...base, mode: "plan", reaAvailable: false })).toContain("Plan mode");
@@ -390,7 +392,7 @@ describe("session list", () => {
     const sdir = fs.mkdtempSync(path.join(os.tmpdir(), "kingagent-sessions-"));
     try {
       const store = new SessionStore(sdir);
-      const a = store.create("C:/proj/A", "p", "build");
+      const a = store.create("C:/proj/A", "p", "manual");
       const b = store.create("C:/proj/B", "p", "plan");
       a.title = "First";
       a.transcript.push({ kind: "user", text: "x".repeat(100_000), at: a.createdAt });
@@ -437,12 +439,12 @@ describe("project instructions (AGENTS.md)", () => {
       expect(found[0]!.text.startsWith("# Rules")).toBe(true);
 
       const summary = await summarizeProject(pdir);
-      const prompt = buildSystemPrompt({ summary, mode: "build", reaAvailable: false, runsOwnTools: false, platform: "win32", instructions: found });
+      const prompt = buildSystemPrompt({ summary, mode: "manual", reaAvailable: false, runsOwnTools: false, platform: "win32", instructions: found });
       expect(prompt).toContain("## Project instructions");
       expect(prompt).toContain("### AGENTS.md\n# Rules\nRun `npm test` before reporting.");
       expect(prompt).toContain("### CLAUDE.md\nUse tabs.");
       expect(prompt.indexOf("## Rules")).toBeLessThan(prompt.indexOf("## Project instructions"));
-      expect(buildSystemPrompt({ summary, mode: "build", reaAvailable: false, runsOwnTools: false, platform: "win32" })).not.toContain("Project instructions");
+      expect(buildSystemPrompt({ summary, mode: "manual", reaAvailable: false, runsOwnTools: false, platform: "win32" })).not.toContain("Project instructions");
 
       // Long files are cut at the shared limit; non-UTF-8 files are skipped.
       fs.writeFileSync(path.join(pdir, "AGENTS.md"), "a".repeat(INSTRUCTIONS_LIMIT + 500));

@@ -1,4 +1,4 @@
-import type { ProviderKind } from "../../../shared/types";
+import type { ProviderKind, SessionMode } from "../../../shared/types";
 import type { ProviderTestStatus } from "../../../shared/modelCatalog";
 
 export interface ToolSpec {
@@ -52,6 +52,10 @@ export interface TurnResult {
 /** A permission request raised by an agent that runs its own tools (ACP). */
 export interface ExternalApproval {
   category: "readFiles" | "writeFiles" | "runCommands" | "mcpTools";
+  /** For writeFiles: the kind of change, when the agent says so. */
+  operation?: "edit" | "delete" | "move";
+  /** Files the request touches, as the agent reports them (absolute or relative). */
+  paths?: string[];
   title: string;
   detail: string;
   command?: string;
@@ -65,6 +69,8 @@ export interface TurnArgs {
   signal: AbortSignal;
   cwd: string;
   cb: TurnCallbacks;
+  /** The session's permission mode when the turn starts (external agents map it to their own modes). */
+  mode?: SessionMode;
   /** Routes an external agent's permission request through KingAgent's permissions and approval dialog. */
   approve?: (req: ExternalApproval) => Promise<{ approved: boolean; feedback?: string }>;
 }

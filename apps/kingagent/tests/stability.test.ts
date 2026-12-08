@@ -492,7 +492,7 @@ describe("agent sessions", () => {
     chatReply();
     const sessionsDir = path.join(dir, "sessions");
     const first = setup(sessionsDir, settingsFor());
-    const s = first.create(dir, "build");
+    const s = first.create(dir, "manual");
     await first.send(s.id, "hello");
     // A fresh manager simulates restarting KingAgent.
     const second = setup(sessionsDir, settingsFor());
@@ -510,7 +510,7 @@ describe("agent sessions", () => {
       res.end("nope");
     };
     const agent = setup(path.join(dir, "sessions"), settingsFor());
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "x");
     const notice = agent.load(s.id).transcript.find((t) => t.kind === "notice");
     expect(notice?.kind === "notice" && notice.level).toBe("error");
@@ -524,7 +524,7 @@ describe("agent sessions", () => {
   it("rejects a second message while the agent is working", async () => {
     handler = () => {}; // never answers
     const agent = setup(path.join(dir, "sessions"), settingsFor());
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     const run = agent.send(s.id, "slow");
     await waitFor(() => agent.isRunning(s.id), 5_000, "running");
     await expect(agent.send(s.id, "second")).rejects.toThrow(/already working/);
@@ -539,7 +539,7 @@ describe("agent sessions", () => {
 describe("file tool errors", () => {
   const ctx = (): ToolContext => ({
     root: dir,
-    mode: "build",
+    mode: "manual",
     permissions: { readFiles: "allow", writeFiles: "allow", runCommands: "deny", mcpTools: "deny", git: "deny" },
     approvals: new ApprovalBroker(() => {}),
     log: new ToolLog(path.join(dir, ".logs")),

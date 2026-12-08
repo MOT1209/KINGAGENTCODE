@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import type { SessionMeta, SessionMode, SessionRecord } from "../shared/types";
+import { normalizeSessionMode } from "../shared/modes";
 import { writeJsonAtomic } from "./settings";
 
 const ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -45,7 +46,7 @@ export class SessionStore {
       const metaPath = this.metaFile(id);
       if (fs.existsSync(metaPath) && fs.statSync(metaPath).mtimeMs >= recordTime) {
         const meta = JSON.parse(fs.readFileSync(metaPath, "utf8")) as SessionMeta;
-        if (meta && meta.id === id && typeof meta.projectPath === "string") return meta;
+        if (meta && meta.id === id && typeof meta.projectPath === "string") return { ...meta, mode: normalizeSessionMode(meta.mode) };
       }
     } catch {
       // fall through to the session file
@@ -79,7 +80,11 @@ export class SessionStore {
 
   load(id: string): SessionRecord | null {
     try {
-      return JSON.parse(fs.readFileSync(this.file(id), "utf8")) as SessionRecord;
+      const rec = JSON.parse(fs.readFileSync(this.file(id), "utf8")) as SessionRecord;
+      // A session keeps its permissions across restarts: "build" (before 0.4) is "manual", which
+      // asks exactly as "build" did; anything unknown is read-only plan, never a wider mode.
+      rec.mode = normalizeSessionMode(rec.mode);
+      return rec;
     } catch {
       return null;
     }

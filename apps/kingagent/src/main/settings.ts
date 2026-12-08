@@ -54,6 +54,10 @@ export function migrateProvider(p: ProviderConfig): ProviderConfig {
 export function defaultSettings(): Settings {
   return {
     theme: "dark",
+    language: "system",
+    agentLanguage: "auto",
+    fontScale: 1,
+    defaultSessionMode: "plan",
     activeProviderId: "anthropic",
     providers: defaultProviders(),
     permissions: {
@@ -68,6 +72,14 @@ export function defaultSettings(): Settings {
   };
 }
 
+export const FONT_SCALE_MIN = 0.9;
+export const FONT_SCALE_MAX = 1.25;
+
+export function clampFontScale(v: unknown): number {
+  const n = typeof v === "number" && Number.isFinite(v) ? v : 1;
+  return Math.round(Math.min(FONT_SCALE_MAX, Math.max(FONT_SCALE_MIN, n)) * 100) / 100;
+}
+
 /** Merge a possibly old or partial settings file onto the current defaults. */
 export function normalizeSettings(raw: unknown): Settings {
   const base = defaultSettings();
@@ -78,6 +90,10 @@ export function normalizeSettings(raw: unknown): Settings {
   if (!servers.some((s) => s.id === REA_SERVER_ID)) servers.unshift(defaultReaServer());
   const settings: Settings = {
     theme: r.theme === "light" ? "light" : "dark",
+    language: r.language === "en" || r.language === "ar" ? r.language : "system",
+    agentLanguage: r.agentLanguage === "en" || r.agentLanguage === "ar" ? r.agentLanguage : "auto",
+    fontScale: clampFontScale(r.fontScale),
+    defaultSessionMode: r.defaultSessionMode === "build" ? "build" : "plan",
     providers: providers.map((p) => {
       const { hasSecret: _ignored, ...rest } = p;
       return migrateProvider(rest);

@@ -2,7 +2,8 @@ import path from "node:path";
 import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
-import type { AppInfo } from "../shared/types";
+import type { AppInfo, Settings } from "../shared/types";
+import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { resolveLaunch } from "../rea/main/reaLauncher";
 import { AgentManager } from "./agent/manager";
 import { ApprovalBroker } from "./approvals";
@@ -99,42 +100,44 @@ function createMainWindow(): BrowserWindow {
   return win;
 }
 
-function buildMenu(): void {
+function buildMenu(language?: Settings["language"]): void {
+  const lang = resolveLang(language, app.getLocale());
+  const t = (key: MessageKey, vars?: Record<string, string>) => translate(lang, key, vars);
   const menuCommand = (command: string) => () => send("menu:command", command);
   const template: Electron.MenuItemConstructorOptions[] = [
     {
-      label: "File",
+      label: t("menu.file"),
       submenu: [
-        { label: "Open Folder…", accelerator: "CmdOrCtrl+O", click: menuCommand("open-folder") },
-        { label: "New Session", accelerator: "CmdOrCtrl+N", click: menuCommand("new-session") },
+        { label: t("menu.openFolder"), accelerator: "CmdOrCtrl+O", click: menuCommand("open-folder") },
+        { label: t("menu.newSession"), accelerator: "CmdOrCtrl+N", click: menuCommand("new-session") },
         { type: "separator" },
-        { label: "Settings", accelerator: "CmdOrCtrl+,", click: menuCommand("settings") },
+        { label: t("menu.settings"), accelerator: "CmdOrCtrl+,", click: menuCommand("settings") },
         { type: "separator" },
-        { role: "quit" },
+        { role: "quit", label: t("menu.quit") },
       ],
     },
     {
-      label: "View",
+      label: t("menu.view"),
       submenu: [
-        { label: "Toggle Terminal", accelerator: "CmdOrCtrl+`", click: menuCommand("toggle-terminal") },
+        { label: t("menu.toggleTerminal"), accelerator: "CmdOrCtrl+`", click: menuCommand("toggle-terminal") },
         { type: "separator" },
-        { role: "reload" },
+        { role: "reload", label: t("menu.reload") },
         // Developer Tools only in development, or when KINGAGENT_DEVTOOLS=1 is set for support.
         ...(!app.isPackaged || process.env.KINGAGENT_DEVTOOLS === "1"
-          ? [{ role: "toggleDevTools" } as Electron.MenuItemConstructorOptions]
+          ? [{ role: "toggleDevTools", label: t("menu.devTools") } as Electron.MenuItemConstructorOptions]
           : []),
         { type: "separator" },
-        { role: "resetZoom" },
-        { role: "zoomIn" },
-        { role: "zoomOut" },
-        { role: "togglefullscreen" },
+        { role: "resetZoom", label: t("menu.resetZoom") },
+        { role: "zoomIn", label: t("menu.zoomIn") },
+        { role: "zoomOut", label: t("menu.zoomOut") },
+        { role: "togglefullscreen", label: t("menu.fullscreen") },
       ],
     },
     {
-      label: "Help",
+      label: t("menu.help"),
       submenu: [
-        { label: `About ${BRAND.name}`, click: menuCommand("about") },
-        { label: "Third-party licenses", click: menuCommand("licenses") },
+        { label: t("menu.about", { name: BRAND.name }), click: menuCommand("about") },
+        { label: t("menu.licenses"), click: menuCommand("licenses") },
       ],
     },
   ];
@@ -187,6 +190,7 @@ if (!app.requestSingleInstanceLock()) {
     );
     const mcp = new McpManager((status) => send("mcp:status", status), app.getVersion(), resolveLaunch);
     const agent = new AgentManager({
+      systemLocale: () => app.getLocale(),
       sessions,
       approvals,
       log,
@@ -212,13 +216,20 @@ if (!app.requestSingleInstanceLock()) {
       platform: `${process.platform} ${process.arch}`,
       encryptionAvailable: safeStorage.isEncryptionAvailable(),
       userDataPath: userData,
+      systemLocale: app.getLocale(),
     });
 
     // In-app updates (installed app only): notify, download and install only on the user's click.
     const updates = new UpdateController(app.isPackaged ? autoUpdater : null, (s) => send("update:status", s));
 
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates });
-    buildMenu();
+    let menuLanguage = settings.get().language;
+    const onSettingsSaved = (saved: Settings) => {
+      if (saved.language === menuLanguage) return;
+      menuLanguage = saved.language;
+      buildMenu(menuLanguage);
+    };
+    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
+    buildMenu(menuLanguage);
     createSplash();
     mainWindow = createMainWindow();
     mainWindow.on("closed", () => {

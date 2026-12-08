@@ -247,6 +247,7 @@ export function ActivityPanel(props: {
   mcp: McpServerStatus[];
   onOpenDiff: (path?: string) => void;
   onRefreshGit: () => void;
+  onClose?: () => void;
 }) {
   const { t, num, time } = useT();
   const tools = (props.session?.transcript ?? []).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool");
@@ -258,9 +259,15 @@ export function ActivityPanel(props: {
   const [showAll, setShowAll] = useState(false);
   const shown = showAll ? tools : tools.slice(-25);
   return (
-    <div className="rightpanel">
+    <aside className="rightpanel" aria-label={t("activity.title")}>
       <div className="panel-head">
         <Icon name="chat" size={14} /> {t("activity.title")}
+        <span className="spacer" />
+        {props.onClose && (
+          <button className="icon-btn" title={t("layout.closePanel")} aria-label={t("layout.closePanel")} onClick={props.onClose}>
+            <Icon name="close" size={14} />
+          </button>
+        )}
       </div>
       <div className="panel-body">
         <div className="section">
@@ -358,6 +365,6 @@ export function ActivityPanel(props: {
           ))}
         </div>
       </div>
-    </div>
+    </aside>
   );
 }

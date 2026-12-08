@@ -404,29 +404,87 @@ label.check {
 /* ---------- shell layout ---------- */
 .shell {
   display: grid;
-  grid-template-rows: 46px 1fr 24px;
+  grid-template-rows: 46px minmax(0, 1fr) 24px;
+  grid-template-columns: minmax(0, 1fr);
   height: 100%;
+  overflow: hidden;
 }
 .topbar {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 0 12px;
+  gap: 10px;
+  padding: 0 10px 0 12px;
   border-bottom: 1px solid var(--border);
   background: var(--panel);
+  min-width: 0;
+  overflow: hidden;
+}
+.topbar > * {
+  flex: none;
 }
 .topbar .project {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 10px;
-  border-radius: 8px;
+  min-width: 0;
+  flex: 0 1 auto;
+  padding: 3px 4px 3px 10px;
+  border-radius: var(--r-md);
   background: var(--panel-2);
   border: 1px solid var(--border);
+}
+.topbar .project b {
+  max-width: 200px;
+}
+.topbar .chip.branch {
+  min-width: 0;
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.topbar .spacer {
+  flex: 1 1 0;
 }
 .topbar select {
   width: auto;
   padding: 4px 8px;
+}
+.topbar-provider {
+  flex: 0 1 auto !important;
+  min-width: 0;
+  max-width: 360px;
+  text-overflow: ellipsis;
+}
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.topbar-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 6px;
+  background: var(--border);
+}
+.icon-btn.icon-btn-xs {
+  width: 22px;
+  height: 22px;
+}
+@media (max-width: 1100px) {
+  .topbar-by {
+    display: none;
+  }
+  .topbar .chip.branch {
+    max-width: 140px;
+  }
+}
+@media (max-width: 860px) {
+  .topbar .wordmark {
+    display: none;
+  }
+  .topbar .chip.branch {
+    display: none;
+  }
 }
 .segmented {
   display: inline-flex;
@@ -447,12 +505,105 @@ label.check {
   font-weight: 600;
 }
 .body {
+  /* Columns: activity bar | side panel | editor | activity panel. Widths come from layout.tsx. */
+  --side-col: min(var(--side-w, 290px), 38vw);
+  --right-col: min(var(--right-w, 320px), 32vw);
+  position: relative;
   display: grid;
-  grid-template-columns: 50px var(--side-w, 290px) 1fr var(--right-w, 320px);
+  grid-template-columns: 50px var(--side-col) minmax(0, 1fr) var(--right-col);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
+  min-width: 0;
 }
-.body.no-side {
-  grid-template-columns: 50px 0 1fr var(--right-w, 320px);
+.body.no-side,
+.body.compact {
+  --side-col: 0px;
+}
+.body.no-right,
+.body.narrow {
+  --right-col: 0px;
+}
+.body > .activitybar {
+  grid-column: 1;
+  grid-row: 1;
+}
+.body > .sidepanel {
+  grid-column: 2;
+  grid-row: 1;
+}
+.body > .center {
+  grid-column: 3;
+  grid-row: 1;
+}
+.body > .rightpanel {
+  grid-column: 4;
+  grid-row: 1;
+}
+/* Small windows: side and activity panels float over the editor instead of squeezing it. */
+.body.compact > .sidepanel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-start: 50px;
+  width: min(var(--side-w, 290px), calc(100% - 50px - 48px));
+  z-index: var(--z-popover);
+  box-shadow: var(--shadow);
+}
+.body.narrow > .rightpanel {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  inset-inline-end: 0;
+  width: min(var(--right-w, 320px), calc(100% - 64px));
+  z-index: var(--z-popover);
+  box-shadow: var(--shadow);
+}
+.scrim {
+  position: absolute;
+  inset: 0;
+  inset-inline-start: 50px;
+  z-index: calc(var(--z-popover) - 1);
+  background: color-mix(in srgb, var(--bg) 45%, transparent);
+}
+.scrim-right {
+  inset-inline-start: 0;
+}
+.resizer {
+  position: absolute;
+  z-index: var(--z-resizer);
+  background: transparent;
+  transition: background var(--dur-fast);
+  touch-action: none;
+}
+.resizer:hover,
+.resizer.dragging,
+.resizer:focus-visible {
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
+  outline: none;
+}
+.resizer-x {
+  top: 0;
+  bottom: 0;
+  width: 5px;
+  cursor: col-resize;
+}
+.resizer-side {
+  inset-inline-start: calc(50px + var(--side-col) - 3px);
+}
+.resizer-right {
+  inset-inline-end: calc(var(--right-col) - 2px);
+}
+.resizer-y {
+  position: relative;
+  flex: none;
+  height: 5px;
+  margin: -2px 0 -3px;
+  cursor: row-resize;
+}
+.result-text {
+  margin: 0;
+  padding: 12px;
+  white-space: pre-wrap;
 }
 .activitybar {
   display: flex;
@@ -597,6 +748,9 @@ label.check {
   display: flex;
   align-items: center;
   gap: 14px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   padding: 0 12px;
   font-size: 11.5px;
   color: var(--muted);
@@ -639,6 +793,14 @@ label.check {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 16px;
+}
+@media (max-width: 760px) {
+  .welcome-grid {
+    grid-template-columns: 1fr;
+  }
+  .welcome-hero h1 {
+    font-size: 28px;
+  }
 }
 .card {
   background: var(--panel);

@@ -1,4 +1,5 @@
 import type { ProjectSummary, SessionMode } from "../../shared/types";
+import type { Lang } from "../../shared/i18n";
 
 export interface PromptContext {
   summary: ProjectSummary;
@@ -7,7 +8,7 @@ export interface PromptContext {
   runsOwnTools: boolean;
   platform: NodeJS.Platform;
   /** Language for the agent's prose to the user; English needs no instruction. */
-  replyLanguage?: "en" | "ar";
+  replyLanguage?: Lang;
 }
 
 /** Stable instructions first, project facts after, so the prompt prefix caches well. */
@@ -43,10 +44,11 @@ You are in plan mode: tools are read-only. Investigate, then reply with a number
 Tools named mcp__rea__* come from REA (Reverse Engineer Anything). Use them when a task needs evidence about software without source: native binaries, Electron/JavaScript apps, .NET, Android, websites, firmware. Distinguish observations, derivations, inferences and unknowns, and cite REA's evidence. Only analyze software the user owns or is authorized to examine, and never copy proprietary code — describe behavior and implement independently.`,
     );
   }
-  if (ctx.replyLanguage === "ar") {
+  const replyName = ctx.replyLanguage === "ar" ? "Arabic" : ctx.replyLanguage === "de" ? "German" : null;
+  if (replyName) {
     parts.push(
       `## Language
-Write everything addressed to the user (explanations, plans, step names, questions and the final report) in Arabic, even when the user writes in another language. Keep code, file paths, commands, identifiers, tool names and quoted error messages exactly as they are, in their original script.`,
+Write everything addressed to the user (explanations, plans, step names, questions and the final report) in ${replyName}, even when the user writes in another language. Keep code, file paths, commands, identifiers, tool names and quoted error messages exactly as they are, in their original script.`,
     );
   }
   const s = ctx.summary;

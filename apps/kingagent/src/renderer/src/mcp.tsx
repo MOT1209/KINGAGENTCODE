@@ -58,7 +58,7 @@ export function McpPanel({
                 <span className={`dot ${stateDot(s.state)}`} />
                 <div className="grow">
                   <div className="title">{s.name}</div>
-                  <div className="faint" style={{ fontSize: 11 }}>
+                  <div className="faint fs-xs">
                     {s.state === "connected"
                       ? tr("mcp.toolsEnabled", { enabled: enabledCount, total: s.tools.length })
                       : s.state === "connecting"
@@ -79,8 +79,8 @@ export function McpPanel({
               </div>
               {openServer === s.id && (
                 <div style={{ padding: "4px 10px 10px" }}>
-                  {s.error && <div className="notice error" style={{ marginBottom: 8 }}>{s.error}</div>}
-                  <div className="row" style={{ marginBottom: 6 }}>
+                  {s.error && <div className="notice error mb-8">{s.error}</div>}
+                  <div className="row mb-6">
                     <label className="check">
                       <input
                         type="checkbox"
@@ -136,7 +136,7 @@ export function McpPanel({
                       <div className="faint" style={{ fontSize: 11.5, marginTop: 2, marginInlineStart: 22 }}>
                         {t.description.slice(0, 220)}
                         {t.description.length > 220 ? "…" : ""}{" "}
-                        <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => setSchemaOf(schemaOf === `${s.id}/${t.name}` ? null : `${s.id}/${t.name}`)}>
+                        <a className="link" onClick={() => setSchemaOf(schemaOf === `${s.id}/${t.name}` ? null : `${s.id}/${t.name}`)}>
                           {schemaOf === `${s.id}/${t.name}` ? tr("common.hideSchema") : tr("common.schema")}
                         </a>
                       </div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   AgentEvent,
   AgentStatus,
@@ -20,7 +20,7 @@ import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
-import { SettingsDialog } from "./settings";
+import { SettingsDialog, type SettingsTab } from "./settings";
 import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
 import { resolveLang } from "../../shared/i18n";
 import type { MessageKey } from "../../shared/i18n";
@@ -28,6 +28,7 @@ import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView, TerminalPanel } from "./views";
+import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery } from "./layout";
 
 type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs";
 type CenterTab =
@@ -85,11 +86,17 @@ export function App() {
   const [logs, setLogs] = useState<ToolLogEntry[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [dialog, setDialog] = useState<"settings" | "about" | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const [draft, setDraft] = useState("");
   /** Unsaved General-tab values previewed while the Settings dialog is open. */
   const [preview, setPreview] = useState<Partial<Settings> | null>(null);
+  const [layout, setLayout] = useLayoutPrefs();
+  /** Below 860px the side panel floats over the editor; below 1100px so does the activity panel. */
+  const compact = useMediaQuery("(max-width: 859px)");
+  const narrow = useMediaQuery("(max-width: 1099px)");
+  const [rightOverlay, setRightOverlay] = useState(false);
   const sessionRef = useRef<SessionRecord | null>(null);
   const tabTitleAll = useRef("Δ All changes");
   sessionRef.current = session;
@@ -252,6 +259,8 @@ export function App() {
   const openTab = (tab: CenterTab) => {
     setTabs((t) => (t.some((x) => x.id === tab.id) ? t.map((x) => (x.id === tab.id ? tab : x)) : [...t, tab]));
     setActiveTab(tab.id);
+    // On small windows the side panel is an overlay; get it out of the way of what was opened.
+    if (compact) setSide(null);
   };
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));
@@ -273,6 +282,35 @@ export function App() {
       notify(errorText(e), true);
     }
   };
+
+  /* ---------- layout ---------- */
+  useEffect(() => {
+    if (compact) setSide(null);
+  }, [compact]);
+  useEffect(() => {
+    if (!narrow) setRightOverlay(false);
+  }, [narrow]);
+  const rightShown = narrow ? rightOverlay : layout.rightOpen;
+  const toggleRight = () => (narrow ? setRightOverlay((o) => !o) : setLayout({ rightOpen: !layout.rightOpen }));
+  const toggleSide = () => setSide((s) => (s ? null : "explorer"));
+
+  /* ---------- keyboard ---------- */
+  // Ctrl+N, Ctrl+, Ctrl+O and Ctrl+` are Electron menu accelerators (main/index.ts): not handled here.
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
+  keyRef.current = (e: KeyboardEvent) => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || dialog || approvals.length) return;
+    const k = e.key.toLowerCase();
+    if (k === "b" && e.altKey) toggleRight();
+    else if (k === "b") toggleSide();
+    else if (k === "j" && project && !e.altKey) setTerminalOpen((o) => !o);
+    else return;
+    e.preventDefault();
+  };
+  useEffect(() => {
+    const on = (e: KeyboardEvent) => keyRef.current(e);
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, []);
 
   /* ---------- menu ---------- */
   const menuRef = useRef<(cmd: string) => void>(() => {});
@@ -323,8 +361,10 @@ export function App() {
           onUpdate={setUpdate}
           encryptionAvailable={info?.encryptionAvailable ?? false}
           onPreview={setPreview}
+          initialTab={settingsTab}
           onClose={() => {
             setPreview(null);
+            setSettingsTab(undefined);
             setDialog(null);
           }}
           onSaved={setSettings}
@@ -332,7 +372,14 @@ export function App() {
       )}
       {dialog === "about" && <AboutDialog info={info} update={update} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
       <UpdateBanner status={update} onChange={setUpdate} />
-      {toast && <div className={`toast ${toast.error ? "error" : ""}`}>{toast.text}</div>}
+      <div className="sr-live" aria-live="polite" role="status">
+        {toast && !toast.error ? toast.text : ""}
+      </div>
+      {toast && (
+        <div className={`toast ${toast.error ? "error" : ""}`} role={toast.error ? "alert" : undefined}>
+          {toast.text}
+        </div>
+      )}
     </>
   );
 
@@ -340,55 +387,76 @@ export function App() {
     <header className="topbar">
       <LogoMark size={26} />
       <Wordmark />
-      <span className="faint" style={{ fontSize: 11.5 }}>
+      <span className="faint fs-xs topbar-by">
         {t("brand.by", { company: BRAND.company })}
       </span>
       {project && (
-        <div className="project" title={project.root}>
+        <div className="project" title={project.root} data-ui="project">
           <Icon name="folder" size={14} />
-          <b>{project.summary.name}</b>
+          <b className="truncate">{project.summary.name}</b>
           {git?.branch && (
-            <span className="chip">
+            <span className="chip branch" title={git.branch} dir="ltr">
               <Icon name="git" size={11} /> {git.branch}
             </span>
           )}
-          <button className="icon-btn" style={{ width: 22, height: 22 }} title={t("topbar.switchProject")} onClick={() => void openFolder()}>
+          <button className="icon-btn icon-btn-xs" title={t("topbar.switchProject")} aria-label={t("topbar.switchProject")} onClick={() => void openFolder()}>
             <Icon name="refresh" size={12} />
           </button>
         </div>
       )}
       <span className="spacer" />
-      <select
-        title={t("topbar.provider")}
-        value={settings.activeProviderId}
-        onChange={(e) => void saveSettings({ ...settings, activeProviderId: e.target.value })}
-      >
-        {settings.providers.map((p) => (
-          <option key={p.id} value={p.id} disabled={p.disabled && p.id !== settings.activeProviderId}>
-            {p.label}
-            {p.model ? ` · ${p.model}` : ""}
-            {p.disabled ? ` ${t("topbar.providerDisabled")}` : ""}
-          </option>
-        ))}
-      </select>
-      {project && (
-        <button className={`icon-btn ${terminalOpen ? "active" : ""}`} title={t("topbar.toggleTerminal")} onClick={() => setTerminalOpen((o) => !o)}>
-          <Icon name="terminal" />
+      <div className="topbar-actions">
+        {project && (
+          <>
+            <button
+              className={`icon-btn ${side ? "active" : ""}`}
+              data-ui="toggle-side"
+              title={t("topbar.toggleSide")}
+              aria-label={t("topbar.toggleSide")}
+              aria-pressed={!!side}
+              onClick={toggleSide}
+            >
+              <Icon name="panel-left" size={17} className="flip-rtl" />
+            </button>
+            <button
+              className={`icon-btn ${terminalOpen ? "active" : ""}`}
+              data-ui="terminal"
+              title={t("topbar.toggleTerminal")}
+              aria-label={t("topbar.toggleTerminal")}
+              aria-pressed={terminalOpen}
+              onClick={() => setTerminalOpen((o) => !o)}
+            >
+              <Icon name="terminal" size={17} />
+            </button>
+            <button
+              className={`icon-btn ${rightShown ? "active" : ""}`}
+              data-ui="toggle-activity"
+              title={t("topbar.toggleActivity")}
+              aria-label={t("topbar.toggleActivity")}
+              aria-pressed={rightShown}
+              onClick={toggleRight}
+            >
+              <Icon name="panel-right" size={17} className="flip-rtl" />
+            </button>
+            <span className="topbar-sep" />
+          </>
+        )}
+        <button
+          className="icon-btn"
+          data-ui="theme"
+          title={t("topbar.toggleTheme")}
+          aria-label={t("topbar.toggleTheme")}
+          onClick={() => void saveSettings({ ...settings, theme: settings.theme === "dark" ? "light" : "dark" })}
+        >
+          <Icon name={settings.theme === "dark" ? "sun" : "moon"} size={17} />
         </button>
-      )}
-      <button
-        className="icon-btn"
-        title={t("topbar.toggleTheme")}
-        onClick={() => void saveSettings({ ...settings, theme: settings.theme === "dark" ? "light" : "dark" })}
-      >
-        <Icon name={settings.theme === "dark" ? "sun" : "moon"} />
-      </button>
-      <button className="icon-btn" title={t("topbar.settings")} onClick={() => setDialog("settings")}>
-        <Icon name="settings" />
-      </button>
-      <button className="icon-btn" title={t("topbar.about", { name: BRAND.name })} onClick={() => setDialog("about")}>
-        <LogoMark size={18} />
-      </button>
+        <button className="icon-btn" data-ui="settings" title={t("topbar.settings")} aria-label={t("topbar.settings")} onClick={() => setDialog("settings")}>
+          <Icon name="settings" size={17} />
+        </button>
+        <button className="icon-btn" data-ui="about" title={t("topbar.about", { name: BRAND.name })} aria-label={t("topbar.about", { name: BRAND.name })} onClick={() => setDialog("about")}>
+          <LogoMark size={18} />
+        </button>
+      </div>
     </header>
   );
 
@@ -399,7 +467,7 @@ export function App() {
       </span>
       <span>{t("brand.developedBy", { company: BRAND.company, developer: BRAND.developer })}</span>
       <span className="spacer" />
-      <span className="row" style={{ gap: 5 }}>
+      <span className="row gap-4">
         <span className={`dot ${reaServer?.state === "connected" ? "ok" : reaServer?.state === "connecting" ? "busy" : reaServer?.state === "error" ? "err" : ""}`} />
         {reaServer?.state === "connected" ? t("status.reaTools", { n: reaServer.tools.length }) : t("status.rea", { state: stateWord(reaServer?.state) })}
       </span>
@@ -415,7 +483,7 @@ export function App() {
 
   if (!project) {
     return wrap(
-      <div className="shell" style={{ gridTemplateRows: "46px 1fr 24px" }}>
+      <div className="shell">
         {topbar}
         <div className="welcome">
           <div className="welcome-card">
@@ -434,7 +502,7 @@ export function App() {
                 <button className="btn primary" onClick={() => void openFolder()}>
                   <Icon name="folder" size={15} /> {t("welcome.openFolder")}
                 </button>
-                <h3 style={{ marginTop: 18 }}>{t("welcome.recent")}</h3>
+                <h3 className="mt-18">{t("welcome.recent")}</h3>
                 <div className="recent">
                   {settings.recentProjects.length === 0 && <span className="faint">{t("welcome.noRecent")}</span>}
                   {settings.recentProjects.map((r) => (
@@ -454,8 +522,8 @@ export function App() {
                   <li>{t("welcome.step4")}</li>
                   <li>{t("welcome.step5")}</li>
                 </ol>
-                <h3 style={{ marginTop: 14 }}>{t("welcome.status")}</h3>
-                <div className="row" style={{ marginBottom: 4 }}>
+                <h3 className="mt-14">{t("welcome.status")}</h3>
+                <div className="row mb-4">
                   <span className={`dot ${provider?.hasSecret || provider?.kind !== "anthropic" ? "ok" : ""}`} />
                   {provider?.label}
                   {provider?.kind === "anthropic" && !provider.hasSecret && <span className="faint">{t("welcome.usesEnvKey")}</span>}
@@ -464,7 +532,7 @@ export function App() {
                   <span className={`dot ${reaServer?.state === "connected" ? "ok" : reaServer?.state === "connecting" ? "busy" : reaServer?.state === "error" ? "err" : ""}`} />
                   {t("welcome.reaStatus", { state: reaServer?.state === "connected" ? t("common.toolsCount", { n: reaServer.tools.length }) : stateWord(reaServer?.state) })}
                 </div>
-                <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => setDialog("settings")}>
+                <button className="btn ghost sm mt-10" onClick={() => setDialog("settings")}>
                   <Icon name="settings" size={13} /> {t("welcome.configure")}
                 </button>
               </div>
@@ -520,20 +588,44 @@ export function App() {
   return wrap(
     <div className="shell">
       {topbar}
-      <div className={`body ${side ? "" : "no-side"}`}>
-        <nav className="activitybar">
+      <div
+        className={`body ${side ? "" : "no-side"} ${rightShown ? "" : "no-right"} ${compact ? "compact" : ""} ${narrow ? "narrow" : ""}`}
+        style={{ "--side-w": `${layout.sideW}px`, "--right-w": `${layout.rightW}px` } as CSSProperties}
+      >
+        <nav className="activitybar" aria-label={t("side.explorer")}>
           {SIDE_ITEMS.map((item) => (
-            <button key={item.id} className={side === item.id ? "active" : ""} title={t(item.label)} onClick={() => setSide(side === item.id ? null : item.id)}>
+            <button
+              key={item.id}
+              className={side === item.id ? "active" : ""}
+              title={t(item.label)}
+              aria-label={t(item.label)}
+              aria-pressed={side === item.id}
+              data-ui={`side-${item.id}`}
+              onClick={() => setSide(side === item.id ? null : item.id)}
+            >
               <Icon name={item.icon} size={20} />
               {item.id === "git" && git?.files.length ? <span className="badge">{git.files.length}</span> : null}
             </button>
           ))}
           <span className="spacer" />
-          <button title={t("side.settings")} onClick={() => setDialog("settings")}>
+          <button title={t("side.settings")} aria-label={t("side.settings")} onClick={() => setDialog("settings")}>
             <Icon name="settings" size={20} />
           </button>
         </nav>
-        {side ? sidePanel : <div />}
+        {side && sidePanel}
+        {side && compact && <div className="scrim" onClick={() => setSide(null)} />}
+        {side && !compact && (
+          <Resizer
+            className="resizer-side"
+            label={t("layout.resizeSide")}
+            value={layout.sideW}
+            min={LIMITS.sideW[0]}
+            max={LIMITS.sideW[1]}
+            grow="end"
+            scale={fontScale}
+            onChange={(v) => setLayout({ sideW: v })}
+          />
+        )}
         <main className="center">
           <div className="tabs">
             {tabs.map((tb) => (
@@ -543,6 +635,8 @@ export function App() {
                 {tb.kind !== "chat" && (
                   <button
                     className="icon-btn"
+                    title={t("layout.closeTab")}
+                    aria-label={t("layout.closeTab")}
                     onClick={(e) => {
                       e.stopPropagation();
                       closeTab(tb.id);
@@ -560,7 +654,14 @@ export function App() {
                 session={session}
                 running={running}
                 status={status}
-                providerLabel={provider?.label ?? t("status.noProvider")}
+                providers={settings.providers}
+                activeProviderId={settings.activeProviderId}
+                onPickProvider={(id) => void saveSettings({ ...settings, activeProviderId: id })}
+                permissions={settings.permissions}
+                onOpenSettings={(tab) => {
+                  setSettingsTab(tab);
+                  setDialog("settings");
+                }}
                 onSend={(t) => void send(t)}
                 onCancel={() => session && void king.sessions.cancel(session.id)}
                 onSetMode={(m) => void setMode(m)}
@@ -573,17 +674,45 @@ export function App() {
             {tab.kind === "diff" && <DiffView diff={tab.diff} title={tab.title} />}
             {tab.kind === "result" && (
               <div className="codeview mono">
-                <div className="meta" style={{ color: tab.isError ? "var(--err)" : undefined }}>
+                <div className={`meta ${tab.isError ? "error-text" : ""}`}>
                   {tab.title}
                   {tab.isError ? t("tabs.toolError") : ""}
                 </div>
-                <pre style={{ margin: 0, padding: 12, whiteSpace: "pre-wrap" }}>{tab.text}</pre>
+                <pre className="result-text">{tab.text}</pre>
               </div>
             )}
           </div>
-          {terminalOpen && <TerminalPanel height={260} cwdLabel={project.summary.name} onClose={() => setTerminalOpen(false)} />}
+          {terminalOpen && (
+            <>
+              <Resizer
+                label={t("layout.resizeTerminal")}
+                value={layout.termH}
+                min={LIMITS.termH[0]}
+                max={LIMITS.termH[1]}
+                grow="up"
+                scale={fontScale}
+                onChange={(v) => setLayout({ termH: v })}
+              />
+              <TerminalPanel height={layout.termH} cwdLabel={project.summary.name} onClose={() => setTerminalOpen(false)} />
+            </>
+          )}
         </main>
+        {rightShown && !narrow && (
+          <Resizer
+            className="resizer-right"
+            label={t("layout.resizeActivity")}
+            value={layout.rightW}
+            min={LIMITS.rightW[0]}
+            max={LIMITS.rightW[1]}
+            grow="start"
+            scale={fontScale}
+            onChange={(v) => setLayout({ rightW: v })}
+          />
+        )}
+        {rightShown && narrow && <div className="scrim scrim-right" onClick={() => setRightOverlay(false)} />}
+        {rightShown && (
         <ActivityPanel
+          onClose={toggleRight}
           session={session}
           status={running ? status : status === "error" ? "error" : "idle"}
           running={running}
@@ -593,6 +722,7 @@ export function App() {
           onOpenDiff={(p) => void openDiff(p)}
           onRefreshGit={() => void refreshGit()}
         />
+        )}
       </div>
       {statusbar}
       {dialogs}

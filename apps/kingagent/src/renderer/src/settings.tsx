@@ -1,16 +1,18 @@
 // The Settings dialog: searchable sections for general preferences, providers, the agent,
 // permissions, MCP servers and About/updates.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { UpdateStatus } from "../../shared/update";
 import type { AppInfo, McpServerConfig, PermissionMode, SessionMode, Settings, ToolPermissions } from "../../shared/types";
-import { LANG_NATIVE_NAME, resolveLang, translate, type MessageKey } from "../../shared/i18n";
+import { LANGS, LANG_NATIVE_NAME, resolveLang, translate, type MessageKey } from "../../shared/i18n";
 import { errorText, king } from "./api";
 import { Icon } from "./brand";
 import { AboutContent } from "./dialogs";
 import { useT } from "./i18n";
 import { ProvidersPane } from "./providers";
+import { useFocusTrap } from "./layout";
 
-type Tab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
+export type SettingsTab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
+type Tab = SettingsTab;
 
 interface TabDef {
   id: Tab;
@@ -26,7 +28,7 @@ const TABS: TabDef[] = [
     id: "general",
     icon: "globe",
     keywords: ["settings.language", "settings.direction", "settings.theme", "settings.theme.dark", "settings.theme.light", "settings.fontScale"],
-    terms: "rtl ltr arabic english عربي إنجليزي dark light font zoom",
+    terms: "rtl ltr arabic english german deutsch عربي إنجليزي ألماني dark light font zoom",
   },
   {
     id: "providers",
@@ -65,7 +67,7 @@ const FONT_SCALES: Array<[number, MessageKey]> = [
 
 function haystack(tab: TabDef): string {
   const keys: MessageKey[] = [`settings.tab.${tab.id}` as MessageKey, `settings.tab.${tab.id}.desc` as MessageKey, ...tab.keywords];
-  return [...keys.flatMap((k) => [translate("en", k), translate("ar", k)]), tab.terms ?? ""].join(" ").toLowerCase();
+  return [...keys.flatMap((k) => LANGS.map((l) => translate(l, k))), tab.terms ?? ""].join(" ").toLowerCase();
 }
 
 /** Settings without the per-session `hasSecret` flags, for change detection. */
@@ -80,6 +82,7 @@ export function SettingsDialog({
   onUpdate,
   encryptionAvailable,
   onPreview,
+  initialTab,
   onClose,
   onSaved,
 }: {
@@ -90,16 +93,19 @@ export function SettingsDialog({
   encryptionAvailable: boolean;
   /** Live preview of General-tab values while the dialog is open. */
   onPreview: (p: Partial<Settings> | null) => void;
+  initialTab?: SettingsTab;
   onClose: () => void;
   onSaved: (s: Settings) => void;
 }) {
   const { t } = useT();
-  const [tab, setTab] = useState<Tab>("general");
+  const [tab, setTab] = useState<Tab>(initialTab ?? "general");
   const [query, setQuery] = useState("");
   const [draft, setDraft] = useState<Settings>(settings);
   const [serverId, setServerId] = useState<string | null>(settings.mcpServers[0]?.id ?? null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
   const systemLocale = info?.systemLocale ?? navigator.language;
   const systemLang = resolveLang("system", systemLocale);
@@ -144,12 +150,12 @@ export function SettingsDialog({
 
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog settings-dialog" role="dialog" aria-modal="true" aria-label={t("settings.title")}>
+      <div className="dialog settings-dialog" role="dialog" aria-modal="true" aria-label={t("settings.title")} ref={dialogRef}>
         <div className="dialog-head">
           <Icon name="settings" size={18} />
           <h2>{t("settings.title")}</h2>
           <span className="spacer" />
-          <button className="icon-btn" onClick={onClose} title={t("common.close")}>
+          <button className="icon-btn" onClick={onClose} title={t("common.close")} aria-label={t("common.close")}>
             <Icon name="close" size={16} />
           </button>
         </div>
@@ -160,7 +166,7 @@ export function SettingsDialog({
               <input type="search" placeholder={t("settings.search")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("settings.search")} />
             </div>
             {visible.map((d) => (
-              <button key={d.id} className={tab === d.id ? "active" : ""} onClick={() => setTab(d.id)}>
+              <button key={d.id} className={tab === d.id ? "active" : ""} aria-current={tab === d.id ? "page" : undefined} onClick={() => setTab(d.id)}>
                 <Icon name={d.icon} size={15} />
                 <span>{t(`settings.tab.${d.id}` as MessageKey)}</span>
               </button>
@@ -184,8 +190,11 @@ export function SettingsDialog({
                   </div>
                   <select value={draft.language} onChange={(e) => setDraft({ ...draft, language: e.target.value as Settings["language"] })}>
                     <option value="system">{t("settings.language.system", { lang: LANG_NATIVE_NAME[systemLang] })}</option>
-                    <option value="ar">{LANG_NATIVE_NAME.ar}</option>
-                    <option value="en">{LANG_NATIVE_NAME.en}</option>
+                    {LANGS.map((l) => (
+                      <option key={l} value={l}>
+                        {LANG_NATIVE_NAME[l]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="setting-row">
@@ -219,8 +228,8 @@ export function SettingsDialog({
                     ))}
                   </div>
                 </div>
-                <div className="row" style={{ marginTop: 14 }}>
-                  <span className="faint" style={{ fontSize: 12 }}>
+                <div className="row mt-14">
+                  <span className="faint fs-sm">
                     {t("settings.preview")}
                   </span>
                   <span className="spacer" />
@@ -242,8 +251,11 @@ export function SettingsDialog({
                   </div>
                   <select value={draft.agentLanguage} onChange={(e) => setDraft({ ...draft, agentLanguage: e.target.value as Settings["agentLanguage"] })}>
                     <option value="auto">{t("settings.agentLanguage.auto", { lang: LANG_NATIVE_NAME[uiLang] })}</option>
-                    <option value="ar">{LANG_NATIVE_NAME.ar}</option>
-                    <option value="en">{LANG_NATIVE_NAME.en}</option>
+                    {LANGS.map((l) => (
+                      <option key={l} value={l}>
+                        {LANG_NATIVE_NAME[l]}
+                      </option>
+                    ))}
                   </select>
                 </div>
                 <div className="setting-row">
@@ -261,14 +273,14 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "permissions" && (
               <>
-                <p className="muted" style={{ marginTop: 0 }}>
+                <p className="muted mt-0">
                   {t("settings.permissions.intro")}
                 </p>
                 {PERMISSION_KEYS.map((key) => (
                   <div key={key} className="perm-row">
                     <div>
                       <div>{t(`perm.${key}`)}</div>
-                      <div className="faint" style={{ fontSize: 12 }}>
+                      <div className="faint fs-sm">
                         {t(`perm.${key}.hint`)}
                       </div>
                     </div>
@@ -287,7 +299,7 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "mcp" && (
               <>
-                <div className="row" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+                <div className="row mb-12 wrap">
                   {draft.mcpServers.map((s) => (
                     <button key={s.id} className={`btn sm ${s.id === serverId ? "primary" : ""}`} onClick={() => setServerId(s.id)}>
                       {s.name}
@@ -313,7 +325,7 @@ export function SettingsDialog({
                 {server && (
                   <>
                     {server.builtin && (
-                      <div className="notice" style={{ marginBottom: 12 }}>
+                      <div className="notice mb-12">
                         {t("settings.mcp.builtin", { command: "kingagent:bundled-rea" })}
                       </div>
                     )}
@@ -359,7 +371,7 @@ export function SettingsDialog({
                           onChange={(e) => setServer({ startupTimeoutMs: Math.max(5, Number(e.target.value) || 60) * 1000 })}
                         />
                       </label>
-                      <label className="check" style={{ marginTop: 18 }}>
+                      <label className="check mt-18">
                         <input type="checkbox" checked={server.enabled} onChange={(e) => setServer({ enabled: e.target.checked })} />
                         {t("common.enabled")}
                       </label>
@@ -382,14 +394,18 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "about" && <AboutContent info={info} update={update} onUpdate={onUpdate} />}
 
-            {error && <div className="notice error">{error}</div>}
+            {error && (
+              <div className="notice error" role="alert">
+                {error}
+              </div>
+            )}
           </div>
         </div>
         <div className="dialog-foot">
           {dirty ? (
             <span className="chip gold">{t("settings.unsaved")}</span>
           ) : (
-            <span className="faint" style={{ fontSize: 12 }}>
+            <span className="faint fs-sm">
               {t("settings.footer")}
             </span>
           )}

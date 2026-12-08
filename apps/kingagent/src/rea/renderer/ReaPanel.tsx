@@ -73,7 +73,7 @@ export function ReaPanel({
       <div className="panel-head">
         <Icon name="rea" size={14} /> {tr("rea.title")}
         <span className="spacer" />
-        <button className="icon-btn" title={tr("rea.restart")} onClick={onRestart}>
+        <button className="icon-btn" title={tr("rea.restart")} aria-label={tr("rea.restart")} onClick={onRestart}>
           <Icon name="refresh" size={14} />
         </button>
       </div>
@@ -93,24 +93,24 @@ export function ReaPanel({
             </span>
           </div>
           {server?.error && (
-            <div className="notice error" style={{ marginTop: 8 }}>
+            <div className="notice error mt-8">
               {server.error}
             </div>
           )}
-          <div className="faint" style={{ fontSize: 11.5, marginTop: 8 }}>
+          <div className="faint fs-xs mt-8">
             {tx("rea.usage", REA_USAGE_NOTE)} {tr("rea.native")}
           </div>
         </div>
 
         <div className="section">
           <h4>{tr("rea.guided")}</h4>
-          {!hasProject && <div className="faint" style={{ marginBottom: 6 }}>{tr("rea.openProject")}</div>}
+          {!hasProject && <div className="faint mb-6">{tr("rea.openProject")}</div>}
           {REA_QUICK_ACTIONS.map((a) => (
-            <div key={a.id} className={`list-item ${action?.id === a.id ? "active" : ""}`} style={{ padding: "7px 4px" }} onClick={() => setAction(action?.id === a.id ? null : a)}>
+            <div key={a.id} className={`list-item rea-action ${action?.id === a.id ? "active" : ""}`} onClick={() => setAction(action?.id === a.id ? null : a)}>
               <Icon name="chevron" size={12} className={`chev ${action?.id === a.id ? "open" : ""}`} />
               <div className="grow">
                 <div className="title">{tx(`rea.action.${a.id}`, a.label)}</div>
-                <div className="faint" style={{ fontSize: 11.5 }}>
+                <div className="faint fs-xs">
                   {tx(`rea.action.${a.id}.desc`, a.description)}
                 </div>
               </div>
@@ -133,8 +133,7 @@ export function ReaPanel({
                 )}
               </div>
               <button
-                className="btn primary sm"
-                style={{ marginTop: 8 }}
+                className="btn primary sm mt-8"
                 disabled={!target.trim() || !hasProject || !connected}
                 onClick={() => {
                   onAskAgent(action.prompt(target.trim()));
@@ -150,8 +149,7 @@ export function ReaPanel({
         <div className="section">
           <h4>{tr("rea.console")}</h4>
           <input type="text" placeholder={tr("rea.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} disabled={!connected} />
-          <select
-            style={{ marginTop: 6 }}
+          <select className="mt-6"
             value={toolName}
             disabled={!connected}
             onChange={(e) => {
@@ -172,17 +170,17 @@ export function ReaPanel({
           </select>
           {tool && (
             <>
-              <div className="faint" style={{ fontSize: 11.5, margin: "6px 0" }}>
+              <div className="faint fs-xs mt-6 mb-6">
                 {tool.description.slice(0, 280)}
                 {tool.description.length > 280 ? "…" : ""}{" "}
-                <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => setShowSchema(!showSchema)}>
+                <a className="link" onClick={() => setShowSchema(!showSchema)}>
                   {showSchema ? tr("common.hideSchema") : tr("common.schema")}
                 </a>
               </div>
               {showSchema && <SchemaView schema={tool.inputSchema} description="" />}
               <textarea className="mono" rows={7} value={args} onChange={(e) => setArgs(e.target.value)} spellCheck={false} />
-              <div className="row" style={{ marginTop: 6 }}>
-                <span className="faint" style={{ fontSize: 11 }}>
+              <div className="row mt-6">
+                <span className="faint fs-xs">
                   {tr("rea.runOnce")}
                 </span>
                 <span className="spacer" />
@@ -193,7 +191,7 @@ export function ReaPanel({
             </>
           )}
           {error && (
-            <div className="notice error" style={{ marginTop: 8 }}>
+            <div className="notice error mt-8">
               {error}
             </div>
           )}

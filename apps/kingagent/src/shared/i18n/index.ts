@@ -3,32 +3,38 @@
 // (enforced by the `Dictionary` type and by tests/i18n.test.ts).
 import { en } from "./en";
 import { ar } from "./ar";
+import { de } from "./de";
 
-export type Lang = "en" | "ar";
+export type Lang = "en" | "ar" | "de";
 export type LanguagePref = "system" | Lang;
 export type AgentLanguagePref = "auto" | Lang;
 export type MessageKey = keyof typeof en;
 export type Dictionary = Record<MessageKey, string>;
 export type Vars = Record<string, string | number>;
 
-export const LANGS: readonly Lang[] = ["en", "ar"];
-export const DICTIONARIES: Record<Lang, Dictionary> = { en, ar };
+export const LANGS: readonly Lang[] = ["en", "ar", "de"];
+export const DICTIONARIES: Record<Lang, Dictionary> = { en, ar, de };
 /** Native names, shown untranslated in the language picker. */
-export const LANG_NATIVE_NAME: Record<Lang, string> = { en: "English", ar: "العربية" };
+export const LANG_NATIVE_NAME: Record<Lang, string> = { en: "English", ar: "العربية", de: "Deutsch" };
+
+export function isLang(v: unknown): v is Lang {
+  return typeof v === "string" && (LANGS as readonly string[]).includes(v);
+}
 
 export function dirOf(lang: Lang): "ltr" | "rtl" {
   return lang === "ar" ? "rtl" : "ltr";
 }
 
-/** The UI language for a preference: "system" follows the OS locale (Arabic for any ar-* locale). */
+/** The UI language for a preference: "system" follows the OS locale (ar-* → Arabic, de-* → German). */
 export function resolveLang(pref: LanguagePref | undefined, systemLocale: string | undefined): Lang {
-  if (pref === "en" || pref === "ar") return pref;
-  return (systemLocale ?? "").toLowerCase().startsWith("ar") ? "ar" : "en";
+  if (isLang(pref)) return pref;
+  const base = (systemLocale ?? "").toLowerCase().split(/[-_]/)[0];
+  return isLang(base) ? base : "en";
 }
 
 /** The language the agent should reply in: "auto" follows the UI language. */
 export function resolveAgentLang(pref: AgentLanguagePref | undefined, uiLang: Lang): Lang {
-  return pref === "en" || pref === "ar" ? pref : uiLang;
+  return isLang(pref) ? pref : uiLang;
 }
 
 function fill(text: string, vars?: Vars): string {

@@ -33,13 +33,13 @@ export function UpdateBanner({ status, onChange }: { status: UpdateStatus; onCha
     <div className="toast" role="status" style={{ bottom: 76, width: 360, maxWidth: 360 }}>
       {status.state === "available" && (
         <>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t("updates.available", { version: status.version })}</div>
+          <div className="fw-600 mb-4">{t("updates.available", { version: status.version })}</div>
           {status.notes && (
             <div className="faint" dir="auto" style={{ fontSize: 12, maxHeight: 120, overflow: "auto", whiteSpace: "pre-wrap", marginBottom: 8 }}>
               {status.notes}
             </div>
           )}
-          <div className="row" style={{ gap: 6, flexWrap: "wrap" }}>
+          <div className="row gap-6 wrap">
             <button className="btn primary sm" onClick={() => void run(() => king.updates.download(), onChange)}>
               {t("updates.download")}
             </button>
@@ -55,7 +55,7 @@ export function UpdateBanner({ status, onChange }: { status: UpdateStatus; onCha
       )}
       {status.state === "downloading" && (
         <>
-          <div style={{ fontWeight: 600, marginBottom: 6 }}>{t("updates.downloading", { version: status.version, percent: status.percent })}</div>
+          <div className="fw-600 mb-6">{t("updates.downloading", { version: status.version, percent: status.percent })}</div>
           <div style={{ height: 6, borderRadius: 3, background: "var(--border-strong)", overflow: "hidden" }}>
             <div style={{ width: `${status.percent}%`, height: "100%", background: "var(--gold)", transition: "width .3s" }} />
           </div>
@@ -63,11 +63,11 @@ export function UpdateBanner({ status, onChange }: { status: UpdateStatus; onCha
       )}
       {status.state === "downloaded" && (
         <>
-          <div style={{ fontWeight: 600, marginBottom: 4 }}>{t("updates.ready", { version: status.version })}</div>
-          <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>
+          <div className="fw-600 mb-4">{t("updates.ready", { version: status.version })}</div>
+          <div className="faint fs-sm mb-8">
             {t("updates.readyHint")}
           </div>
-          <div className="row" style={{ gap: 6 }}>
+          <div className="row gap-6">
             <button className="btn primary sm" onClick={() => void run(() => king.updates.install(), onChange)}>
               {t("updates.restart")}
             </button>

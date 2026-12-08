@@ -2,7 +2,7 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
-## [Unreleased]
+## [0.3.2] — 2026-12-08
 
 ### Security
 - Git calls run with repository hooks switched off and `log.showSignature=false`, so viewing history or discarding a file can no longer make a repository start a program (through `gpg.program` or a `post-checkout` hook). A repository-local `gpg.program` / `gpg.<format>.program` is refused like filters and diff drivers.
@@ -57,6 +57,7 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 First public release: plan → build workflow with approval for every edit and command, a catalog of AI-provider presets, built-in REA reverse-engineering server, terminal and Git panels, persistent sessions, DPAPI-encrypted secrets.
 
+[0.3.2]: https://github.com/MOT1209/KINGAGENTCODE/releases/tag/v0.3.2
 [0.3.1]: https://github.com/MOT1209/KINGAGENTCODE/releases/tag/v0.3.1
 [0.3.0]: https://github.com/MOT1209/KINGAGENTCODE/releases/tag/v0.3.0
 [0.2.0]: https://github.com/MOT1209/KINGAGENTCODE/releases/tag/v0.2.0

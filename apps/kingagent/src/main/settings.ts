@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import type { ProviderConfig, Settings } from "../shared/types";
+import type { McpServerConfig, PermissionMode, ProviderConfig, Settings, ToolPermissions } from "../shared/types";
+import { cleanHeaders } from "../shared/mcpRemote";
+import type { StoredOAuth } from "./mcp/oauth";
 import { tm } from "./i18n";
 import { isLang } from "../shared/i18n";
 import { REA_SERVER_ID, defaultReaServer } from "../rea/shared/reaConfig";
@@ -50,6 +52,97 @@ export function migrateProvider(p: ProviderConfig): ProviderConfig {
     delete out.extraBody;
   }
   if (out.disabled !== true) delete out.disabled;
+  if (out.kind === "claude-cli") {
+    if (out.cliPermissionMode !== undefined && !CLI_PERMISSION_MODES.includes(out.cliPermissionMode)) out.cliPermissionMode = "default";
+    if (out.cliPath !== undefined && !isSafeCliPath(out.cliPath)) delete out.cliPath;
+  }
+  return out;
+}
+
+const CLI_PERMISSION_MODES = ["default", "acceptEdits", "plan"] as const;
+
+/**
+ * The Claude Code CLI starts through the shell on Windows (it is a .cmd shim),
+ * so its path may not contain characters the shell would interpret. Spaces and
+ * parentheses ("Program Files (x86)") are fine: the path is quoted when started.
+ */
+export function isSafeCliPath(v: unknown): v is string {
+  return typeof v === "string" && v.length > 0 && v.length <= 1024 && !/["'`$&|<>^%;!\r\n\0]/.test(v) && v.trim() === v;
+}
+
+const PERMISSION_MODES: readonly PermissionMode[] = ["ask", "allow", "deny"];
+
+function permission(v: unknown, fallback: PermissionMode): PermissionMode {
+  return PERMISSION_MODES.includes(v as PermissionMode) ? (v as PermissionMode) : fallback;
+}
+
+function permissions(raw: unknown, base: ToolPermissions): ToolPermissions {
+  const r = raw && typeof raw === "object" ? (raw as Partial<Record<keyof ToolPermissions, unknown>>) : {};
+  return {
+    readFiles: permission(r.readFiles, base.readFiles),
+    writeFiles: permission(r.writeFiles, base.writeFiles),
+    runCommands: permission(r.runCommands, base.runCommands),
+    mcpTools: permission(r.mcpTools, base.mcpTools),
+    git: permission(r.git, base.git),
+  };
+}
+
+function stringList(v: unknown, max = 256): string[] {
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, max) : [];
+}
+
+function stringMap(v: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
+    if (typeof val === "string" && k.trim()) out[k.trim()] = val;
+  }
+  return out;
+}
+
+const MCP_ID = /^[A-Za-z0-9_.-]{1,100}$/;
+export const MCP_TIMEOUT_MIN_MS = 5_000;
+export const MCP_TIMEOUT_MAX_MS = 600_000;
+
+/** One MCP server entry from settings.json or the UI, with every field checked; null when unusable. */
+export function normalizeMcpServer(raw: unknown): McpServerConfig | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.id !== "string" || !MCP_ID.test(r.id)) return null;
+  const isRea = r.id === REA_SERVER_ID;
+  const transport = !isRea && r.transport === "http" ? "http" : "stdio";
+  const timeout = typeof r.startupTimeoutMs === "number" && Number.isFinite(r.startupTimeoutMs) ? r.startupTimeoutMs : 60_000;
+  const toolPermissions: Record<string, PermissionMode> = {};
+  for (const [tool, mode] of Object.entries(stringMap(r.toolPermissions))) {
+    if (PERMISSION_MODES.includes(mode as PermissionMode)) toolPermissions[tool] = mode as PermissionMode;
+  }
+  const out: McpServerConfig = {
+    id: r.id,
+    name: typeof r.name === "string" && r.name.trim() ? r.name.slice(0, 200) : r.id,
+    ...(transport === "http" ? { transport } : {}),
+    command: typeof r.command === "string" ? r.command.slice(0, 1024) : "",
+    args: stringList(r.args),
+    enabled: r.enabled === true,
+    disabledTools: stringList(r.disabledTools, 5000),
+    toolPermissions,
+    startupTimeoutMs: Math.min(MCP_TIMEOUT_MAX_MS, Math.max(MCP_TIMEOUT_MIN_MS, Math.round(timeout))),
+  };
+  const env = stringMap(r.env);
+  if (Object.keys(env).length) out.env = env;
+  // Only the bundled REA server is built in; no other entry can claim it.
+  if (isRea) out.builtin = true;
+  if (transport === "http") {
+    // Kept as typed (even if invalid) so the UI can show what is wrong; the manager refuses bad URLs.
+    out.url = typeof r.url === "string" ? r.url.trim().slice(0, 2048) : "";
+    const headers = cleanHeaders(r.headers);
+    if (Object.keys(headers).length) out.headers = headers;
+    if (r.oauth !== false) out.oauth = true;
+    else out.oauth = false;
+  }
+  const src = r.source as Record<string, unknown> | undefined;
+  if (src && (src.kind === "connector" || src.kind === "registry") && typeof src.id === "string") {
+    out.source = { kind: src.kind, id: src.id.slice(0, 300), ...(typeof src.version === "string" ? { version: src.version.slice(0, 100) } : {}) };
+  }
   return out;
 }
 
@@ -87,9 +180,19 @@ export function normalizeSettings(raw: unknown): Settings {
   const base = defaultSettings();
   if (!raw || typeof raw !== "object") return base;
   const r = raw as Partial<Settings>;
-  const providers = Array.isArray(r.providers) && r.providers.length ? r.providers : base.providers;
-  const servers = Array.isArray(r.mcpServers) ? [...r.mcpServers] : [];
-  if (!servers.some((s) => s.id === REA_SERVER_ID)) servers.unshift(defaultReaServer());
+  const saved = Array.isArray(r.providers)
+    ? r.providers.filter((p): p is ProviderConfig => !!p && typeof p === "object" && typeof (p as ProviderConfig).id === "string" && typeof (p as ProviderConfig).kind === "string")
+    : [];
+  const providers = saved.length ? saved : base.providers;
+  const servers: McpServerConfig[] = [];
+  const seen = new Set<string>();
+  for (const raw of Array.isArray(r.mcpServers) ? r.mcpServers : []) {
+    const server = normalizeMcpServer(raw);
+    if (!server || seen.has(server.id)) continue;
+    seen.add(server.id);
+    servers.push(server);
+  }
+  if (!seen.has(REA_SERVER_ID)) servers.unshift(defaultReaServer());
   const settings: Settings = {
     theme: r.theme === "light" ? "light" : "dark",
     language: isLang(r.language) ? r.language : "system",
@@ -100,16 +203,11 @@ export function normalizeSettings(raw: unknown): Settings {
       const { hasSecret: _ignored, ...rest } = p;
       return migrateProvider(rest);
     }),
-    activeProviderId: r.activeProviderId ?? base.activeProviderId,
-    permissions: { ...base.permissions, ...(r.permissions ?? {}) },
-    mcpServers: servers.map((s) => ({
-      ...s,
-      args: Array.isArray(s.args) ? s.args : [],
-      disabledTools: Array.isArray(s.disabledTools) ? s.disabledTools : [],
-      toolPermissions: s.toolPermissions ?? {},
-      startupTimeoutMs: s.startupTimeoutMs ?? 60_000,
-    })),
-    recentProjects: Array.isArray(r.recentProjects) ? r.recentProjects.slice(0, 12) : [],
+    activeProviderId: typeof r.activeProviderId === "string" ? r.activeProviderId : base.activeProviderId,
+    permissions: permissions(r.permissions, base.permissions),
+    mcpServers: servers,
+    ...(typeof r.mcpRegistryUrl === "string" && r.mcpRegistryUrl.trim() ? { mcpRegistryUrl: r.mcpRegistryUrl.trim().slice(0, 500) } : {}),
+    recentProjects: stringList(r.recentProjects, 12),
   };
   if (!settings.providers.some((p) => p.id === settings.activeProviderId)) {
     settings.activeProviderId = settings.providers[0]!.id;
@@ -117,8 +215,11 @@ export function normalizeSettings(raw: unknown): Settings {
   return settings;
 }
 
-/** Key prefix in secrets.json for a server's encrypted MCP environment. */
+/** Key prefixes in secrets.json for a server's encrypted MCP environment, HTTP headers and OAuth tokens. */
 const MCP_ENV_PREFIX = "mcp-env:";
+const MCP_HEADERS_PREFIX = "mcp-headers:";
+const MCP_OAUTH_PREFIX = "mcp-oauth:";
+const MCP_PREFIXES = [MCP_ENV_PREFIX, MCP_HEADERS_PREFIX, MCP_OAUTH_PREFIX];
 
 export class SettingsStore {
   private settings: Settings;
@@ -136,7 +237,9 @@ export class SettingsStore {
     this.settings = normalizeSettings(readJson(this.settingsFile));
     const secrets = readJson(this.secretsFile);
     this.secrets = secrets && typeof secrets === "object" ? (secrets as Record<string, string>) : {};
-    const hadPlaintextEnv = this.settings.mcpServers.some((s) => s.env && Object.keys(s.env).length > 0);
+    const hadPlaintextEnv = this.settings.mcpServers.some(
+      (s) => (s.env && Object.keys(s.env).length > 0) || (s.headers && Object.keys(s.headers).length > 0),
+    );
     this.restoreMcpEnv();
     // One-time migration: MCP environment values that older versions kept in
     // settings.json move into the encrypted secrets file (written first, so a
@@ -144,19 +247,46 @@ export class SettingsStore {
     if (hadPlaintextEnv && this.cipher.available()) this.persist();
   }
 
-  /** Merge encrypted MCP environment values into the in-memory settings. */
+  private decryptJson<T>(key: string): T | undefined {
+    const stored = this.secrets[key];
+    if (!stored || !this.cipher.available()) return undefined;
+    try {
+      return JSON.parse(this.cipher.decrypt(Buffer.from(stored, "base64"))) as T;
+    } catch {
+      // Undecryptable (e.g. copied from another Windows account).
+      return undefined;
+    }
+  }
+
+  /** Merge encrypted MCP environment values and HTTP headers into the in-memory settings. */
   private restoreMcpEnv(): void {
     for (const server of this.settings.mcpServers) {
-      const stored = this.secrets[MCP_ENV_PREFIX + server.id];
-      if (!stored || !this.cipher.available()) continue;
-      try {
-        const env = JSON.parse(this.cipher.decrypt(Buffer.from(stored, "base64"))) as Record<string, string>;
-        // Values still present in settings.json (older versions) win over the stored copy.
-        server.env = { ...env, ...(server.env ?? {}) };
-      } catch {
-        // Undecryptable (e.g. copied from another Windows account): keep the entry untouched.
+      const env = this.decryptJson<Record<string, string>>(MCP_ENV_PREFIX + server.id);
+      // Values still present in settings.json (older versions) win over the stored copy.
+      if (env) server.env = { ...env, ...(server.env ?? {}) };
+      if (server.transport === "http") {
+        const headers = this.decryptJson<Record<string, unknown>>(MCP_HEADERS_PREFIX + server.id);
+        if (headers) server.headers = { ...cleanHeaders(headers), ...(server.headers ?? {}) };
       }
     }
+  }
+
+  /** OAuth tokens and client registration of a remote MCP server (decrypted), if any. */
+  loadMcpOAuth(serverId: string): StoredOAuth | undefined {
+    return this.decryptJson<StoredOAuth>(MCP_OAUTH_PREFIX + serverId);
+  }
+
+  /** Store (encrypted) or forget a server's OAuth data. Refuses to store without OS encryption. */
+  saveMcpOAuth(serverId: string, data: StoredOAuth | undefined): void {
+    const key = MCP_OAUTH_PREFIX + serverId;
+    if (!data) {
+      if (!(key in this.secrets)) return;
+      delete this.secrets[key];
+    } else {
+      if (!this.cipher.available()) throw new Error(tm("main.settings.noEncryption"));
+      this.secrets[key] = this.cipher.encrypt(JSON.stringify(data)).toString("base64");
+    }
+    writeJsonAtomic(this.secretsFile, this.secrets);
   }
 
   /**
@@ -166,20 +296,27 @@ export class SettingsStore {
    */
   private persist(): void {
     const encrypt = this.cipher.available();
-    if (encrypt) {
-      const ids = new Set(this.settings.mcpServers.map((s) => s.id));
-      for (const key of Object.keys(this.secrets)) {
-        if (key.startsWith(MCP_ENV_PREFIX) && !ids.has(key.slice(MCP_ENV_PREFIX.length))) delete this.secrets[key];
-      }
-      for (const s of this.settings.mcpServers) {
-        const key = MCP_ENV_PREFIX + s.id;
-        if (s.env && Object.keys(s.env).length > 0) this.secrets[key] = this.cipher.encrypt(JSON.stringify(s.env)).toString("base64");
-        else delete this.secrets[key];
-      }
-      writeJsonAtomic(this.secretsFile, this.secrets);
+    // A removed server takes its stored environment, headers and sign-in with it.
+    const ids = new Set(this.settings.mcpServers.map((s) => s.id));
+    for (const key of Object.keys(this.secrets)) {
+      const prefix = MCP_PREFIXES.find((p) => key.startsWith(p));
+      if (prefix && !ids.has(key.slice(prefix.length))) delete this.secrets[key];
     }
+    if (encrypt) {
+      const put = (key: string, value: Record<string, string> | undefined) => {
+        if (value && Object.keys(value).length > 0) this.secrets[key] = this.cipher.encrypt(JSON.stringify(value)).toString("base64");
+        else delete this.secrets[key];
+      };
+      for (const s of this.settings.mcpServers) {
+        put(MCP_ENV_PREFIX + s.id, s.env);
+        put(MCP_HEADERS_PREFIX + s.id, s.transport === "http" ? s.headers : undefined);
+      }
+    }
+    writeJsonAtomic(this.secretsFile, this.secrets);
     const { mcpEnvEncrypted: _flag, ...base } = this.settings;
-    const onDisk: Settings = encrypt ? { ...base, mcpServers: base.mcpServers.map(({ env: _env, ...rest }) => rest) } : base;
+    const onDisk: Settings = encrypt
+      ? { ...base, mcpServers: base.mcpServers.map(({ env: _env, headers: _headers, ...rest }) => rest) }
+      : base;
     writeJsonAtomic(this.settingsFile, onDisk);
   }
 

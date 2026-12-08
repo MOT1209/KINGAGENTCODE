@@ -1,6 +1,7 @@
 import { spawn, execFile } from "node:child_process";
 import type { ProviderConfig } from "../../../shared/types";
 import { tm } from "../../i18n";
+import { isSafeCliPath } from "../../settings";
 import { ProviderError, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
 interface CliState {
@@ -8,6 +9,16 @@ interface CliState {
 }
 
 const SAFE_ARG = /^[\w.:\-/]+$/;
+const CLI_MODES = new Set(["default", "acceptEdits", "plan"]);
+
+/**
+ * On Windows the CLI starts through cmd.exe (it is a .cmd shim), which splits an
+ * unquoted path at spaces ("C:\Program Files\..."). The path was checked by
+ * isSafeCliPath, so wrapping it in quotes is enough.
+ */
+export function cliCommand(path: string, windows: boolean): string {
+  return windows && /\s|[()]/.test(path) ? `"${path}"` : path;
+}
 
 /** Map one stream-json line from `claude -p` onto KingAgent callbacks. */
 export function handleCliEvent(
@@ -83,9 +94,12 @@ export class ClaudeCliSession implements ProviderSession {
   }
 
   runTurn({ system, signal, cwd, cb }: TurnArgs): Promise<TurnResult> {
-    const exe = this.cfg.cliPath || "claude";
+    if (this.cfg.cliPath && !isSafeCliPath(this.cfg.cliPath)) throw new ProviderError(tm("main.provider.cliBadPath"));
+    const exe = cliCommand(this.cfg.cliPath || "claude", process.platform === "win32");
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
-    args.push("--permission-mode", this.cfg.cliPermissionMode ?? "default");
+    const mode = this.cfg.cliPermissionMode ?? "default";
+    if (!CLI_MODES.has(mode)) throw new ProviderError(tm("main.provider.cliBadPath"));
+    args.push("--permission-mode", mode);
     if (this.cfg.model) {
       if (!SAFE_ARG.test(this.cfg.model)) throw new ProviderError(tm("main.provider.cliBadModel"));
       args.push("--model", this.cfg.model);

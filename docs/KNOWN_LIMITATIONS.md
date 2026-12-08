@@ -49,7 +49,8 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Non-UTF-8 files** (since 0.3.2): the agent refuses to edit or overwrite a file that is not UTF-8 text (UTF-16, or a legacy code page such as Windows-1256), because rewriting it as UTF-8 would corrupt it; `read_file` says so. Convert such files to UTF-8 first.
 - **Crash during a task** (since 0.3.2): the transcript of a running task is saved about every 2 s, so a crash keeps it. The provider's own conversation state is saved only when a task ends; after a crash the model does not see the interrupted task's tool calls.
 - **Search time limit** (since 0.3.1): a search pattern that takes more than 3 seconds to match a batch of files is stopped with an error asking for a simpler pattern.
-- **Bundled `cross-spawn`:** `rea-agents@7.0.0` ships `cross-spawn@7.0.6`, which `npm audit` reports as critical. KingAgent does not call the REA code that uses it (REA's self-update); the fix needs a new REA release.
+- **Bundled `cross-spawn`:** `rea-agents@7.0.0` ships `cross-spawn@7.0.6`, which `npm audit` reports as critical. Since 0.4.0 `postinstall` replaces it with the patched 7.1.2 in `node_modules` (and so in the installer); `npm audit` still reports it because it reads the lockfile. Remove `scripts/patch-bundled-deps.mjs` once REA ships a fixed version. REA's bundled `minimatch` (moderate) is unchanged.
+- **Tool log masking** (since 0.4.0) recognizes credential names and common key formats; a secret in an unusual format and under an ordinary name can still be logged.
 
 ## Gate 4J (providers, discovery, OpenCode)
 
@@ -60,3 +61,11 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Tool test "unverified"** means the model answered without calling the test tool. It does not prove the model lacks tool support.
 - **The UI was not inspected visually** in Gate 4J (no UI automation was available in the session). The picker and test panel are covered by typecheck and build only.
 - **Live tests for Anthropic, OpenAI-compatible and FreeLLMAPI with real keys** were not run: no credentials.
+
+## MCP connections (0.4.0)
+
+- **Not yet exercised on Windows or against the real vendors.** Remote servers, OAuth sign-in and the registry are covered by automated tests against local test servers (including a full OAuth flow). Notion, Linear, Figma, Canva, GitHub and Composio have not been signed in to from KingAgent yet.
+- **OAuth needs dynamic client registration.** A server whose authorization server does not offer it cannot be signed in to from KingAgent; use a token in *Headers* instead (this is why the GitHub card asks for a personal access token).
+- **Composio:** the card takes the MCP URL from your Composio dashboard. If your Composio setup needs an API key header as well, add it under *Headers* in the server's settings.
+- **Registry entries** that need values (keys, paths, URL variables) are added with empty placeholders; fill them in before enabling. NuGet and MCPB packages cannot be installed automatically. Docker entries need Docker Desktop.
+- **Sign-in port:** the loopback port registered with a server is reused; if it is busy, KingAgent registers again with a new port.

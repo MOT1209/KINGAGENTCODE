@@ -120,10 +120,22 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Finding | Severity | Status |
 |---|---|---|
 | Opening a folder ran `git status` automatically; a `.git/config` with `core.fsmonitor` (for example from an archive) made git run that command. Clean/smudge filters and diff `textconv` drivers can do the same. | High | **Fixed.** Every git call passes `core.fsmonitor=false`; diffs use `--no-ext-diff --no-textconv`; a repository whose local config (includes followed) sets filters or diff drivers is refused with a clear message. Tests: `review.test.ts` R1. |
-| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Open (upstream).** npm `overrides` cannot replace a bundled dependency; documented in §7. |
+| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Mitigated (0.4.0).** npm `overrides` cannot replace a bundled dependency, so `postinstall` swaps in the patched 7.1.2 (§12). |
 | `edit_file` / `write_file` built the change before approval and wrote it afterwards, overwriting changes made in between. | Medium | **Fixed.** The file is re-read after approval; if it changed, nothing is written. Tests: `review.test.ts` R4. |
 | `search_files` ran the model's regular expression on the Electron main thread; a backtracking pattern froze the app. | Medium | **Fixed.** Matching runs in a `vm` context with a 3 s limit per batch of files. Tests: `review.test.ts` R5. |
 | Atomic writes replaced the file without its permission bits. | Low | **Fixed.** The mode is copied to the replacement. Tests: `review.test.ts` R3. |
 | IPC handlers did not check the sender. | Low | **Fixed.** `isTrustedSender` (§2). Tests: `review.test.ts` R7. |
 | Release pipeline: actions referenced by tag; tag name spliced into a PowerShell script. | Low | **Fixed.** Actions pinned to commit SHAs; the tag is passed as an environment variable. |
 | Installer not code-signed; `npm ci` in the release job runs install scripts. | Medium | **Open.** Needs a code-signing certificate. |
+
+## 12. MCP connections (0.4.0, 2026-12-08)
+
+| Area | Design | Tests |
+|---|---|---|
+| Remote MCP URLs | `https://` only; `http://` only for `localhost`/`127.0.0.1`/`::1`; credentials in the URL refused. Checked when settings are shown and again before connecting. | `mcp.remote.test.ts` |
+| Headers | Header names must be RFC 9110 tokens; values without CR/LF/NUL; protocol headers (`Host`, `Content-Type`, `Mcp-Session-Id`, …) cannot be set. Stored encrypted (`mcp-headers:<id>` in `secrets.json`), never in `settings.json` while OS encryption is available. | `mcp.remote.test.ts` |
+| OAuth | SDK `OAuthClientProvider`: PKCE (S256), dynamic client registration, refresh. Redirect to a one-shot listener bound to `127.0.0.1` only, path `/callback`, random `state` compared exactly, single use, 5-minute timeout. Only an `https://` (or loopback) authorization page is opened. Tokens and registration stored encrypted (`mcp-oauth:<id>`), bound to the server URL (another URL starts over), refused without OS encryption, deleted with the server or on **Sign out**. Without stored tokens a background connect does not register a client or open a browser: the server shows *sign-in needed*. | `mcp.remote.test.ts` (full flow against a local authorization server) |
+| Registry | Fetched in the main process with `getJson` (no redirects, size cap, timeout). Entries are reduced to typed, length-limited fields; npm/PyPI names and versions must match safe patterns (no option or shell tricks); the exact command or URL is shown before adding; added servers start **disabled**. The registry address must be `https://`. | `mcp.remote.test.ts` |
+| Connection cards | Fixed vendor URLs; GitHub uses a token header (GitHub's server does not take dynamic client registration); OAuth cards start enabled, token/URL cards only once the value is filled in. Tools from every server still follow the MCP permission (default *ask*). | `mcp.remote.test.ts` |
+| Settings validation | `normalizeMcpServer` / `normalizeSettings` check every field; only REA is built in; REA cannot become remote. | `mcp.remote.test.ts` |
+| Logs | `redactText` / `summarizeInput` mask credential names and shapes before anything is written. | `mcp.remote.test.ts` |

@@ -189,7 +189,13 @@ if (!app.requestSingleInstanceLock()) {
       },
       (id) => send("approval:resolved", id),
     );
-    const mcp = new McpManager((status) => send("mcp:status", status), app.getVersion(), resolveLaunch);
+    const mcp = new McpManager((status) => send("mcp:status", status), app.getVersion(), resolveLaunch, {
+      oauthStore: settings.encryptionAvailable()
+        ? { load: (id) => settings.loadMcpOAuth(id), save: (id, data) => settings.saveMcpOAuth(id, data) }
+        : undefined,
+      // Only the authorization page of a server the user is signing in to; https was checked by the provider.
+      openExternal: (url) => shell.openExternal(url),
+    });
     const agent = new AgentManager({
       systemLocale: () => app.getLocale(),
       sessions,

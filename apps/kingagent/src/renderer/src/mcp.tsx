@@ -6,7 +6,7 @@ import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
 
 export function stateDot(state: McpServerStatus["state"]): string {
-  return state === "connected" ? "ok" : state === "connecting" ? "busy" : state === "error" ? "err" : "";
+  return state === "connected" ? "ok" : state === "connecting" ? "busy" : state === "error" ? "err" : state === "needs-auth" ? "warn" : "";
 }
 
 export function McpPanel({
@@ -27,6 +27,23 @@ export function McpPanel({
   const [filter, setFilter] = useState("");
   const [schemaOf, setSchemaOf] = useState<string | null>(null);
   const [showLog, setShowLog] = useState<string | null>(null);
+  /** Servers whose browser sign-in is in progress. */
+  const [signingIn, setSigningIn] = useState<Set<string>>(new Set());
+
+  const signIn = async (id: string) => {
+    setSigningIn((s) => new Set(s).add(id));
+    try {
+      await king.mcp.signIn(id);
+    } catch (err) {
+      notify(errorText(err), true);
+    } finally {
+      setSigningIn((s) => {
+        const n = new Set(s);
+        n.delete(id);
+        return n;
+      });
+    }
+  };
 
   const updateServer = async (id: string, fn: (s: Settings["mcpServers"][number]) => Settings["mcpServers"][number]) => {
     const next: Settings = { ...settings, mcpServers: settings.mcpServers.map((s) => (s.id === id ? fn(s) : s)) };
@@ -57,7 +74,14 @@ export function McpPanel({
                 <Icon name="chevron" size={12} className={`chev ${openServer === s.id ? "open" : ""}`} />
                 <span className={`dot ${stateDot(s.state)}`} />
                 <div className="grow">
-                  <div className="title">{s.name}</div>
+                  <div className="title">
+                    {s.name}
+                    {s.transport === "http" && (
+                      <span className="chip fs-2xs" style={{ marginInlineStart: 6 }}>
+                        {tr("mcp.remote")}
+                      </span>
+                    )}
+                  </div>
                   <div className="faint fs-xs">
                     {s.state === "connected"
                       ? tr("mcp.toolsEnabled", { enabled: enabledCount, total: s.tools.length })
@@ -79,7 +103,30 @@ export function McpPanel({
               </div>
               {openServer === s.id && (
                 <div style={{ padding: "4px 10px 10px" }}>
-                  {s.error && <div className="notice error mb-8">{s.error}</div>}
+                  {s.error && (
+                    <div className={`notice mb-8 ${s.state === "needs-auth" ? "warn" : "error"}`}>
+                      {signingIn.has(s.id) ? tr("mcp.signingIn") : s.error}
+                    </div>
+                  )}
+                  {s.transport === "http" && cfg?.oauth !== false && (
+                    <div className="row mb-6">
+                      {s.signedIn && <span className="chip ok">{tr("mcp.signedIn")}</span>}
+                      <span className="spacer" />
+                      {signingIn.has(s.id) ? (
+                        <button className="btn sm" onClick={() => void king.mcp.cancelSignIn(s.id)}>
+                          {tr("mcp.cancelSignIn")}
+                        </button>
+                      ) : s.signedIn ? (
+                        <button className="btn ghost sm" onClick={() => king.mcp.signOut(s.id).catch((err) => notify(errorText(err), true))}>
+                          {tr("mcp.signOut")}
+                        </button>
+                      ) : (
+                        <button className="btn primary sm" disabled={!cfg?.enabled} onClick={() => void signIn(s.id)} title={cfg?.enabled ? undefined : tr("main.mcp.enableFirst")}>
+                          {tr("mcp.signIn")}
+                        </button>
+                      )}
+                    </div>
+                  )}
                   <div className="row mb-6">
                     <label className="check">
                       <input

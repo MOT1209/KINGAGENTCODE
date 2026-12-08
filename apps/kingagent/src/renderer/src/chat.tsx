@@ -10,6 +10,7 @@ import type {
   ToolPermissions,
   TranscriptItem,
 } from "../../shared/types";
+import { stateDot } from "./mcp";
 import { Icon, LogoMark } from "./brand";
 import { useDismiss } from "./layout";
 import { Markdown } from "./views";
@@ -511,7 +512,7 @@ export function ActivityPanel(props: {
           {props.mcp.length === 0 && <div className="faint">{t("activity.noServers")}</div>}
           {props.mcp.map((s) => (
             <div key={s.id} className="row" style={{ padding: "3px 0" }}>
-              <span className={`dot ${s.state === "connected" ? "ok" : s.state === "connecting" ? "busy" : s.state === "error" ? "err" : ""}`} />
+              <span className={`dot ${stateDot(s.state)}`} />
               <span className="grow truncate">
                 {s.name}
               </span>

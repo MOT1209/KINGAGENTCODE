@@ -363,6 +363,9 @@ label.check {
 .dot.err {
   background: var(--err);
 }
+.dot.warn {
+  background: var(--warn);
+}
 .dot.busy {
   background: var(--gold);
   animation: pulse 1s infinite;
@@ -2151,4 +2154,29 @@ html[dir="rtl"] .picker-item-model {
   overflow: hidden;
   clip: rect(0 0 0 0);
   white-space: nowrap;
+/* ---------- MCP connections and registry (Settings → MCP servers) ---------- */
+.connector-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+.connector-card {
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+}
+.connector-card .row:last-child {
+  margin-top: auto;
+}
+.registry-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.registry-row {
+  padding: 12px;
+}
+.registry-row .schema {
+  max-height: 90px;
+  overflow: auto;
 }

@@ -22,6 +22,7 @@ import type { ApprovalBroker } from "./approvals";
 import { commitHooks, gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
 import type { McpManager } from "./mcp/manager";
 import { canonicalize } from "./pathGuard";
+import { searchRegistry } from "./mcp/registry";
 import type { SessionStore } from "./sessions";
 import type { SettingsStore } from "./settings";
 import type { TerminalManager } from "./terminal";
@@ -338,6 +339,12 @@ export function registerIpc(d: IpcDeps): void {
 
   handle("mcp:status", () => d.mcp.status());
   handle("mcp:restart", (id: unknown) => d.mcp.restart(str(id, "server id", 200)));
+  handle("mcp:signIn", (id: unknown) => d.mcp.signIn(str(id, "server id", 200)));
+  handle("mcp:cancelSignIn", (id: unknown) => d.mcp.cancelSignIn(str(id, "server id", 200)));
+  handle("mcp:signOut", (id: unknown) => d.mcp.signOut(str(id, "server id", 200)));
+  handle("mcp:registrySearch", (query: unknown, cursor: unknown) =>
+    searchRegistry(d.settings.get().mcpRegistryUrl, str(query, "search", 200), optStr(cursor, "cursor", 500)),
+  );
   handle("mcp:callTool", async (serverIdRaw: unknown, toolRaw: unknown, argsRaw: unknown) => {
     const serverId = str(serverIdRaw, "server id", 200);
     const tool = str(toolRaw, "tool name", 200);

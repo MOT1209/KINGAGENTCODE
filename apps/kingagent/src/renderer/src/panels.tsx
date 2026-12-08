@@ -84,7 +84,7 @@ export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: 
   return (
     <div className="sidepanel">
       <div className="panel-head">
-        {t("explorer.title")} <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {projectName}</span>
+        {t("explorer.title")} <span className="faint panel-head-sub truncate">· {projectName}</span>
         <span className="spacer" />
         <button className="icon-btn" title={t("common.refresh")} onClick={() => setRefreshKey((k) => k + 1)}>
           <Icon name="refresh" size={14} />
@@ -112,10 +112,10 @@ export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: 
             hits.map((h, i) => (
               <div key={i} className="list-item" onClick={() => onOpen(h.path, h.line)} title={h.text}>
                 <div className="grow">
-                  <div className="title mono" style={{ fontSize: 12 }}>
+                  <div className="title mono fs-sm">
                     {h.path}:{h.line}
                   </div>
-                  <div className="faint mono" style={{ fontSize: 11.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <div className="faint mono truncate fs-xs">
                     {h.text.trim()}
                   </div>
                 </div>
@@ -163,7 +163,7 @@ export function SessionsPanel({
             <Icon name="chat" size={14} className="faint" />
             <div className="grow">
               <div className="title" dir="auto">{sessionTitle(s.title, t)}</div>
-              <div className="faint" style={{ fontSize: 11 }}>
+              <div className="faint fs-xs">
                 {t(`chat.mode.${s.mode}`)} · {s.providerId} · {ago(s.updatedAt)}
               </div>
             </div>
@@ -266,8 +266,8 @@ export function GitPanel({
           </div>
         </div>
         <div className="section">
-          <div className="row" style={{ marginBottom: 6 }}>
-            <h4 style={{ margin: 0 }}>{t("git.changes", { n: status.files.length })}</h4>
+          <div className="row mb-6">
+            <h4 className="m-0">{t("git.changes", { n: status.files.length })}</h4>
             <span className="spacer" />
             {status.files.length > 0 && (
               <button className="btn sm" onClick={() => onOpenDiff()}>
@@ -319,10 +319,10 @@ export function GitPanel({
           <div className="section">
             <h4>{t("git.commitTitle")}</h4>
             <textarea rows={3} dir="auto" placeholder={t("git.commitMessage")} value={message} onChange={(e) => setMessage(e.target.value)} />
-            <div className="row" style={{ marginTop: 8 }}>
+            <div className="row mt-8">
               {confirm === "commit" ? (
                 <>
-                  <span className="faint" style={{ fontSize: 12 }}>{t("git.stageConfirm", { n: status.files.length })}</span>
+                  <span className="faint fs-sm">{t("git.stageConfirm", { n: status.files.length })}</span>
                   <span className="spacer" />
                   <button className="btn sm" onClick={() => setConfirm(null)}>
                     {t("common.cancel")}
@@ -343,11 +343,11 @@ export function GitPanel({
               )}
             </div>
             {confirm === "commit" && hooks.length > 0 && (
-              <div className="faint" style={{ fontSize: 12, marginTop: 6 }}>
+              <div className="faint fs-sm mt-6">
                 {t("git.hooksWarning", { hooks: hooks.join(", ") })}
               </div>
             )}
-            <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+            <div className="faint fs-xs mt-6">
               {t("git.neverPushes")}
             </div>
           </div>
@@ -357,8 +357,8 @@ export function GitPanel({
           {log.length === 0 && <div className="faint">{t("git.noCommits")}</div>}
           {log.slice(0, 15).map((c) => (
             <div key={c.hash} style={{ padding: "4px 0", borderBottom: "1px dashed var(--border)" }}>
-              <div dir="auto" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{c.subject}</div>
-              <div className="faint mono" style={{ fontSize: 11 }}>
+              <div dir="auto" className="truncate">{c.subject}</div>
+              <div className="faint mono fs-xs">
                 {c.hash.slice(0, 8)} · {c.author} · {ago(c.date)}
               </div>
             </div>
@@ -391,11 +391,11 @@ export function LogsPanel({ entries }: { entries: ToolLogEntry[] }) {
             <div className="list-item" onClick={() => setOpen(open === e.id ? null : e.id)}>
               <span className={`dot ${e.ok ? "ok" : "err"}`} />
               <div className="grow">
-                <div className="title mono" style={{ fontSize: 12 }}>
+                <div className="title mono fs-sm">
                   {e.server ? `${e.server}/` : ""}
                   {e.tool}
                 </div>
-                <div className="faint" style={{ fontSize: 11 }}>
+                <div className="faint fs-xs">
                   {time(e.time)} · {e.durationMs} ms · {e.source}
                   {e.approved === true ? t("logs.approved") : e.approved === false ? t("logs.declined") : ""}
                 </div>

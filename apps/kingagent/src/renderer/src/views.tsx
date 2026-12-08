@@ -115,23 +115,41 @@ export function DiffView({ diff, title }: { diff: string; title?: string }) {
 
 /* ---------- terminal ---------- */
 
+function cssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+/** xterm colours from the design tokens, so the terminal follows the light and dark themes. */
+function terminalTheme() {
+  return {
+    background: cssVar("--term-bg"),
+    foreground: cssVar("--term-fg"),
+    cursor: cssVar("--term-cursor"),
+    cursorAccent: cssVar("--term-bg"),
+    selectionBackground: cssVar("--term-selection"),
+    // xterm's default ANSI white/yellow vanish on a light background.
+    ...(document.documentElement.dataset.theme === "light"
+      ? { white: "#5f6676", brightWhite: "#1b1f29", yellow: "#9a5c00", brightYellow: "#b26b00", brightBlack: "#6f7583" }
+      : {}),
+  };
+}
+
 export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; onClose: () => void; cwdLabel: string }) {
   const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const styles = getComputedStyle(document.documentElement);
     const term = new Terminal({
-      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontFamily: cssVar("--font-mono") || "Consolas, monospace",
       fontSize: 13,
       cursorBlink: true,
       allowProposedApi: false,
-      theme: {
-        background: "#07090e",
-        foreground: "#e6e9ef",
-        cursor: styles.getPropertyValue("--gold").trim() || "#f2b84b",
-        selectionBackground: "rgba(242,184,75,0.3)",
-      },
+      theme: terminalTheme(),
     });
+    // Follow theme switches (data-theme on <html>) while the terminal is open.
+    const themeWatch = new MutationObserver(() => {
+      term.options.theme = terminalTheme();
+    });
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current!);
@@ -165,6 +183,7 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
     ro.observe(host.current!);
     return () => {
       disposed = true;
+      themeWatch.disconnect();
       ro.disconnect();
       input.dispose();
       offData();
@@ -176,7 +195,7 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
   return (
     <div className="terminal-wrap" style={{ height }}>
       <div className="panel-head">
-        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {cwdLabel}</span>
+        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint panel-head-sub">· {cwdLabel}</span>
         <span className="spacer" />
         <button className="icon-btn" title={t("views.closeTerminal")} onClick={onClose}>
           <Icon name="close" size={14} />

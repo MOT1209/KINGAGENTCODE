@@ -166,9 +166,9 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
   };
 
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
+    <div className="card mb-12">
       <h3>{t("freellm.connection")}</h3>
-      <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+      <div className="row wrap gap-6">
         <button className="btn" disabled={testing} onClick={() => void test()} title={t("freellm.testConnectionHint")}>
           {testing ? t("common.testing") : t("freellm.testConnection")}
         </button>
@@ -196,22 +196,22 @@ function FreeLlmApiStatus({ provider, catalog }: { provider: ProviderConfig; cat
         <div className={`notice ${result.level === "danger" ? "error" : result.level === "warning" ? "warn" : ""}`} style={{ marginTop: 10 }}>
           <span className={`chip ${LEVEL_CHIP[result.level]}`}>{t(`freellm.level.${result.level}`)}</span> {result.message}
           {result.notes.map((n) => (
-            <div key={n} className="faint" style={{ fontSize: 12, marginTop: 4 }}>
+            <div key={n} className="faint fs-sm mt-4">
               {n}
             </div>
           ))}
-          <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
+          <div className="faint fs-xs mt-4">
             {t("common.checked", { when: ago(result.checkedAt) })}
           </div>
         </div>
       )}
       {(["all", "available"] as const).map((scope) =>
         errors[scope] ? (
-          <div key={scope} className="notice error" style={{ marginTop: 10 }}>
+          <div key={scope} className="notice error mt-10">
             {scope === "all" ? t("freellm.fetchAll") : t("freellm.fetchAvailable")}: {errors[scope]}
           </div>
         ) : views[scope]?.refreshError ? (
-          <div key={scope} className="notice warn" style={{ marginTop: 10 }}>
+          <div key={scope} className="notice warn mt-10">
             {t("freellm.refreshFailed", { error: views[scope]!.refreshError ?? "", when: ago(views[scope]!.fetchedAt) })}
           </div>
         ) : null,
@@ -256,12 +256,12 @@ function FreeLlmApiSection({
 
   return (
     <>
-      <label className="check" style={{ marginBottom: 10 }}>
+      <label className="check mb-10">
         <input type="checkbox" checked={!provider.disabled} onChange={(e) => onChange({ disabled: e.target.checked ? undefined : true })} />
         {t("common.enabled")}
       </label>
       <FreeLlmApiConnectionFields provider={provider} onChange={onChange} />
-      <div className="row faint" style={{ fontSize: 12, marginBottom: 10, flexWrap: "wrap" }}>
+      <div className="row faint fs-sm mb-10 wrap">
         <span>{t("freellm.unifiedKey", { state: provider.hasSecret ? t("freellm.keyStored") : t("freellm.keyNotStored") })}</span>
         <span className="spacer" />
         {provider.hasSecret && (
@@ -318,13 +318,13 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
         ))}
         <span>{t("freellm.otherPort")}</span>
       </div>
-      {!check.ok && <div className="notice error" style={{ marginBottom: 12 }}>{check.error}</div>}
+      {!check.ok && <div className="notice error mb-12">{check.error}</div>}
       {check.ok && check.url !== provider.baseUrl && (
         <div className="faint" style={{ fontSize: 12, marginTop: -4, marginBottom: 10 }}>
           {t("freellm.usedAs", { url: check.url })}
         </div>
       )}
-      {check.ok && check.warning && <div className="notice warn" style={{ marginBottom: 12 }}>{check.warning}</div>}
+      {check.ok && check.warning && <div className="notice warn mb-12">{check.warning}</div>}
       <div className="grid-2">
         <label className="field">
           {t("freellm.timeout")}
@@ -337,7 +337,7 @@ function FreeLlmApiConnectionFields({ provider, onChange }: { provider: Provider
           />
         </label>
         <div>
-          <label className="check" style={{ marginTop: 18 }}>
+          <label className="check mt-18">
             <input type="checkbox" checked={provider.autoRefreshModels !== false} onChange={(e) => onChange({ autoRefreshModels: e.target.checked })} />
             {t("freellm.autoRefresh")}
           </label>
@@ -375,17 +375,17 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
 
   return (
     <div>
-      <div className="row" style={{ marginBottom: 12 }}>
+      <div className="row mb-12">
         <input type="text" autoFocus placeholder={t("providers.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
         <button className="btn" onClick={onCancel}>
           {t("common.back")}
         </button>
       </div>
-      <div className="card" style={{ marginBottom: 14 }}>
+      <div className="card mb-14">
         <div className="row">
           <Icon name="search" size={15} />
           <b>{t("providers.local")}</b>
-          <span className="faint" style={{ fontSize: 12 }}>
+          <span className="faint fs-sm">
             {t("providers.localHint")}
           </span>
           <span className="spacer" />
@@ -394,14 +394,14 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
           </button>
         </div>
         {detected && (
-          <div style={{ marginTop: 8 }}>
+          <div className="mt-8">
             {detected.length === 0 && <div className="faint">{t("providers.noLocal")}</div>}
             {detected.map((d) => (
               <div key={d.baseUrl} className="list-item" style={{ padding: "6px 4px" }} onClick={() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models })}>
                 <span className="dot ok" />
                 <div className="grow">
                   <div className="title">{d.name}</div>
-                  <div className="faint mono" style={{ fontSize: 11 }}>
+                  <div className="faint mono fs-xs">
                     {d.baseUrl} · {t("providers.modelsCount", { n: d.models.length })}
                   </div>
                 </div>
@@ -412,7 +412,7 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
         )}
       </div>
       {groups.map(([cat, presets]) => (
-        <div key={cat} style={{ marginBottom: 14 }}>
+        <div key={cat} className="mb-14">
           <h4 className="faint" style={{ margin: "0 0 6px", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
             {tx(`providers.category.${cat}`, CATEGORY_LABELS[cat])}
           </h4>
@@ -420,10 +420,10 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
             {presets.map((p) => (
               <button key={p.presetId} className="btn" style={{ justifyContent: "flex-start", whiteSpace: "normal", textAlign: "start", height: "auto", padding: "8px 10px" }} onClick={() => onPick(p)}>
                 <div>
-                  <div style={{ fontWeight: 600 }}>
+                  <div className="fw-600">
                     {p.name} {p.terms && <span className="chip warn">{t("providers.terms")}</span>}
                   </div>
-                  <div className="faint" style={{ fontSize: 11 }}>
+                  <div className="faint fs-xs">
                     {t(kindKey(p.kind))}
                     {p.wire === "responses" ? " · Responses API" : ""}
                   </div>
@@ -486,8 +486,8 @@ function Editor({
 
   return (
     <div>
-      <div className="row" style={{ marginBottom: 10 }}>
-        <input type="text" dir="auto" value={provider.label} onChange={(e) => onChange({ label: e.target.value })} style={{ fontWeight: 600 }} />
+      <div className="row mb-10">
+        <input type="text" dir="auto" value={provider.label} onChange={(e) => onChange({ label: e.target.value })} className="fw-600" />
         {isActive ? (
           <span className="chip gold">{t("providers.active")}</span>
         ) : (
@@ -502,27 +502,27 @@ function Editor({
           </button>
         )}
       </div>
-      <div className="row faint" style={{ fontSize: 12, marginBottom: 10, flexWrap: "wrap" }}>
+      <div className="row faint fs-sm mb-10 wrap">
         <span className="chip">{t(kindKey(provider.kind))}</span>
         {preset && <span>{tx(`providers.category.${preset.category}`, CATEGORY_LABELS[preset.category])}</span>}
         {preset?.docsUrl && (
-          <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => openLink(preset.docsUrl)}>
+          <a className="link" onClick={() => openLink(preset.docsUrl)}>
             {t("common.docs")}
           </a>
         )}
         {preset?.keyUrl && (
-          <a style={{ color: "var(--info)", cursor: "pointer" }} onClick={() => openLink(preset.keyUrl)}>
+          <a className="link" onClick={() => openLink(preset.keyUrl)}>
             {t("providers.getKey")}
           </a>
         )}
       </div>
       {preset?.terms && (
-        <div className="notice warn" style={{ marginBottom: 10 }}>
+        <div className="notice warn mb-10">
           <b>{t("providers.termsLabel")}</b> <span dir="ltr">{preset.terms}</span>
         </div>
       )}
       {preset?.notes && (
-        <div className="notice" dir="ltr" style={{ marginBottom: 12 }}>
+        <div className="notice mb-12" dir="ltr">
           {preset.notes}
         </div>
       )}
@@ -566,7 +566,7 @@ function Editor({
       )}
 
       {openCode && (
-        <div className="faint" style={{ fontSize: 12, marginBottom: 10, overflowWrap: "anywhere" }}>
+        <div className="faint fs-sm mb-10 break-any">
           {t("providers.endpoint", { root: OPENCODE_SERVICES[openCode].root })}
         </div>
       )}
@@ -605,12 +605,12 @@ function Editor({
 
       {provider.kind === "anthropic" && (
         <>
-          <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
+          <div className="faint fs-sm mb-6">
             {t("providers.features")}
           </div>
-          <div className="grid-2" style={{ marginBottom: 10 }}>
+          <div className="grid-2 mb-10">
             {FEATURES.map((key) => (
-              <label key={key} className="check" style={{ marginBottom: 4 }}>
+              <label key={key} className="check mb-4">
                 <input type="checkbox" checked={features[key]} onChange={(e) => onChange({ anthropicFeatures: { ...features, [key]: e.target.checked } })} />
                 {t(`providers.feature.${key}`)}
               </label>
@@ -630,7 +630,7 @@ function Editor({
             </label>
           )}
           {!provider.baseUrl && (
-            <label className="check" style={{ marginBottom: 12 }}>
+            <label className="check mb-12">
               <input type="checkbox" checked={provider.refusalFallback ?? false} onChange={(e) => onChange({ refusalFallback: e.target.checked })} />
               {t("providers.refusalFallback")}
             </label>
@@ -639,11 +639,11 @@ function Editor({
       )}
 
       {usesKey && !openCode && (
-        <details style={{ marginBottom: 12 }}>
+        <details className="mb-12">
           <summary className="faint" style={{ cursor: "pointer", fontSize: 12 }}>
             {provider.kind === "openai-compatible" ? t("providers.advancedBody") : t("providers.advanced")}
           </summary>
-          <label className="field" style={{ marginTop: 8 }}>
+          <label className="field mt-8">
             {t("providers.extraHeaders")}
             <textarea
               className="mono"
@@ -714,7 +714,7 @@ function Editor({
               <textarea className="mono" rows={2} value={(provider.args ?? []).join("\n")} onChange={(e) => onChange({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
             </label>
           </div>
-          <div className="notice" style={{ marginBottom: 12 }}>
+          <div className="notice mb-12">
             {t("providers.acpNote")}
             {preset?.install && (
               <>
@@ -735,7 +735,7 @@ function Editor({
       {usesKey && (
         <div className="card">
           <h3>{t("providers.apiKey")}</h3>
-          <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>
+          <div className="faint fs-sm mb-8">
             {provider.hasSecret ? t("providers.keyStored") : t("providers.noKey")}{" "}
             {provider.presetId === "anthropic" && !provider.hasSecret && t("providers.anthropicEnv")}
             {preset?.needsKey === false && !provider.hasSecret && t("providers.noKeyNeeded")}
@@ -763,13 +763,13 @@ function Editor({
               </button>
             )}
           </div>
-          <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+          <div className="faint fs-xs mt-6">
             {t("providers.saveFirst")}
           </div>
         </div>
       )}
       {error && (
-        <div className="notice error" style={{ marginTop: 10 }}>
+        <div className="notice error mt-10">
           {error}
         </div>
       )}
@@ -823,7 +823,7 @@ export function ProvidersPane({
               <div className="title" dir="auto" style={{ fontSize: 12.5 }}>
                 {p.label}
               </div>
-              <div className="faint" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <div className="faint truncate fs-xs">
                 {p.model || t(kindKey(p.kind))}
               </div>
             </div>

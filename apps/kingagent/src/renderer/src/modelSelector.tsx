@@ -31,11 +31,11 @@ function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolea
   const { t } = i;
   return (
     <div className={`list-item ${selected ? "active" : ""}`} style={{ padding: "6px 8px", borderRadius: 6 }} onClick={onSelect} title={m.description}>
-      <div className="grow" style={{ minWidth: 0 }}>
+      <div className="grow minw-0">
         <div className="mono" style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={m.id}>
           {m.id}
         </div>
-        <div className="faint" style={{ fontSize: 11 }}>
+        <div className="faint fs-xs">
           {[m.name, m.ownedBy === "freellmapi" ? t("models.unifiedGroup") : m.ownedBy, m.contextWindow ? t("models.context", { n: Math.round(m.contextWindow / 1000) }) : undefined]
             .filter(Boolean)
             .join(" · ")}
@@ -110,9 +110,9 @@ export function ModelSelector({
   const total = (models ?? []).filter((m) => m.entry === "model").length;
 
   return (
-    <div className="card" style={{ marginBottom: 12 }}>
+    <div className="card mb-12">
       <h3>{t("models.model")}</h3>
-      <div className="faint" style={{ fontSize: 12, marginBottom: 8 }}>
+      <div className="faint fs-sm mb-8">
         {t("models.selected")}{" "}
         {value ? (
           <>
@@ -141,35 +141,35 @@ export function ModelSelector({
         </div>
       )}
       {(test.error || (test.result && !test.result.ok)) && (
-        <div className="notice error" style={{ marginBottom: 8, fontSize: 12 }}>
+        <div className="notice error mb-8 fs-sm">
           {test.error ?? test.result!.message}
         </div>
       )}
       {test.result?.ok && (
-        <div className="faint" style={{ marginBottom: 8, fontSize: 12 }}>
+        <div className="faint mb-8 fs-sm">
           {t("models.reply")} <span className="mono">{test.result.reply}</span>
         </div>
       )}
       {selected?.supportsTools === false && (
-        <div className="notice warn" style={{ marginBottom: 8 }}>
+        <div className="notice warn mb-8">
           {t("models.noToolsWarn")}
         </div>
       )}
 
-      <h4 className="faint" style={{ margin: "6px 0", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
+      <h4 className="faint section-label">
         {t("models.routing")}
       </h4>
-      <div className="faint" style={{ fontSize: 12, marginBottom: 6 }}>
+      <div className="faint fs-sm mb-6">
         {t("models.routingHint")}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 4, marginBottom: 12 }}>
         {routes.map((r) => (
           <div key={r.id} className={`list-item ${value === r.id ? "active" : ""}`} style={{ padding: "5px 8px", borderRadius: 6 }} onClick={() => onSelect({ id: r.id })} title={r.description}>
-            <div className="grow" style={{ minWidth: 0 }}>
-              <div className="mono" style={{ fontSize: 12 }}>
+            <div className="grow minw-0">
+              <div className="mono fs-sm">
                 {r.id}
               </div>
-              <div className="faint" style={{ fontSize: 11 }}>
+              <div className="faint fs-xs">
                 {r.description}
                 {r.listed?.available === false ? t("models.noChain") : ""}
               </div>
@@ -178,11 +178,11 @@ export function ModelSelector({
         ))}
       </div>
 
-      <h4 className="faint" style={{ margin: "6px 0", fontSize: 11, letterSpacing: 0.7, textTransform: "uppercase" }}>
+      <h4 className="faint section-label">
         {t("models.models")}
       </h4>
-      <div className="row" style={{ marginBottom: 8 }}>
-        <input type="text" placeholder={t("models.searchFree")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("models.searchLabel")} style={{ minWidth: 0 }} />
+      <div className="row mb-8">
+        <input type="text" placeholder={t("models.searchFree")} value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t("models.searchLabel")} className="minw-0" />
         <button
           className={`btn ${filter === "free" ? "primary" : ""}`}
           onClick={() => setFilter("free")}
@@ -194,7 +194,7 @@ export function ModelSelector({
           <Icon name="refresh" size={13} /> {refreshing ? t("common.refreshing") : t("common.refresh")}
         </button>
       </div>
-      <div className="row" style={{ flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+      <div className="row wrap gap-4 mb-8">
         {FREELLMAPI_FILTERS.map((f) => (
           <button key={f.id} className={`btn sm ${filter === f.id ? "primary" : ""}`} title={f.hint} onClick={() => setFilter(f.id)}>
             {tx(`models.filter.${f.id}`, f.label)}
@@ -202,13 +202,13 @@ export function ModelSelector({
         ))}
       </div>
 
-      {error && <div className="notice error" style={{ marginBottom: 8 }}>{error}</div>}
+      {error && <div className="notice error mb-8">{error}</div>}
       {!models ? (
         <div className="faint">{t("models.noCatalog")}</div>
       ) : total === 0 ? (
         <div className="faint">{t("models.gatewayEmpty")}</div>
       ) : list.length === 0 ? (
-        <div className="notice" style={{ fontSize: 12 }}>
+        <div className="notice fs-sm">
           {filter === "free" ? (
             <>{t("models.noFreeGateway")}</>
           ) : filter === "paid" ? (
@@ -226,7 +226,7 @@ export function ModelSelector({
               <ModelRow key={m.id} m={m} selected={m.id === value} onSelect={() => onSelect({ id: m.id, model: m })} />
             ))}
           </div>
-          <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+          <div className="faint fs-xs mt-6">
             {list.length > RENDER_CAP ? t("models.showing", { shown: RENDER_CAP, total: list.length }) : t("models.countOf", { n: list.length, total })}{" "}
             {t("models.snapshot")}
           </div>

@@ -219,8 +219,8 @@ export function SettingsDialog({
                     ))}
                   </div>
                 </div>
-                <div className="row" style={{ marginTop: 14 }}>
-                  <span className="faint" style={{ fontSize: 12 }}>
+                <div className="row mt-14">
+                  <span className="faint fs-sm">
                     {t("settings.preview")}
                   </span>
                   <span className="spacer" />
@@ -261,14 +261,14 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "permissions" && (
               <>
-                <p className="muted" style={{ marginTop: 0 }}>
+                <p className="muted mt-0">
                   {t("settings.permissions.intro")}
                 </p>
                 {PERMISSION_KEYS.map((key) => (
                   <div key={key} className="perm-row">
                     <div>
                       <div>{t(`perm.${key}`)}</div>
-                      <div className="faint" style={{ fontSize: 12 }}>
+                      <div className="faint fs-sm">
                         {t(`perm.${key}.hint`)}
                       </div>
                     </div>
@@ -287,7 +287,7 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "mcp" && (
               <>
-                <div className="row" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+                <div className="row mb-12 wrap">
                   {draft.mcpServers.map((s) => (
                     <button key={s.id} className={`btn sm ${s.id === serverId ? "primary" : ""}`} onClick={() => setServerId(s.id)}>
                       {s.name}
@@ -313,7 +313,7 @@ export function SettingsDialog({
                 {server && (
                   <>
                     {server.builtin && (
-                      <div className="notice" style={{ marginBottom: 12 }}>
+                      <div className="notice mb-12">
                         {t("settings.mcp.builtin", { command: "kingagent:bundled-rea" })}
                       </div>
                     )}
@@ -359,7 +359,7 @@ export function SettingsDialog({
                           onChange={(e) => setServer({ startupTimeoutMs: Math.max(5, Number(e.target.value) || 60) * 1000 })}
                         />
                       </label>
-                      <label className="check" style={{ marginTop: 18 }}>
+                      <label className="check mt-18">
                         <input type="checkbox" checked={server.enabled} onChange={(e) => setServer({ enabled: e.target.checked })} />
                         {t("common.enabled")}
                       </label>
@@ -389,7 +389,7 @@ export function SettingsDialog({
           {dirty ? (
             <span className="chip gold">{t("settings.unsaved")}</span>
           ) : (
-            <span className="faint" style={{ fontSize: 12 }}>
+            <span className="faint fs-sm">
               {t("settings.footer")}
             </span>
           )}

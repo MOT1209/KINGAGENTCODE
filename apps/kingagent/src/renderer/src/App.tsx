@@ -340,7 +340,7 @@ export function App() {
     <header className="topbar">
       <LogoMark size={26} />
       <Wordmark />
-      <span className="faint" style={{ fontSize: 11.5 }}>
+      <span className="faint fs-xs">
         {t("brand.by", { company: BRAND.company })}
       </span>
       {project && (
@@ -434,7 +434,7 @@ export function App() {
                 <button className="btn primary" onClick={() => void openFolder()}>
                   <Icon name="folder" size={15} /> {t("welcome.openFolder")}
                 </button>
-                <h3 style={{ marginTop: 18 }}>{t("welcome.recent")}</h3>
+                <h3 className="mt-18">{t("welcome.recent")}</h3>
                 <div className="recent">
                   {settings.recentProjects.length === 0 && <span className="faint">{t("welcome.noRecent")}</span>}
                   {settings.recentProjects.map((r) => (
@@ -454,8 +454,8 @@ export function App() {
                   <li>{t("welcome.step4")}</li>
                   <li>{t("welcome.step5")}</li>
                 </ol>
-                <h3 style={{ marginTop: 14 }}>{t("welcome.status")}</h3>
-                <div className="row" style={{ marginBottom: 4 }}>
+                <h3 className="mt-14">{t("welcome.status")}</h3>
+                <div className="row mb-4">
                   <span className={`dot ${provider?.hasSecret || provider?.kind !== "anthropic" ? "ok" : ""}`} />
                   {provider?.label}
                   {provider?.kind === "anthropic" && !provider.hasSecret && <span className="faint">{t("welcome.usesEnvKey")}</span>}
@@ -464,7 +464,7 @@ export function App() {
                   <span className={`dot ${reaServer?.state === "connected" ? "ok" : reaServer?.state === "connecting" ? "busy" : reaServer?.state === "error" ? "err" : ""}`} />
                   {t("welcome.reaStatus", { state: reaServer?.state === "connected" ? t("common.toolsCount", { n: reaServer.tools.length }) : stateWord(reaServer?.state) })}
                 </div>
-                <button className="btn ghost sm" style={{ marginTop: 10 }} onClick={() => setDialog("settings")}>
+                <button className="btn ghost sm mt-10" onClick={() => setDialog("settings")}>
                   <Icon name="settings" size={13} /> {t("welcome.configure")}
                 </button>
               </div>

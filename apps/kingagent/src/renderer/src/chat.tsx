@@ -215,7 +215,7 @@ export function ChatPanel(p: ChatPanelProps) {
                   {t("chat.mode.build")}
                 </button>
               </div>
-              <span className="faint" style={{ fontSize: 11.5 }}>
+              <span className="faint fs-xs">
                 {p.session.mode === "plan" ? t("chat.planHint") : t("chat.buildHint")}
               </span>
               <span className="spacer" />
@@ -264,7 +264,7 @@ export function ActivityPanel(props: {
       </div>
       <div className="panel-body">
         <div className="section">
-          <div className="row" style={{ marginBottom: 10 }}>
+          <div className="row mb-10">
             <span className={`dot ${props.running ? "busy" : props.status === "error" ? "err" : "ok"}`} />
             <b>{t(statusKey(props.status))}</b>
             <span className="spacer" />
@@ -296,8 +296,8 @@ export function ActivityPanel(props: {
           </div>
         </div>
         <div className="section">
-          <div className="row" style={{ marginBottom: 6 }}>
-            <h4 style={{ margin: 0 }}>{t("activity.changedFiles")}</h4>
+          <div className="row mb-6">
+            <h4 className="m-0">{t("activity.changedFiles")}</h4>
             <span className="spacer" />
             <button className="icon-btn" title={t("common.refresh")} onClick={props.onRefreshGit}>
               <Icon name="refresh" size={14} />
@@ -317,7 +317,7 @@ export function ActivityPanel(props: {
                   <span className="name" dir="ltr">{f.path}</span>
                 </div>
               ))}
-              <button className="btn sm" style={{ marginTop: 8 }} onClick={() => props.onOpenDiff()}>
+              <button className="btn sm mt-8" onClick={() => props.onOpenDiff()}>
                 <Icon name="diff" size={13} /> {t("activity.reviewAll")}
               </button>
             </>
@@ -350,7 +350,7 @@ export function ActivityPanel(props: {
           {props.mcp.map((s) => (
             <div key={s.id} className="row" style={{ padding: "3px 0" }}>
               <span className={`dot ${s.state === "connected" ? "ok" : s.state === "connecting" ? "busy" : s.state === "error" ? "err" : ""}`} />
-              <span className="grow" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span className="grow truncate">
                 {s.name}
               </span>
               <span className="faint">{s.state === "connected" ? t("common.toolsCount", { n: s.tools.length }) : t(`common.status.${s.state}` as MessageKey)}</span>

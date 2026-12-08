@@ -51,11 +51,11 @@ function CatalogRow({ m, selected, onSelect }: { m: CatalogModel; selected: bool
       aria-selected={selected}
       aria-disabled={!m.usable}
     >
-      <div className="grow" style={{ minWidth: 0 }}>
+      <div className="grow minw-0">
         <div className="mono" style={{ fontSize: 12.5, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={m.id}>
           {m.id}
         </div>
-        <div className="faint" style={{ fontSize: 11, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <div className="faint truncate fs-xs">
           {m.usable ? meta.join(" · ") : t("models.notUsable", { reason: m.unusableReason ?? t("models.unsupported") })}
         </div>
       </div>
@@ -147,20 +147,19 @@ export function CatalogPicker({
   };
 
   return (
-    <div className="card" style={{ marginBottom: 12, minWidth: 0 }}>
+    <div className="card mb-12 minw-0">
       <h3>{t("models.model")}</h3>
-      <label className="field" style={{ marginBottom: 8 }}>
+      <label className="field mb-8">
         {t("models.idLabel")}
         <div className="row">
           <input
             type="text"
-            className="mono"
+            className="mono minw-0"
             value={manual}
             placeholder={t("models.idPlaceholder")}
             onChange={(e) => setManual(e.target.value)}
             onBlur={commitManual}
             onKeyDown={(e) => e.key === "Enter" && commitManual()}
-            style={{ minWidth: 0 }}
           />
           <button className="btn" disabled={busy} onClick={() => void refresh()} title={t("models.askList")}>
             <Icon name="refresh" size={13} /> {busy ? t("common.refreshing") : view ? t("common.refresh") : t("models.fetch")}
@@ -168,19 +167,19 @@ export function CatalogPicker({
         </div>
       </label>
       {provider.model && view && !selected && (
-        <div className="notice warn" style={{ marginBottom: 8, fontSize: 12 }}>
+        <div className="notice warn mb-8 fs-sm">
           {t("models.notInCatalogWarn", { model: provider.model })}
         </div>
       )}
-      {selected && !selected.usable && <div className="notice error" style={{ marginBottom: 8, fontSize: 12 }}>{selected.unusableReason}</div>}
-      {selected?.restriction && <div className="notice warn" style={{ marginBottom: 8, fontSize: 12 }}>{selected.restriction}</div>}
+      {selected && !selected.usable && <div className="notice error mb-8 fs-sm">{selected.unusableReason}</div>}
+      {selected?.restriction && <div className="notice warn mb-8 fs-sm">{selected.restriction}</div>}
       {selected?.supportsTools === false && (
-        <div className="notice warn" style={{ marginBottom: 8, fontSize: 12 }}>
+        <div className="notice warn mb-8 fs-sm">
           {t("models.noToolsWarn")}
         </div>
       )}
       {!view && suggestions.length > 0 && (
-        <div className="row faint" style={{ fontSize: 12, flexWrap: "wrap", gap: 4, marginBottom: 8 }}>
+        <div className="row faint fs-sm wrap gap-4 mb-8">
           {t("models.suggested")}
           {suggestions.map((s) => (
             <button key={s} className={`btn sm ${s === provider.model ? "primary" : ""}`} onClick={() => onSelect(s)}>
@@ -189,16 +188,16 @@ export function CatalogPicker({
           ))}
         </div>
       )}
-      {error && <div className="notice error" style={{ marginBottom: 8, overflowWrap: "anywhere" }}>{error}</div>}
+      {error && <div className="notice error mb-8 break-any">{error}</div>}
       {view?.refreshError && (
-        <div className="notice warn" style={{ marginBottom: 8, fontSize: 12, overflowWrap: "anywhere" }}>
+        <div className="notice warn mb-8 fs-sm break-any">
           {t("freellm.refreshFailed", { error: view.refreshError, when: ago(view.fetchedAt) })}
         </div>
       )}
 
       {view && (
         <>
-          <div className="row" style={{ marginBottom: 8, flexWrap: "wrap", gap: 6 }}>
+          <div className="row mb-8 wrap gap-6">
             <input
               type="text"
               placeholder={t("models.searchCatalog")}
@@ -225,7 +224,7 @@ export function CatalogPicker({
               {t("models.findFree")}
             </button>
           </div>
-          <div className="row" style={{ flexWrap: "wrap", gap: 4, marginBottom: 8 }} role="group" aria-label={t("models.filters")}>
+          <div className="row wrap gap-4 mb-8" role="group" aria-label={t("models.filters")}>
             {CATALOG_FILTERS.map((f) => (
               <button key={f.id} className={`btn sm ${filter === f.id ? "primary" : ""}`} title={f.hint} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
                 {tx(`models.filter.${f.id}`, f.label)}
@@ -233,7 +232,7 @@ export function CatalogPicker({
             ))}
           </div>
           {list.length === 0 ? (
-            <div className="notice" style={{ fontSize: 12 }}>
+            <div className="notice fs-sm">
               {filter === "free" ? (
                 <>
                   {t("models.noFreeCatalog")}
@@ -254,7 +253,7 @@ export function CatalogPicker({
                   <CatalogRow key={m.id} m={m} selected={m.id === provider.model} onSelect={() => onSelect(m.id, m)} />
                 ))}
               </div>
-              <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+              <div className="faint fs-xs mt-6">
                 {list.length > RENDER_CAP ? t("models.showing", { shown: RENDER_CAP, total: list.length }) : t("models.countOf", { n: list.length, total: models.length })}{" "}
                 {view.fromCache ? t("models.savedFrom", { when: ago(view.fetchedAt) }) : t("models.fetchedWhen", { when: ago(view.fetchedAt) })}
               </div>
@@ -308,9 +307,9 @@ export function ProviderTests({ provider }: { provider: ProviderConfig }) {
   };
 
   return (
-    <div className="card" style={{ marginBottom: 12, minWidth: 0 }}>
+    <div className="card mb-12 minw-0">
       <h3>{t("tests.title")}</h3>
-      <div className="row" style={{ flexWrap: "wrap", gap: 6 }}>
+      <div className="row wrap gap-6">
         <button className="btn" disabled={busy !== null} onClick={() => void run("connection")} title={t("tests.connectionHint")}>
           {busy === "connection" ? t("common.testing") : t("freellm.testConnection")}
         </button>
@@ -331,7 +330,7 @@ export function ProviderTests({ provider }: { provider: ProviderConfig }) {
           {busy === "tools" ? t("common.testing") : t("tests.tools")}
         </button>
       </div>
-      <div className="faint" style={{ fontSize: 11, marginTop: 6 }}>
+      <div className="faint fs-xs mt-6">
         {t("tests.note")}
       </div>
       {(["connection", "model", "tools"] as const).map((k) => {
@@ -343,11 +342,11 @@ export function ProviderTests({ provider }: { provider: ProviderConfig }) {
             <span className={`chip ${tone}`}>{tx(`tests.status.${r.status}`, TEST_STATUS_LABEL[r.status])}</span>{" "}
             {r.toolSupport && <span className={`chip ${r.toolSupport === "verified" ? "ok" : r.toolSupport === "unsupported" ? "err" : "warn"}`}>{t(`tests.tools.${r.toolSupport}`)}</span>} {r.message}
             {r.details?.map((d) => (
-              <div key={d} className="faint" style={{ marginTop: 4 }}>
+              <div key={d} className="faint mt-4">
                 {d}
               </div>
             ))}
-            <div className="faint" style={{ fontSize: 11, marginTop: 4 }}>
+            <div className="faint fs-xs mt-4">
               {t(`tests.kind.${k}`)} · {r.httpStatus ? `HTTP ${r.httpStatus} · ` : ""}
               {(r.ms / 1000).toFixed(1)} s · {ago(r.checkedAt)}
             </div>

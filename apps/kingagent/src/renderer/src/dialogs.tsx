@@ -32,14 +32,14 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
           </span>
           <div>
             <h2 dir="auto">{request.title}</h2>
-            <div className="faint" style={{ fontSize: 12 }}>
+            <div className="faint fs-sm">
               {t("approval.subtitle", { kind: kindLabel })}
               {queued > 0 ? t("approval.more", { n: queued }) : ""}
             </div>
           </div>
         </div>
         <div className="dialog-body">
-          <p style={{ marginTop: 0 }} dir="auto">{request.detail}</p>
+          <p className="mt-0" dir="auto">{request.detail}</p>
           {request.diff && (
             <div className="approval-diff">
               <DiffView diff={request.diff} />
@@ -47,7 +47,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
           )}
           {request.command && (
             <>
-              <div className="faint" style={{ fontSize: 12, marginBottom: 4 }}>
+              <div className="faint fs-sm mb-4">
                 {t("approval.runsIn", { cwd: request.cwd ?? "" })}
               </div>
               <div className="cmd-box mono">{request.command}</div>
@@ -64,7 +64,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
             </>
           )}
           {declining && (
-            <label className="field" style={{ marginTop: 12 }}>
+            <label className="field mt-12">
               {t("approval.feedback")}
               <textarea rows={2} dir="auto" autoFocus value={feedback} onChange={(e) => setFeedback(e.target.value)} />
             </label>
@@ -72,7 +72,7 @@ export function ApprovalDialog({ request, queued, onRespond }: { request: Approv
         </div>
         <div className="dialog-foot">
           <Icon name="shield" size={15} className="faint" />
-          <span className="faint" style={{ fontSize: 12 }}>
+          <span className="faint fs-sm">
             {t("approval.nothingRuns")}
           </span>
           <span className="spacer" />
@@ -108,7 +108,7 @@ export function AboutContent({ info, update, onUpdate }: { info: AppInfo | null;
             <Wordmark />
           </div>
           <div className="muted">{t("brand.developedBy", { company: BRAND.company, developer: BRAND.developer })}</div>
-          <div className="faint" style={{ fontSize: 12 }}>
+          <div className="faint fs-sm">
             {t("brand.tagline")}
           </div>
         </div>
@@ -135,10 +135,10 @@ export function AboutContent({ info, update, onUpdate }: { info: AppInfo | null;
           <dd className="mono">{info.userDataPath}</dd>
         </dl>
       )}
-      <p className="faint" style={{ fontSize: 12 }}>
+      <p className="faint fs-sm">
         {t("about.legal", { company: BRAND.company })}
       </p>
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row gap-6">
         <button className="btn ghost sm" onClick={() => void king.app.openPath("licenses")}>
           {t("about.licenses")}
         </button>

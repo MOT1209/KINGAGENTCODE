@@ -1,4 +1,4 @@
-# Gate 4L — KingAgent design system
+# KingAgent design system
 
 All visual decisions live in one stylesheet, `apps/kingagent/src/renderer/src/styles.css`. Gate 4L extends the tokens and classes that already existed; it adds no second system and no CSS framework.
 

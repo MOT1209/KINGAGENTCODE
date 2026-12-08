@@ -2,6 +2,7 @@ import path from "node:path";
 import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
+import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
@@ -154,7 +155,11 @@ export const USER_DATA_DIR = "KingAgent-Alking";
 const devUserData = !app.isPackaged ? process.env.KINGAGENT_USER_DATA : undefined;
 app.setPath("userData", devUserData ? path.resolve(devUserData) : path.join(app.getPath("appData"), USER_DATA_DIR));
 
-if (!app.requestSingleInstanceLock()) {
+if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
+  // Quit before any window or IPC exists (see debugGuard.ts).
+  console.error(`KingAgent refuses to start with debugging switches: ${debuggingSwitches(process.argv).join(" ")}`);
+  app.exit(1);
+} else if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   app.setName(BRAND.name);

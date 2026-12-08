@@ -51,6 +51,6 @@ The remaining Frida tools are not claimed as working beyond what is listed.
 ## 6. Files changed (net, after the Phase 9 correction)
 
 - `apps/kingagent/tests/rea.runtime.test.ts` (+1 opt-in test: native backslash path)
-- `docs/REA_RUNTIME_VALIDATION.md` (new)
+- `docs/archive/REA_RUNTIME_VALIDATION.md` (new)
 
 Default run after the correction: **106 tests — 98 passed, 0 failed, 8 skipped** (4 opt-in REA runtime + 4 opt-in live provider). Opt-in REA runtime: 4/4 passed. `npm run typecheck`: exit 0.

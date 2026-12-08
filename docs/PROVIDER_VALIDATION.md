@@ -59,4 +59,4 @@ Default run at the end of Phase 3: **100 tests total — 93 passed, 0 failed, 7 
 
 ## 6. Gate 4J update (2026-12-07)
 
-The provider capability matrix, the unified connection / model / tool tests, and the OpenCode Zen and Go providers are described in `docs/GATE4J_FINAL_REPORT.md`, `docs/MODEL_DISCOVERY.md` and `docs/OPENCODE.md`. Live tests with real keys were not run for any provider (no credentials). Credential-free live checks (OpenCode public catalogs, OpenCode and FreeLLMAPI invalid-key rejection) passed.
+The provider capability matrix, the unified connection / model / tool tests, and the OpenCode Zen and Go providers are described in `docs/archive/GATE4J_FINAL_REPORT.md`, `docs/MODEL_DISCOVERY.md` and `docs/OPENCODE.md`. Live tests with real keys were not run for any provider (no credentials). Credential-free live checks (OpenCode public catalogs, OpenCode and FreeLLMAPI invalid-key rejection) passed.

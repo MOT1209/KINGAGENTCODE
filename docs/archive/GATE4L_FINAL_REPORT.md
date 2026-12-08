@@ -10,8 +10,8 @@ Each gate is one commit:
 
 | Gate | Commit | Scope |
 | --- | --- | --- |
-| A | `139212a` | Audit of the current UI: `docs/GATE4L_UI_AUDIT.md` |
-| B | `b7038cd` | Design tokens, utilities, token-driven terminal theme: `docs/GATE4L_DESIGN_SYSTEM.md` |
+| A | `139212a` | Audit of the current UI: `docs/archive/GATE4L_UI_AUDIT.md` |
+| B | `b7038cd` | Design tokens, utilities, token-driven terminal theme: `docs/DESIGN_SYSTEM.md` |
 | C | `763729a` | Resizable, collapsible, responsive shell; persisted layout; top bar; shortcuts |
 | D | `00fdf12` | Markdown parser, code blocks with copy, tool cards, composer, model picker, permission chip |
 | E | `c9f59d0` | Provider list and editor, catalog and model selectors |
@@ -47,7 +47,7 @@ New:
 - `src/renderer/src/markdown.ts`
 - `src/shared/i18n/de.ts`
 - `tests/renderer.ui.test.ts`
-- `docs/GATE4L_UI_AUDIT.md`, `docs/GATE4L_DESIGN_SYSTEM.md`, this report
+- `docs/archive/GATE4L_UI_AUDIT.md`, `docs/DESIGN_SYSTEM.md`, this report
 
 Changed in the renderer (`src/renderer/src`):
 - `App.tsx`, `chat.tsx`, `views.tsx`, `panels.tsx`
@@ -107,4 +107,4 @@ Defects found and fixed in Gate H:
 - There are no renderer component tests (vitest runs in a node environment without a DOM). UI behaviour is covered by the pure-function tests above and by the screenshot harness, which is not part of the repository.
 - The German translation was written without a native-speaker review.
 - Code blocks have no syntax highlighting (by decision: no new dependency).
-- Open items from earlier gates remain as listed in `docs/GATE4J_FINAL_REPORT.md` §8–9.
+- Open items from earlier gates remain as listed in `docs/archive/GATE4J_FINAL_REPORT.md` §8–9.

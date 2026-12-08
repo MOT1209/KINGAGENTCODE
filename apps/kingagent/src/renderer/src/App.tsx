@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type {
   AgentEvent,
   AgentStatus,
@@ -20,14 +20,19 @@ import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
-import { SettingsDialog, type SettingsTab } from "./settings";
+import type { SettingsTab } from "./settings";
 import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
 import { resolveLang } from "../../shared/i18n";
 import type { MessageKey } from "../../shared/i18n";
 import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
-import { CodeView, DiffView, TerminalPanel } from "./views";
+import { CodeView, DiffView } from "./views";
+
+// Loaded on first use: the terminal brings xterm.js, and Settings the provider
+// catalog and MCP screens. Neither is needed to show the first window.
+const SettingsDialog = lazy(() => import("./settings").then((m) => ({ default: m.SettingsDialog })));
+const TerminalPanel = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalPanel })));
 import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery } from "./layout";
 
 type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs";
@@ -364,21 +369,23 @@ export function App() {
     <>
       {approval && <ApprovalDialog request={approval} queued={approvals.length - 1} onRespond={(a, f) => void respond(a, f)} />}
       {dialog === "settings" && (
-        <SettingsDialog
-          settings={settings}
-          info={info}
-          update={update}
-          onUpdate={setUpdate}
-          encryptionAvailable={info?.encryptionAvailable ?? false}
-          onPreview={setPreview}
-          initialTab={settingsTab}
-          onClose={() => {
-            setPreview(null);
-            setSettingsTab(undefined);
-            setDialog(null);
-          }}
-          onSaved={setSettings}
-        />
+        <Suspense fallback={null}>
+          <SettingsDialog
+            settings={settings}
+            info={info}
+            update={update}
+            onUpdate={setUpdate}
+            encryptionAvailable={info?.encryptionAvailable ?? false}
+            onPreview={setPreview}
+            initialTab={settingsTab}
+            onClose={() => {
+              setPreview(null);
+              setSettingsTab(undefined);
+              setDialog(null);
+            }}
+            onSaved={setSettings}
+          />
+        </Suspense>
       )}
       {dialog === "about" && <AboutDialog info={info} update={update} onUpdate={setUpdate} onClose={() => setDialog(null)} />}
       <UpdateBanner status={update} onChange={setUpdate} />
@@ -707,7 +714,9 @@ export function App() {
                 scale={fontScale}
                 onChange={(v) => setLayout({ termH: v })}
               />
-              <TerminalPanel height={layout.termH} cwdLabel={project.summary.name} onClose={() => setTerminalOpen(false)} />
+              <Suspense fallback={<div className="terminal-loading faint" style={{ height: layout.termH }} />}>
+                <TerminalPanel height={layout.termH} cwdLabel={project.summary.name} onClose={() => setTerminalOpen(false)} />
+              </Suspense>
             </>
           )}
         </main>

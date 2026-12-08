@@ -36,7 +36,7 @@ Counted by `it(...)` / `test(...)` per file; executed with `npx vitest run --rep
 
 | # | Document | Finding | Status |
 |---|---|---|---|
-| D1 | `docs/WINDOWS_RELEASE_REPORT.md` | Did not exist | FIXED (Phase 2) |
+| D1 | `docs/archive/WINDOWS_RELEASE_REPORT.md` | Did not exist | FIXED (Phase 2) |
 | D2 | `IMPLEMENTATION_ROADMAP.md` Phase 8 | Said "installed app not yet tested"; Gate 4F tested it (install, upgrade, REA, terminal, approvals, Gemini task, session restore, uninstall) | FIXED |
 | D3 | `IMPLEMENTATION_ROADMAP.md` Phase 7 | "50 Vitest tests"; actual 93 default + 3 opt-in. Next-step list still asked for a live provider smoke test that Gate 4F did (Gemini) | FIXED |
 | D4 | `IMPLEMENTATION_ROADMAP.md` Stabilization | "95 tests" = old 92 + 3 opt-in; now 93 + 3 = 96 | FIXED |
@@ -68,9 +68,9 @@ Counted by `it(...)` / `test(...)` per file; executed with `npx vitest run --rep
 
 ## 6. Files changed in Phase 1
 
-- `docs/GATE4G_AUDIT.md` (new)
+- `docs/archive/GATE4G_AUDIT.md` (new)
 - `docs/IMPLEMENTATION_ROADMAP.md` (D2–D5)
-- `docs/FINAL_STABILIZATION_AUDIT.md` (D6)
+- `docs/archive/FINAL_STABILIZATION_AUDIT.md` (D6)
 
 Tests after the changes: documentation only; the default run above (93 passed, 0 failed, 3 skipped) applies.
 

@@ -25,6 +25,13 @@ export interface OAuthStore {
 }
 
 export const OAUTH_CALLBACK_PATH = "/callback";
+
+/** A client the user registered with the provider (no dynamic registration). */
+export interface StaticOAuthClient {
+  clientId: string;
+  clientSecret?: string;
+  scope?: string;
+}
 export const OAUTH_TIMEOUT_MS = 5 * 60_000;
 
 /**
@@ -47,6 +54,8 @@ export class KingOAuthProvider implements OAuthClientProvider {
     private readonly port: number | undefined = undefined,
     /** Called with the authorization URL during an interactive sign-in. */
     private readonly openBrowser: ((url: URL) => void | Promise<void>) | undefined = undefined,
+    /** Use this client instead of registering one. */
+    private readonly staticClient: StaticOAuthClient | undefined = undefined,
   ) {}
 
   private data(): StoredOAuth {
@@ -69,7 +78,8 @@ export class KingOAuthProvider implements OAuthClientProvider {
       redirect_uris: [this.redirectUrl],
       grant_types: ["authorization_code", "refresh_token"],
       response_types: ["code"],
-      token_endpoint_auth_method: "none",
+      token_endpoint_auth_method: this.staticClient?.clientSecret ? "client_secret_post" : "none",
+      ...(this.staticClient?.scope ? { scope: this.staticClient.scope } : {}),
     };
   }
 
@@ -82,10 +92,17 @@ export class KingOAuthProvider implements OAuthClientProvider {
   }
 
   clientInformation(): OAuthClientInformationMixed | undefined {
+    if (this.staticClient) {
+      return {
+        client_id: this.staticClient.clientId,
+        ...(this.staticClient.clientSecret ? { client_secret: this.staticClient.clientSecret } : {}),
+      };
+    }
     return this.data().client;
   }
 
   saveClientInformation(client: OAuthClientInformationMixed): void {
+    if (this.staticClient) return; // never replaced by a registration
     this.update({ client, port: this.port ?? this.data().port });
   }
 
@@ -146,7 +163,13 @@ const PAGE = (title: string, body: string) =>
  * /callback with the expected `state` is accepted; it stops after the first
  * valid answer, an error from the authorization server, or the timeout.
  */
-export async function startLoopback(expectedState: () => string, preferredPort = 0, timeoutMs = OAUTH_TIMEOUT_MS): Promise<LoopbackListener> {
+export async function startLoopback(
+  expectedState: () => string,
+  preferredPort = 0,
+  timeoutMs = OAUTH_TIMEOUT_MS,
+  /** The provider has exactly this redirect URL registered: fail instead of taking another port. */
+  requirePort = false,
+): Promise<LoopbackListener> {
   let settle!: { resolve: (code: string) => void; reject: (err: Error) => void };
   const code = new Promise<string>((resolve, reject) => (settle = { resolve, reject }));
   code.catch(() => {}); // a sign-in nobody awaits any more must not crash the process
@@ -195,7 +218,11 @@ export async function startLoopback(expectedState: () => string, preferredPort =
   let port: number;
   try {
     port = await listen(preferredPort);
-  } catch {
+  } catch (err) {
+    if (requirePort) {
+      clearTimeout(timer);
+      throw new Error(`Port ${preferredPort} on 127.0.0.1 is in use; the sign-in needs it (${(err as Error).message}).`);
+    }
     port = await listen(0); // the registered port is busy: a new one (and a new registration) is used
   }
   return {

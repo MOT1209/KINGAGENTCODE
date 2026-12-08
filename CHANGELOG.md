@@ -7,19 +7,26 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 ### Added
 - **Remote MCP servers.** An MCP server can now be a URL (Streamable HTTP, with a fallback to SSE for older servers) as well as a local program. Request headers such as `Authorization: Bearer …` are stored encrypted with DPAPI, like environment values. URLs must use `https://` (plain `http://` only on this computer).
 - **Sign in with OAuth.** Servers that ask for sign-in show **Sign in** in the MCP panel: the browser opens, and the answer comes back to a one-time listener on `127.0.0.1` (OAuth 2.1 with PKCE, dynamic client registration, `state` checked, 5-minute limit). Tokens are stored encrypted and refreshed automatically; **Sign out** forgets them. A background reconnect never opens the browser by itself.
-- **Connections** (Settings → MCP servers → Connections): one-click cards for GitHub (personal access token), Notion, Linear, Figma and Canva (sign-in), and Composio (your own MCP URL, for Gmail, Google Drive, YouTube, Calendar and 1,000+ apps).
+- **Integrations** (Settings → MCP servers → Integrations, the first screen): search, **Custom MCP**, a **Connected** bar, and sections *Popular*, *Developer tools*, *Design* and *More apps*. One click (sign-in) for Notion, Linear, Sentry, Supabase, Vercel, GitLab, Figma and Canva; a token for GitHub and PostHog; your own OAuth client for Gmail, Google Drive, Google Calendar and Slack, whose providers do not let apps register themselves; your own URL for Composio. Searching for something that is not listed offers the MCP Registry.
+- **Your own OAuth client** for a remote server: client ID, secret (stored encrypted), scopes and a fixed callback port, for servers without dynamic client registration.
 - **MCP Registry browser** (Settings → MCP servers → Browse MCP Registry): search the official registry (or any registry with the same API), see the exact command or URL, and add a server from its remote endpoint or its npm, PyPI or Docker package. Added servers start disabled; required values are listed.
 - All new text is translated into Arabic and German.
 - Plan: [docs/MCP_CONNECTIONS_PLAN.md](docs/MCP_CONNECTIONS_PLAN.md).
 
 ### Security
+- **Electron fuses** in the packaged app: `--inspect`/`--inspect-brk` and `NODE_OPTIONS` are ignored, cookies are encrypted. A packaged build also refuses to start with `--remote-debugging-port`/`--remote-debugging-pipe` or `--inspect*` (`KINGAGENT_DEVTOOLS=1` still allows them for support).
 - The `cross-spawn` 7.0.6 that `rea-agents` bundles (Windows command-injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) is replaced with the patched 7.1.2 after every install (`scripts/patch-bundled-deps.mjs`). `npm audit` still lists it because it reads the lockfile.
 - Settings are validated field by field when loaded or saved: permission values, the Claude Code CLI permission mode and path, and every MCP server field. Invalid values fall back to safe defaults; only the bundled REA server can be marked built-in.
 - The Claude Code CLI path is refused if it contains shell characters, and is quoted on Windows (paths with spaces such as `C:\Program Files\…` now work).
 - The tool log (panel and `tool-log.jsonl`) masks credentials: values under names such as `token`, `password`, `api_key` or `Authorization`, and credential-shaped text anywhere (bearer tokens, GitHub/OpenAI/Anthropic/Slack/Google/AWS keys, JWTs, passwords in URLs).
 - Connection strings (`DATABASE_URL`, `*_DSN`, `*_CONNECTION_STRING`, `REDIS_URL`, `MONGODB_URI`, …) are no longer passed to agent commands and MCP servers.
 
+### Changed
+- Faster start: the UI is minified and split. The terminal (xterm.js) and Settings load when first opened; the code loaded at start went from about 1.4 MB to 0.46 MB.
+- `docs/` keeps the living documents; finished audit and gate reports moved to `docs/archive/`, and `GATE4L_DESIGN_SYSTEM.md` is now `DESIGN_SYSTEM.md`.
+
 ### Fixed
+- An unclosed CSS rule from the 0.4.0 merge made the browser treat the MCP settings styles as nested rules, so the connection cards lost their layout.
 - The explorer reloads by itself after the agent writes, edits or deletes files.
 - Deleting a session shows an error when it fails instead of failing silently.
 - MCP settings: environment and argument fields keep what you type (a line without `=` yet, or a new empty line, is no longer removed as you type).

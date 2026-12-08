@@ -9,7 +9,7 @@ import type { McpServerConfig, McpServerStatus, McpToolInfo, McpTransport, Permi
 import { checkMcpUrl } from "../../shared/mcpRemote";
 import { scrubbedEnv } from "../childEnv";
 import { tm } from "../i18n";
-import { KingOAuthProvider, hasStoredTokens, startLoopback, type LoopbackListener, type OAuthStore } from "./oauth";
+import { KingOAuthProvider, hasStoredTokens, startLoopback, type LoopbackListener, type OAuthStore, type StaticOAuthClient } from "./oauth";
 
 interface RawTool {
   name: string;
@@ -48,13 +48,22 @@ export function qualifyToolName(serverId: string, toolName: string): string {
   return `${full.slice(0, 55)}_${hash}`;
 }
 
+function staticClientOf(c: McpServerConfig): StaticOAuthClient | undefined {
+  if (!c.oauthClientId) return undefined;
+  return {
+    clientId: c.oauthClientId,
+    ...(c.oauthClientSecret ? { clientSecret: c.oauthClientSecret } : {}),
+    ...(c.oauthScope ? { scope: c.oauthScope } : {}),
+  };
+}
+
 function transportOf(c: McpServerConfig): McpTransport {
   return c.transport === "http" ? "http" : "stdio";
 }
 
 function fingerprint(c: McpServerConfig): string {
   return transportOf(c) === "http"
-    ? JSON.stringify(["http", c.url ?? "", c.headers ?? {}, c.oauth !== false])
+    ? JSON.stringify(["http", c.url ?? "", c.headers ?? {}, c.oauth !== false, c.oauthClientId ?? "", c.oauthClientSecret ?? "", c.oauthScope ?? "", c.oauthCallbackPort ?? 0])
     : JSON.stringify([c.command, c.args, c.env ?? {}]);
 }
 
@@ -266,7 +275,7 @@ export class McpManager {
     const authProvider =
       provider ??
       (this.oauthEnabled(cfg) && store && hasStoredTokens(store, cfg.id, url.url)
-        ? new KingOAuthProvider(cfg.id, url.url, store, `KingAgent ${this.clientVersion}`)
+        ? new KingOAuthProvider(cfg.id, url.url, store, `KingAgent ${this.clientVersion}`, undefined, undefined, staticClientOf(cfg))
         : undefined);
     const requestInit: RequestInit = { headers: { ...(cfg.headers ?? {}) } };
     const attempt = async (make: () => Transport): Promise<Client> => {
@@ -333,17 +342,24 @@ export class McpManager {
     this.signIns.get(id)?.close();
 
     const stored = store.load(id);
-    const previousPort = stored?.serverUrl === url.url ? stored.port : undefined;
+    const fixedPort = conn.config.oauthCallbackPort;
+    const previousPort = fixedPort ?? (stored?.serverUrl === url.url ? stored.port : undefined);
     let provider!: KingOAuthProvider;
-    const listener = await startLoopback(() => provider.expectedState(), previousPort ?? 0);
+    const listener = await startLoopback(() => provider.expectedState(), previousPort ?? 0, undefined, fixedPort !== undefined);
     this.signIns.set(id, listener);
     try {
       if (previousPort !== undefined && listener.port !== previousPort && stored) {
         // The registered redirect port is taken: register this client again for the new one.
         store.save(id, { ...stored, client: undefined, port: undefined });
       }
-      provider = new KingOAuthProvider(id, url.url, store, `KingAgent ${this.clientVersion}`, listener.port, (u) =>
-        this.options.openExternal?.(u.toString()),
+      provider = new KingOAuthProvider(
+        id,
+        url.url,
+        store,
+        `KingAgent ${this.clientVersion}`,
+        listener.port,
+        (u) => this.options.openExternal?.(u.toString()),
+        staticClientOf(conn.config),
       );
       conn.state = "needs-auth";
       conn.error = tm("main.mcp.signingIn");

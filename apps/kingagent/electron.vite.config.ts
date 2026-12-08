@@ -21,6 +21,8 @@ export default defineConfig({
   renderer: {
     root: resolve(__dirname, "src/renderer"),
     build: {
+      // Minified: the UI bundle was ~1.4 MB of readable JavaScript, parsed at every start.
+      minify: true,
       rollupOptions: {
         input: {
           index: resolve(__dirname, "src/renderer/index.html"),

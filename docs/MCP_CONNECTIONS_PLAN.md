@@ -29,7 +29,9 @@ Today KingAgent only starts **local** MCP servers (stdio). Almost every app conn
 - Tokens and client registration stored encrypted; refresh handled by the SDK.
 - Server state `needs-auth` → **Sign in** button; **Sign out** forgets the tokens.
 
-## Phase D — Connections gallery
+## Phase D — Integrations (originally "Connections gallery")
+
+Updated 2026-12-08: the screen follows the familiar *Integrations* layout (search, Custom MCP, Connected bar, Popular / Developer tools / Design / More apps) and adds Gmail, Google Drive, Google Calendar and Slack through the user's own OAuth client, plus Sentry, Supabase, Vercel, PostHog and GitLab. The table below is the first set.
 Ready cards in Settings → MCP → **Connections**. One click fills the server; the user signs in or pastes a token.
 
 | Connector | URL | Sign-in |

@@ -1,14 +1,15 @@
 // Settings → MCP servers: your servers (local programs and remote URLs), ready
 // connections to apps, and the MCP Registry browser.
 import { useEffect, useMemo, useState } from "react";
-import type { McpServerConfig, Settings } from "../../shared/types";
+import type { McpServerConfig, McpServerStatus, Settings } from "../../shared/types";
 import type { MessageKey } from "../../shared/i18n";
-import { CONNECTORS, serverFromConnector, type Connector } from "../../shared/connectors";
+import { CONNECTORS, CONNECTOR_CATEGORIES, connectorReady, serverFromConnector, type Connector, type ConnectorInput } from "../../shared/connectors";
 import { checkMcpUrl, formatHeaderLines, parseHeaderLines } from "../../shared/mcpRemote";
 import { DEFAULT_MCP_REGISTRY_URL, serverIdFor, type RegistryEntry, type RegistryInstall } from "../../shared/mcpRegistry";
 import { errorText, king } from "./api";
 import { Icon } from "./brand";
 import { useT } from "./i18n";
+import { stateDot } from "./mcp";
 
 type View = "servers" | "connections" | "registry";
 
@@ -25,21 +26,48 @@ function addServer(setDraft: Props["setDraft"], server: McpServerConfig) {
 
 export function McpSettingsPane({ draft, setDraft, serverId, setServerId }: Props) {
   const { t } = useT();
-  const [view, setView] = useState<View>("servers");
+  const [view, setView] = useState<View>("connections");
   const [added, setAdded] = useState<string | null>(null);
+  /** Text typed in the Integrations search, carried to the Registry when the user goes there. */
+  const [registryQuery, setRegistryQuery] = useState("");
   const ids = draft.mcpServers.map((s) => s.id);
 
-  const onAdded = (server: McpServerConfig) => {
+  /** Registry installs open the new server for review; integrations stay on their list. */
+  const onAdded = (server: McpServerConfig, open = true) => {
     addServer(setDraft, server);
-    setServerId(server.id);
     setAdded(server.name);
+    if (open) {
+      setServerId(server.id);
+      setView("servers");
+    }
+  };
+  const manage = (id: string) => {
+    setServerId(id);
+    setAdded(null);
     setView("servers");
+  };
+  const customMcp = () => {
+    const id = `server-${Date.now().toString(36)}`;
+    addServer(setDraft, {
+      id,
+      name: t("settings.mcp.newName"),
+      transport: "http",
+      url: "",
+      oauth: true,
+      command: "",
+      args: [],
+      enabled: false,
+      disabledTools: [],
+      toolPermissions: {},
+      startupTimeoutMs: 60_000,
+    });
+    manage(id);
   };
 
   return (
     <>
       <div className="segmented mb-14" role="tablist">
-        {(["servers", "connections", "registry"] as View[]).map((v) => (
+        {(["connections", "servers", "registry"] as View[]).map((v) => (
           <button key={v} role="tab" aria-selected={view === v} className={view === v ? "active" : ""} onClick={() => setView(v)}>
             {t(`settings.mcp.view.${v}` as MessageKey)}
           </button>
@@ -55,8 +83,21 @@ export function McpSettingsPane({ draft, setDraft, serverId, setServerId }: Prop
           dismissAdded={() => setAdded(null)}
         />
       )}
-      {view === "connections" && <ConnectionsView draft={draft} ids={ids} onAdded={onAdded} />}
-      {view === "registry" && <RegistryView draft={draft} setDraft={setDraft} ids={ids} onAdded={onAdded} />}
+      {view === "connections" && (
+        <IntegrationsView
+          draft={draft}
+          ids={ids}
+          added={added}
+          onAdded={(s) => onAdded(s, false)}
+          onManage={manage}
+          onCustom={customMcp}
+          onRegistry={(q) => {
+            setRegistryQuery(q);
+            setView("registry");
+          }}
+        />
+      )}
+      {view === "registry" && <RegistryView draft={draft} setDraft={setDraft} ids={ids} onAdded={(s) => onAdded(s)} initialQuery={registryQuery} />}
     </>
   );
 }
@@ -334,92 +375,237 @@ function ServersView({
   );
 }
 
-/* ---------- connections ---------- */
+/* ---------- integrations ---------- */
 
-function ConnectionsView({ draft, ids, onAdded }: { draft: Settings; ids: string[]; onAdded: (s: McpServerConfig) => void }) {
-  const { t } = useT();
+function IntegrationTile({ c, size = 40 }: { c: Connector; size?: number }) {
   return (
-    <>
-      <p className="faint mt-0 fs-sm">
-        {t("settings.mcp.connectionsIntro")}
-      </p>
-      <div className="connector-grid">
-        {CONNECTORS.map((c) => (
-          <ConnectorCard key={c.id} connector={c} existing={draft.mcpServers.find((s) => s.source?.kind === "connector" && s.source.id === c.id)} ids={ids} onAdded={onAdded} />
-        ))}
-      </div>
-    </>
+    <span className="integration-tile" style={{ background: c.tint, width: size, height: size, fontSize: size * (c.mark.length > 1 ? 0.34 : 0.44) }} aria-hidden="true">
+      {c.mark}
+    </span>
   );
 }
 
-function ConnectorCard({
-  connector: c,
+function IntegrationsView({
+  draft,
+  ids,
+  added,
+  onAdded,
+  onManage,
+  onCustom,
+  onRegistry,
+}: {
+  draft: Settings;
+  ids: string[];
+  added: string | null;
+  onAdded: (s: McpServerConfig) => void;
+  onManage: (id: string) => void;
+  onCustom: () => void;
+  onRegistry: (query: string) => void;
+}) {
+  const { t } = useT();
+  const [query, setQuery] = useState("");
+  const [showConnected, setShowConnected] = useState(false);
+  const [status, setStatus] = useState<McpServerStatus[]>([]);
+  useEffect(() => {
+    void king.mcp
+      .status()
+      .then(setStatus)
+      .catch(() => {});
+    return king.on("mcp:status", setStatus);
+  }, []);
+
+  const connected = draft.mcpServers.filter((s) => s.source?.kind === "connector" || (s.transport === "http" && !s.builtin));
+  const byConnector = (c: Connector) => draft.mcpServers.find((s) => s.source?.kind === "connector" && s.source.id === c.id);
+  const q = query.trim().toLowerCase();
+  const matches = (c: Connector) => !q || `${c.name} ${t(c.descKey as MessageKey)} ${(c.apps ?? []).join(" ")}`.toLowerCase().includes(q);
+  const sections = CONNECTOR_CATEGORIES.map((cat) => ({
+    cat,
+    // A connector listed in several sections is shown once while searching.
+    items: CONNECTORS.filter((c) => c.categories.includes(cat) && matches(c) && (!q || c.categories[0] === cat)),
+  })).filter((x) => x.items.length > 0);
+
+  return (
+    <div className="integrations">
+      <div className="integrations-head">
+        <div className="integrations-search">
+          <Icon name="search" size={15} className="faint" />
+          <input
+            type="text"
+            inputMode="search"
+            placeholder={t("settings.mcp.exploreIntegrations")}
+            aria-label={t("settings.mcp.exploreIntegrations")}
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => e.key === "Enter" && sections.length === 0 && query.trim() && onRegistry(query.trim())}
+          />
+        </div>
+        <button className="btn" onClick={onCustom} title={t("settings.mcp.customMcpHint")}>
+          {t("settings.mcp.customMcp")}
+        </button>
+      </div>
+
+      {added && (
+        <div className="notice mb-12" role="status">
+          {t("settings.mcp.addedNotice", { name: added })}
+        </div>
+      )}
+
+      <div className="connected-bar">
+        <button className="connected-toggle" aria-expanded={showConnected} onClick={() => setShowConnected((v) => !v)} disabled={connected.length === 0}>
+          <span className="fw-600">{t("settings.mcp.connected")}</span>
+          <span className="faint">{connected.length}</span>
+          <span className="spacer" />
+          <span className="connected-marks">
+            {connected.slice(0, 8).map((s) => {
+              const c = CONNECTORS.find((x) => x.id === s.source?.id);
+              return c ? <IntegrationTile key={s.id} c={c} size={30} /> : (
+                <span key={s.id} className="integration-tile generic" style={{ width: 30, height: 30 }} aria-hidden="true">
+                  <Icon name="globe" size={14} />
+                </span>
+              );
+            })}
+          </span>
+          {connected.length > 0 && <Icon name="chevron-down" size={16} className={`faint chev-down ${showConnected ? "open" : ""}`} />}
+        </button>
+        {showConnected && (
+          <div className="connected-list">
+            {connected.map((s) => {
+              const st = status.find((x) => x.id === s.id);
+              return (
+                <div key={s.id} className="connected-item">
+                  <span className={`dot ${stateDot(st?.state ?? (s.enabled ? "connecting" : "disabled"))}`} />
+                  <span className="grow truncate">{s.name}</span>
+                  <span className="faint fs-xs">
+                    {st ? t(`common.status.${st.state}` as MessageKey) : s.enabled ? t("settings.mcp.unsaved") : t("common.status.disabled")}
+                  </span>
+                  <button className="btn ghost sm" onClick={() => onManage(s.id)}>
+                    {t("settings.mcp.manage")}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {sections.map(({ cat, items }) => (
+        <section key={cat} className="integration-section">
+          <h3 className="integration-heading">{t(`connectors.cat.${cat}` as MessageKey)}</h3>
+          <div className="integration-grid">
+            {items.map((c) => (
+              <IntegrationRow key={`${cat}:${c.id}`} c={c} existing={byConnector(c)} ids={ids} onAdded={onAdded} onManage={onManage} />
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {q && (
+        <div className="integrations-more">
+          <span className="faint">{sections.length === 0 ? t("settings.mcp.noIntegration", { q: query.trim() }) : t("settings.mcp.notListed")}</span>
+          <button className="btn sm" onClick={() => onRegistry(query.trim())}>
+            <Icon name="search" size={13} /> {t("settings.mcp.searchRegistryFor", { q: query.trim() })}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function IntegrationRow({
+  c,
   existing,
   ids,
   onAdded,
+  onManage,
 }: {
-  connector: Connector;
+  c: Connector;
   existing: McpServerConfig | undefined;
   ids: string[];
   onAdded: (s: McpServerConfig) => void;
+  onManage: (id: string) => void;
 }) {
   const { t } = useT();
-  const [value, setValue] = useState("");
-  const needsValue = c.auth !== "oauth";
-  const urlOk = c.auth !== "url" || checkMcpUrl(value).ok;
+  const [open, setOpen] = useState(false);
+  const [v, setV] = useState<ConnectorInput>({});
+  const needsInput = c.auth !== "oauth";
+  const ready = connectorReady(c, v) && (c.auth !== "url" || checkMcpUrl(v.url).ok);
+  const add = () => {
+    onAdded(serverFromConnector(c, serverIdFor(c.id, ids), v));
+    setOpen(false);
+    setV({});
+  };
+  const field = (key: keyof ConnectorInput, label: string, type: "text" | "password" | "url", placeholder?: string) => (
+    <label className="field">
+      {label}
+      <input
+        type={type}
+        className="mono"
+        dir="ltr"
+        autoComplete="off"
+        spellCheck={false}
+        placeholder={placeholder}
+        value={v[key] ?? ""}
+        onChange={(e) => setV((x) => ({ ...x, [key]: e.target.value }))}
+        onKeyDown={(e) => e.key === "Enter" && ready && add()}
+      />
+    </label>
+  );
   return (
-    <div className="card connector-card">
-      <div className="row">
-        <b>{c.name}</b>
-        <span className="spacer" />
-        <span className="chip">{t(`settings.mcp.auth.${c.auth}` as MessageKey)}</span>
-      </div>
-      <div className="faint" style={{ fontSize: 12.5, margin: "6px 0" }}>
-        {t(c.descKey as MessageKey)}
-      </div>
-      {c.apps && (
-        <div className="row wrap gap-4 mb-6">
-          {c.apps.map((a) => (
-            <span key={a} className="chip gold" dir="ltr">
-              {a}
-            </span>
-          ))}
+    <div className={`integration-row ${open ? "open" : ""}`}>
+      <div className="integration-main">
+        <IntegrationTile c={c} />
+        <div className="integration-text">
+          <div className="integration-name">{c.name}</div>
+          <div className="integration-desc">{t(c.descKey as MessageKey)}</div>
         </div>
-      )}
-      {existing ? (
-        <div className="faint fs-xs">
-          <Icon name="check" size={12} /> {t("settings.mcp.alreadyAdded")}
-        </div>
-      ) : (
-        <>
-          {needsValue && (
-            <input
-              type={c.auth === "token" ? "password" : "url"}
-              className="mono mb-6"
-              dir="ltr"
-              autoComplete="off"
-              placeholder={c.placeholder}
-              aria-label={t(c.auth === "token" ? "settings.mcp.tokenFor" : "settings.mcp.urlFor", { name: c.name })}
-              value={value}
-              onChange={(e) => setValue(e.target.value)}
-            />
+        {existing ? (
+          <button className="integration-action done" onClick={() => onManage(existing.id)} title={t("settings.mcp.manage")} aria-label={`${t("settings.mcp.manage")} ${c.name}`}>
+            <Icon name="check" size={18} />
+          </button>
+        ) : (
+          <button
+            className="integration-action"
+            aria-expanded={needsInput ? open : undefined}
+            title={t("settings.mcp.connect")}
+            aria-label={`${t("settings.mcp.connect")} ${c.name}`}
+            onClick={() => (needsInput ? setOpen((o) => !o) : add())}
+          >
+            <Icon name={open ? "close" : "plus"} size={18} />
+          </button>
+        )}
+      </div>
+      {open && !existing && (
+        <div className="integration-setup">
+          {c.apps && (
+            <div className="row wrap gap-4 mb-8">
+              {c.apps.map((a) => (
+                <span key={a} className="chip gold" dir="ltr">
+                  {a}
+                </span>
+              ))}
+            </div>
+          )}
+          {c.hintKey && <div className="faint fs-xs mb-8">{t(c.hintKey as MessageKey, { port: String(c.callbackPort ?? "") })}</div>}
+          {c.auth === "token" && field("token", t("settings.mcp.tokenFor", { name: c.name }), "password", c.placeholder)}
+          {c.auth === "url" && field("url", t("settings.mcp.urlFor", { name: c.name }), "url", c.placeholder)}
+          {c.auth === "oauth-client" && (
+            <div className="grid-2">
+              {field("clientId", t("settings.mcp.clientId"), "text")}
+              {field("clientSecret", t("settings.mcp.clientSecret"), "password")}
+            </div>
           )}
           <div className="row">
             {c.helpUrl && (
               <button className="btn ghost sm" onClick={() => void king.app.openExternal(c.helpUrl!)}>
-                {t(c.auth === "token" ? "settings.mcp.getToken" : "settings.mcp.docs")}
+                {t(c.auth === "token" ? "settings.mcp.getToken" : c.auth === "oauth-client" ? "settings.mcp.setupGuide" : "settings.mcp.docs")}
               </button>
             )}
             <span className="spacer" />
-            <button
-              className="btn primary sm"
-              disabled={(needsValue && !value.trim()) || !urlOk}
-              onClick={() => onAdded(serverFromConnector(c, serverIdFor(c.id, ids), value))}
-            >
+            <button className="btn primary sm" disabled={!ready} onClick={add}>
               <Icon name="plus" size={13} /> {t("settings.mcp.connect")}
             </button>
           </div>
-        </>
+        </div>
       )}
     </div>
   );
@@ -432,14 +618,16 @@ function RegistryView({
   setDraft,
   ids,
   onAdded,
+  initialQuery = "",
 }: {
   draft: Settings;
   setDraft: Props["setDraft"];
   ids: string[];
   onAdded: (s: McpServerConfig) => void;
+  initialQuery?: string;
 }) {
   const { t } = useT();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [entries, setEntries] = useState<RegistryEntry[] | null>(null);
   const [cursor, setCursor] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
@@ -459,6 +647,10 @@ function RegistryView({
       setBusy(false);
     }
   };
+
+  useEffect(() => {
+    if (initialQuery) void search();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <>

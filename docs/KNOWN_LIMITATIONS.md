@@ -64,8 +64,9 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 
 ## MCP connections (0.4.0)
 
-- **Not yet exercised on Windows or against the real vendors.** Remote servers, OAuth sign-in and the registry are covered by automated tests against local test servers (including a full OAuth flow). Notion, Linear, Figma, Canva, GitHub and Composio have not been signed in to from KingAgent yet.
-- **OAuth needs dynamic client registration.** A server whose authorization server does not offer it cannot be signed in to from KingAgent; use a token in *Headers* instead (this is why the GitHub card asks for a personal access token).
+- **Not yet exercised against the real vendors.** Remote servers, both OAuth flows (dynamic registration and your own client) and the registry are covered by automated tests against local test servers; CI runs them on Windows. No integration has been signed in to from KingAgent yet.
+- **Servers without dynamic client registration** need your own OAuth client: Google Workspace (Gmail, Drive, Calendar) and Slack. For Google, create an OAuth client of type *Desktop app* in a Google Cloud project with the product's MCP API enabled; Google's guide describes *Web application* clients for Claude and Antigravity, so the Desktop-app route is not yet tried from KingAgent. For Slack, create a Slack app with MCP enabled and register `http://127.0.0.1:3118/callback`; whether Slack accepts a loopback `http` redirect for your app is not verified. GitHub's server takes a personal access token instead.
+- **Integration icons** are coloured monograms, not the vendors' logos.
 - **Composio:** the card takes the MCP URL from your Composio dashboard. If your Composio setup needs an API key header as well, add it under *Headers* in the server's settings.
 - **Registry entries** that need values (keys, paths, URL variables) are added with empty placeholders; fill them in before enabling. NuGet and MCPB packages cannot be installed automatically. Docker entries need Docker Desktop.
 - **Sign-in port:** the loopback port registered with a server is reused; if it is busy, KingAgent registers again with a new port.

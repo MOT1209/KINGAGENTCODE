@@ -15,6 +15,12 @@ updates:
       # Pinned on purpose (see docs/SECURITY_REVIEW.md §7): updated by hand after REA testing.
       - dependency-name: rea-agents
       - dependency-name: "@lydell/node-pty"
+      # Major 8 breaks the ACP agents; major 7 is what patch-bundled-deps.mjs copies into rea-agents.
+      - dependency-name: cross-spawn
+        update-types: ["version-update:semver-major"]
+      # Must match the Node major of the bundled Electron (Electron 45: Node 24).
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

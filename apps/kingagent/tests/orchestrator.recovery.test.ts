@@ -57,7 +57,7 @@ class FakeRunner implements AgentRunner {
 
 const dirs: string[] = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 });
 
 function world() {
@@ -66,6 +66,7 @@ function world() {
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "core.autocrlf", "false"); // Windows runners default to CRLF; the tests compare exact bytes
   fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
   fs.writeFileSync(path.join(repo, "b.txt"), "two\n");
   git(repo, "add", "-A");

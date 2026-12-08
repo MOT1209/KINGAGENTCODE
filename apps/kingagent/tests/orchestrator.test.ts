@@ -407,6 +407,7 @@ describe("WorktreeManager (real git)", () => {
     const repo = path.join(root, "repo");
     fs.mkdirSync(repo);
     git(repo, "init", "-q", "-b", "main");
+    git(repo, "config", "core.autocrlf", "false"); // Windows runners default to CRLF; the tests compare exact bytes
     fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
     git(repo, "add", "-A");
     git(repo, "commit", "-q", "-m", "init");
@@ -436,7 +437,7 @@ describe("WorktreeManager (real git)", () => {
       expect(fs.existsSync(a.path)).toBe(false);
       expect(await mgr.listAgentBranches()).toEqual([]);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     }
   });
   it("rejects unsafe ids and a bad base", async () => {
@@ -446,7 +447,7 @@ describe("WorktreeManager (real git)", () => {
       await expect(mgr.create("r", "a/b")).rejects.toThrow(/Invalid/);
       await expect(mgr.create("r", "a", "no-such-ref")).rejects.toThrow(/Cannot resolve/);
     } finally {
-      fs.rmSync(root, { recursive: true, force: true });
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     }
   });
 });

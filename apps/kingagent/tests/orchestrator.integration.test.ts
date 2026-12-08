@@ -9,7 +9,7 @@ import { WorktreeManager } from "../src/main/orchestrator/worktrees";
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
 const dirs: string[] = [];
 afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true });
+  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 });
 
 async function setup(over: Partial<IntegratorDeps> = {}) {
@@ -18,6 +18,7 @@ async function setup(over: Partial<IntegratorDeps> = {}) {
   const repo = path.join(root, "repo");
   fs.mkdirSync(repo);
   git(repo, "init", "-q", "-b", "main");
+  git(repo, "config", "core.autocrlf", "false"); // Windows runners default to CRLF; the tests compare exact bytes
   fs.writeFileSync(path.join(repo, "a.txt"), "one\n");
   fs.writeFileSync(path.join(repo, "b.txt"), "two\n");
   git(repo, "add", "-A");

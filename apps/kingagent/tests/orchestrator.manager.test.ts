@@ -68,10 +68,11 @@ beforeEach(() => {
   fs.mkdirSync(path.join(project, "src"), { recursive: true });
   fs.writeFileSync(path.join(project, "src", "greet.js"), 'module.exports = () => "Hello";\n');
   git(project, "init", "-q", "-b", "main");
+  git(project, "config", "core.autocrlf", "false"); // Windows runners default to CRLF; the tests compare exact bytes
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "init");
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }));
 
 function setup(decide: (req: ApprovalRequest) => boolean, agents: Record<string, unknown> = {}) {
   const settings: Settings = defaultSettings();

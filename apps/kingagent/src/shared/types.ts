@@ -72,12 +72,26 @@ export interface ToolPermissions {
   git: PermissionMode;
 }
 
+/** How KingAgent reaches an MCP server: a local process (stdio) or a remote URL (Streamable HTTP, SSE fallback). */
+export type McpTransport = "stdio" | "http";
+
 export interface McpServerConfig {
   id: string;
   name: string;
+  /** Missing means "stdio" (settings saved before 0.4.0). */
+  transport?: McpTransport;
+  /** stdio: the program to start. Unused for "http". */
   command: string;
   args: string[];
   env?: Record<string, string>;
+  /** http: the server's MCP endpoint (https://, or http:// on this computer only). */
+  url?: string;
+  /** http: request headers such as `Authorization: Bearer …`; stored encrypted like `env`. */
+  headers?: Record<string, string>;
+  /** http: sign in with OAuth when the server asks for it. */
+  oauth?: boolean;
+  /** Where this server came from (a connection card or the MCP Registry), shown in Settings. */
+  source?: { kind: "connector" | "registry"; id: string; version?: string };
   enabled: boolean;
   builtin?: boolean;
   disabledTools: string[];
@@ -100,6 +114,8 @@ export interface Settings {
   providers: ProviderConfig[];
   permissions: ToolPermissions;
   mcpServers: McpServerConfig[];
+  /** MCP Registry to browse (the official one when missing); any registry with the same API works. */
+  mcpRegistryUrl?: string;
   /** Filled in by the main process: MCP environment values are stored encrypted (OS encryption available). */
   mcpEnvEncrypted?: boolean;
   recentProjects: string[];
@@ -233,7 +249,8 @@ export interface ToolLogEntry {
   durationMs: number;
 }
 
-export type McpServerState = "disabled" | "connecting" | "connected" | "error";
+/** "needs-auth": a remote server asked for OAuth sign-in; the user starts it from the MCP panel. */
+export type McpServerState = "disabled" | "connecting" | "connected" | "error" | "needs-auth";
 
 export interface McpToolInfo {
   name: string;
@@ -250,6 +267,9 @@ export interface McpServerStatus {
   error?: string;
   tools: McpToolInfo[];
   stderrTail: string[];
+  transport: McpTransport;
+  /** http + OAuth: tokens are stored for this server. */
+  signedIn?: boolean;
 }
 
 export interface AppInfo {

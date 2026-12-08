@@ -4,7 +4,8 @@
  * user's environment are removed so an approved command or a third-party MCP
  * server cannot read them by accident: AI-provider keys, and any variable whose
  * name says it holds a secret (`*_TOKEN`, `*_SECRET`, `*_PASSWORD`, `*_API_KEY`,
- * cloud credentials such as `AWS_SECRET_ACCESS_KEY`, …). Values set explicitly
+ * cloud credentials such as `AWS_SECRET_ACCESS_KEY`, connection strings such as
+ * `DATABASE_URL`, …). Values set explicitly
  * for an MCP server in Settings are added back by the caller.
  *
  * To pass one of these to agent commands on purpose, list its name in
@@ -20,6 +21,12 @@ const PROVIDER_SECRET = new RegExp(`^(?:${PROVIDER_PREFIX})(?:_[A-Z0-9]+)*_(?:AP
 
 /** Any variable whose name ends in a credential word, e.g. GH_TOKEN, NPM_TOKEN, DB_PASSWORD, AZURE_API_KEY. */
 const GENERIC_SECRET = /(?:^|_)(?:TOKEN|SECRET|SECRETS|PASSWORD|PASSWD|PASSPHRASE|CREDENTIALS?|API_?KEY|ACCESS_KEY|PRIVATE_KEY|SECRET_KEY)$/i;
+
+/**
+ * Connection strings usually carry a password inside the URL
+ * (postgres://user:pass@host/db): DATABASE_URL, SENTRY_DSN, AZURE_STORAGE_CONNECTION_STRING, …
+ */
+const CONNECTION_STRING = /(?:^|_)(?:DATABASE_URL|DB_URL|DSN|CONNECTION_STRING|CONN_STR|(?:MONGO(?:DB)?|REDIS|POSTGRES(?:QL)?|PG|MYSQL|AMQP|RABBITMQ)_(?:URL|URI))$/i;
 
 /** Credentials whose names do not end in one of the words above. */
 const KNOWN_SECRETS = new Set([
@@ -40,7 +47,7 @@ export function isProviderSecretName(name: string): boolean {
 
 /** True for a variable that holds (or points to) a credential; it is not passed to child processes. */
 export function isSecretName(name: string): boolean {
-  return isProviderSecretName(name) || KNOWN_SECRETS.has(name.toUpperCase()) || GENERIC_SECRET.test(name);
+  return isProviderSecretName(name) || KNOWN_SECRETS.has(name.toUpperCase()) || GENERIC_SECRET.test(name) || CONNECTION_STRING.test(name);
 }
 
 /** Names the user let through with KINGAGENT_ENV_ALLOW (comma-separated, case-insensitive). */

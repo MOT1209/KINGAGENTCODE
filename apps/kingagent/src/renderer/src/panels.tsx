@@ -87,10 +87,22 @@ function TreeNode({
   );
 }
 
-export function ExplorerPanel({ projectName, selected, onOpen }: { projectName: string; selected: string | null; onOpen: (path: string, line?: number) => void }) {
+export function ExplorerPanel({
+  projectName,
+  selected,
+  onOpen,
+  externalVersion = 0,
+}: {
+  projectName: string;
+  selected: string | null;
+  onOpen: (path: string, line?: number) => void;
+  /** Changes when the agent may have changed files; the tree reloads its open folders. */
+  externalVersion?: number;
+}) {
   const { t } = useT();
   const [entries, setEntries] = useState<DirEntry[]>([]);
-  const [refreshKey, setRefreshKey] = useState(0);
+  const [manualKey, setRefreshKey] = useState(0);
+  const refreshKey = manualKey + externalVersion;
   const [query, setQuery] = useState("");
   const [hits, setHits] = useState<Array<{ path: string; line: number; text: string }> | null>(null);
   const [searching, setSearching] = useState(false);

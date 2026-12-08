@@ -68,6 +68,9 @@ function applyEvent(record: SessionRecord, ev: AgentEvent): SessionRecord {
   return record;
 }
 
+/** Built-in agent tools that can change files on disk. */
+const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "run_command"]);
+
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [info, setInfo] = useState<AppInfo | null>(null);
@@ -84,6 +87,8 @@ export function App() {
   const [git, setGit] = useState<GitStatus | null>(null);
   const [mcp, setMcp] = useState<McpServerStatus[]>([]);
   const [logs, setLogs] = useState<ToolLogEntry[]>([]);
+  /** Bumped when files may have changed outside the explorer (agent tools), so it reloads. */
+  const [fsVersion, setFsVersion] = useState(0);
   const [approvals, setApprovals] = useState<ApprovalRequest[]>([]);
   const [dialog, setDialog] = useState<"settings" | "about" | null>(null);
   const [settingsTab, setSettingsTab] = useState<SettingsTab | undefined>(undefined);
@@ -120,7 +125,11 @@ export function App() {
     });
     const offs = [
       king.on("mcp:status", setMcp),
-      king.on("log:entry", (e) => setLogs((l) => [...l.slice(-499), e])),
+      king.on("log:entry", (e) => {
+        setLogs((l) => [...l.slice(-499), e]);
+        // A tool may have created, changed or deleted files: the explorer reloads what is open.
+        if (e.ok && (FILE_CHANGING_TOOLS.has(e.tool) || e.source !== "builtin")) setFsVersion((v) => v + 1);
+      }),
       king.on("approval:request", (req) => {
         setApprovals((q) => (q.some((r) => r.id === req.id) ? q : [...q, req]));
         setStatus("awaiting-approval");
@@ -142,6 +151,7 @@ export function App() {
             return n;
           });
           void refreshGit();
+          setFsVersion((v) => v + 1);
           void king.sessions.list().then(setSessions);
         }
       }),
@@ -549,7 +559,7 @@ export function App() {
   const sidePanel = (() => {
     switch (side) {
       case "explorer":
-        return <ExplorerPanel projectName={project.summary.name} selected={tab.kind === "file" ? tab.file.path : null} onOpen={(p) => void openFile(p)} />;
+        return <ExplorerPanel projectName={project.summary.name} selected={tab.kind === "file" ? tab.file.path : null} onOpen={(p) => void openFile(p)} externalVersion={fsVersion} />;
       case "sessions":
         return (
           <SessionsPanel
@@ -558,9 +568,13 @@ export function App() {
             onOpen={(id) => void openSession(id)}
             onNew={() => void newSession()}
             onDelete={async (id) => {
-              await king.sessions.delete(id);
-              if (session?.id === id) setSession(null);
-              setSessions(await king.sessions.list());
+              try {
+                await king.sessions.delete(id);
+                if (session?.id === id) setSession(null);
+              } catch (e) {
+                notify(errorText(e), true);
+              }
+              setSessions(await king.sessions.list().catch(() => sessions));
             }}
           />
         );

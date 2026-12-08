@@ -2,7 +2,7 @@
 // permissions, MCP servers and About/updates.
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { UpdateStatus } from "../../shared/update";
-import type { AppInfo, McpServerConfig, PermissionMode, SessionMode, Settings, ToolPermissions } from "../../shared/types";
+import type { AppInfo, PermissionMode, SessionMode, Settings, ToolPermissions } from "../../shared/types";
 import { LANGS, LANG_NATIVE_NAME, resolveLang, translate, type MessageKey } from "../../shared/i18n";
 import { errorText, king } from "./api";
 import { Icon } from "./brand";
@@ -10,6 +10,7 @@ import { AboutContent } from "./dialogs";
 import { useT } from "./i18n";
 import { ProvidersPane } from "./providers";
 import { useFocusTrap } from "./layout";
+import { McpSettingsPane } from "./mcpSettings";
 
 export type SettingsTab = "general" | "providers" | "agent" | "permissions" | "mcp" | "about";
 type Tab = SettingsTab;
@@ -48,7 +49,12 @@ const TABS: TabDef[] = [
     keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.ask"],
     terms: "approval approve",
   },
-  { id: "mcp", icon: "plug", keywords: ["settings.mcp.add", "settings.mcp.command", "settings.mcp.timeout"], terms: "mcp rea server env" },
+  {
+    id: "mcp",
+    icon: "plug",
+    keywords: ["settings.mcp.addLocal", "settings.mcp.addRemote", "settings.mcp.command", "settings.mcp.timeout", "settings.mcp.view.connections", "settings.mcp.view.registry"],
+    terms: "mcp rea server env url oauth github notion linear figma canva composio gmail drive youtube registry connector اتصال إضافات",
+  },
   {
     id: "about",
     icon: "info",
@@ -129,9 +135,6 @@ export function SettingsDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  const server = draft.mcpServers.find((s) => s.id === serverId);
-  const setServer = (patch: Partial<McpServerConfig>) =>
-    setDraft((d) => ({ ...d, mcpServers: d.mcpServers.map((s) => (s.id === serverId ? { ...s, ...patch } : s)) }));
 
   const save = async () => {
     setSaving(true);
@@ -297,100 +300,7 @@ export function SettingsDialog({
               </>
             )}
 
-            {visible.length > 0 && tab === "mcp" && (
-              <>
-                <div className="row mb-12 wrap">
-                  {draft.mcpServers.map((s) => (
-                    <button key={s.id} className={`btn sm ${s.id === serverId ? "primary" : ""}`} onClick={() => setServerId(s.id)}>
-                      {s.name}
-                    </button>
-                  ))}
-                  <button
-                    className="btn sm"
-                    onClick={() => {
-                      const id = `server-${Date.now().toString(36)}`;
-                      setDraft((d) => ({
-                        ...d,
-                        mcpServers: [
-                          ...d.mcpServers,
-                          { id, name: t("settings.mcp.newName"), command: "npx", args: [], enabled: false, disabledTools: [], toolPermissions: {}, startupTimeoutMs: 60_000 },
-                        ],
-                      }));
-                      setServerId(id);
-                    }}
-                  >
-                    <Icon name="plus" size={13} /> {t("settings.mcp.add")}
-                  </button>
-                </div>
-                {server && (
-                  <>
-                    {server.builtin && (
-                      <div className="notice mb-12">
-                        {t("settings.mcp.builtin", { command: "kingagent:bundled-rea" })}
-                      </div>
-                    )}
-                    <div className="grid-2">
-                      <label className="field">
-                        {t("settings.mcp.name")}
-                        <input type="text" dir="auto" value={server.name} onChange={(e) => setServer({ name: e.target.value })} />
-                      </label>
-                      <label className="field">
-                        {t("settings.mcp.command")}
-                        <input type="text" className="mono" value={server.command} onChange={(e) => setServer({ command: e.target.value })} />
-                      </label>
-                    </div>
-                    <label className="field">
-                      {t("settings.mcp.args")}
-                      <textarea className="mono" rows={3} value={server.args.join("\n")} onChange={(e) => setServer({ args: e.target.value.split("\n").filter((a) => a !== "") })} />
-                    </label>
-                    <label className="field">
-                      {t(draft.mcpEnvEncrypted ? "settings.mcp.envEncrypted" : "settings.mcp.envPlain")}
-                      <textarea
-                        className="mono"
-                        rows={3}
-                        value={Object.entries(server.env ?? {})
-                          .map(([k, v]) => `${k}=${v}`)
-                          .join("\n")}
-                        onChange={(e) => {
-                          const env: Record<string, string> = {};
-                          for (const line of e.target.value.split("\n")) {
-                            const i = line.indexOf("=");
-                            if (i > 0) env[line.slice(0, i).trim()] = line.slice(i + 1);
-                          }
-                          setServer({ env });
-                        }}
-                      />
-                    </label>
-                    <div className="grid-2">
-                      <label className="field">
-                        {t("settings.mcp.timeout")}
-                        <input
-                          type="number"
-                          min={5}
-                          value={Math.round(server.startupTimeoutMs / 1000)}
-                          onChange={(e) => setServer({ startupTimeoutMs: Math.max(5, Number(e.target.value) || 60) * 1000 })}
-                        />
-                      </label>
-                      <label className="check mt-18">
-                        <input type="checkbox" checked={server.enabled} onChange={(e) => setServer({ enabled: e.target.checked })} />
-                        {t("common.enabled")}
-                      </label>
-                    </div>
-                    {!server.builtin && (
-                      <button
-                        className="btn danger sm"
-                        onClick={() => {
-                          setDraft((d) => ({ ...d, mcpServers: d.mcpServers.filter((s) => s.id !== server.id) }));
-                          setServerId(draft.mcpServers[0]?.id ?? null);
-                        }}
-                      >
-                        <Icon name="trash" size={13} /> {t("settings.mcp.remove")}
-                      </button>
-                    )}
-                  </>
-                )}
-              </>
-            )}
+            {visible.length > 0 && tab === "mcp" && <McpSettingsPane draft={draft} setDraft={setDraft} serverId={serverId} setServerId={setServerId} />}
 
             {visible.length > 0 && tab === "about" && <AboutContent info={info} update={update} onUpdate={onUpdate} />}
 

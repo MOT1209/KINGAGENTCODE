@@ -19,6 +19,7 @@ import type {
   ToolLogEntry,
 } from "../shared/types";
 import type { UpdateStatus } from "../shared/update";
+import type { AgentControl, AgentDashboard, AgentDetail } from "../shared/agents";
 import type { RegistrySearchResult } from "../shared/mcpRegistry";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
@@ -35,6 +36,7 @@ interface EventMap {
   "terminal:exit": [number, number];
   "menu:command": [string];
   "update:status": [UpdateStatus];
+  "agents:changed": [];
 }
 
 const api = {
@@ -102,6 +104,12 @@ const api = {
     cancel: (id: string) => invoke<void>("sessions:cancel", id),
     approvePlan: (id: string, mode: ExecutionMode, message: string) => invoke<void>("sessions:approvePlan", id, mode, message),
     rejectPlan: (id: string) => invoke<SessionRecord>("sessions:rejectPlan", id),
+  },
+  agents: {
+    dashboard: (sessionId: string) => invoke<AgentDashboard>("agents:dashboard", sessionId),
+    detail: (sessionId: string, agentId: string) => invoke<AgentDetail | undefined>("agents:detail", sessionId, agentId),
+    report: (sessionId: string) => invoke<unknown>("agents:report", sessionId),
+    control: (sessionId: string, action: AgentControl, agentId?: string) => invoke<{ ok: boolean; message: string }>("agents:control", sessionId, action, agentId),
   },
   approvals: {
     respond: (res: ApprovalResponse) => invoke<boolean>("approval:respond", res),

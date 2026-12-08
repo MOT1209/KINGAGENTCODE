@@ -15,7 +15,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import type { AgentEvent, ProviderConfig, SessionMode, Settings } from "../../shared/types";
-import { TASK_KINDS, effectiveSubagentCap, type AgentSettings, type TaskKind } from "../../shared/agents";
+import { TASK_KINDS, effectiveSubagentCap, type AgentControl, type AgentDashboard, type AgentDetail, type AgentEventView, type AgentSettings, type AgentView, type RunView, type TaskKind } from "../../shared/agents";
 import type { ChildSpec, TurnGate } from "../agent/manager";
 import type { DelegationHost } from "../agent/tools";
 import type { ToolSpec } from "../agent/providers/types";
@@ -37,7 +37,7 @@ export interface AgentRunner {
   send(id: string, text: string): Promise<void>;
   cancel(id: string): void;
   lastRun(id: string): { reason: string | undefined; text: string };
-  load(id: string): { mode: SessionMode; projectPath: string; usage?: { input: number; output: number }; transcript: Array<{ kind: string; text?: string }> };
+  load(id: string): { mode: SessionMode; projectPath: string; usage?: { input: number; output: number }; transcript: Array<{ kind: string; text?: string; name?: string; status?: string }> };
 }
 
 export type OrchestratorEventType =
@@ -52,6 +52,7 @@ export type OrchestratorEventType =
   | "conflict-detected"
   | "retry"
   | "recovered"
+  | "control"
   | "task-completed"
   | "task-failed"
   | "integration"
@@ -119,6 +120,8 @@ export interface OrchestratorDeps {
     runCommand: (sessionId: string, command: string, cwd: string, signal: AbortSignal) => Promise<{ status: "ok" | "error" | "denied"; content: string }>;
   };
   onEvent?: (e: OrchestratorEvent) => void;
+  /** Something about a run changed (the dashboard should refresh). Called often: keep it cheap. */
+  onChange?: (mainSessionId: string) => void;
   /** Where run state is kept so it survives a restart. Without it nothing is persisted. */
   runsDir?: string;
   /** Tests inject a clock and a scheduler sleep. */
@@ -162,6 +165,8 @@ interface Run {
   integrator?: Integrator;
   /** Integrations and rollbacks of one run never overlap. */
   integrationLock: Promise<unknown>;
+  /** User pressed Pause: no new agent is started until Resume. Running agents are not interrupted. */
+  paused: boolean;
 }
 
 const MAX_EVENTS = 2000;
@@ -288,6 +293,135 @@ export class Orchestrator {
     if (run) this.cancelAgent(run, run.registry.mainId, "the main session was stopped");
   }
 
+  /* ------------------------------------------------------------------ dashboard */
+
+  private agentView(run: Run, n: AgentNode): AgentView {
+    const rt = run.agents.get(n.id);
+    const task = rt ? run.graph.get(rt.taskId) : undefined;
+    const dependsOn = (task?.dependsOn ?? []).map((tid) => run.graph.get(tid)?.agentId).map((aid) => (aid ? (run.registry.get(aid)?.name ?? aid) : "?"));
+    const rep = this.report(run, n);
+    const retryable = (n.status === "failed" || n.status === "cancelled") && n.level !== "main" && !!rt && rt.manualRetries < MAX_MANUAL_RETRIES;
+    return {
+      id: n.id,
+      parentId: n.parentId,
+      level: n.level,
+      name: n.name,
+      role: n.role,
+      status: n.status,
+      ...(n.providerId ? { providerId: n.providerId } : {}),
+      ...(n.model ? { model: n.model } : {}),
+      ...(task ? { taskId: task.id, taskState: task.state, taskKind: task.kind, task: task.description.slice(0, 600) } : {}),
+      files: task?.files ?? [],
+      attempts: task?.attempts ?? 0,
+      dependsOn,
+      ...(task?.startedAt ? { startedAt: task.startedAt } : {}),
+      ...(n.endedAt ? { endedAt: n.endedAt } : {}),
+      ...(rep.error ? { error: rep.error } : {}),
+      ...(rep.summary ? { summary: rep.summary.slice(0, 4000) } : {}),
+      changedFiles: rep.changedFiles ?? [],
+      warnings: rep.warnings ?? [],
+      ...(rep.branch ? { branch: rep.branch } : {}),
+      ...(rep.tokens && rep.tokens.input + rep.tokens.output > 0 ? { tokens: rep.tokens } : {}),
+      interrupted: rt?.interrupted === true,
+      canCancel: n.level !== "main" && !isTerminalAgent(n.status),
+      canRetry: retryable,
+    };
+  }
+
+  private eventView(e: OrchestratorEvent): AgentEventView {
+    return { at: e.at, type: e.type, ...(e.agentId ? { agentId: e.agentId } : {}), detail: e.detail };
+  }
+
+  /** Everything the dashboard shows for the run of a main session. */
+  dashboard(mainSessionId: string): AgentDashboard {
+    const enabled = this.settings.enabled;
+    const run = this.runs.get(mainSessionId);
+    if (!run) return { enabled, run: null };
+    const agents = run.registry.all().map((n) => this.agentView(run, n));
+    let input = 0;
+    let output = 0;
+    for (const a of agents) {
+      input += a.tokens?.input ?? 0;
+      output += a.tokens?.output ?? 0;
+    }
+    const view: RunView = {
+      runId: run.id,
+      paused: run.paused,
+      progress: run.graph.progress(),
+      tasks: run.graph.summary(),
+      agents,
+      events: run.events.slice(-300).map((e) => this.eventView(e)),
+      liveAgents: run.registry.liveCount(),
+      tokens: { input, output },
+      checkpoints: this.checkpoints(run).length,
+    };
+    return { enabled, run: view };
+  }
+
+  /** One agent in detail: its report, its events, its workspace diff and the tail of its own conversation. */
+  async detail(mainSessionId: string, agentId: string): Promise<AgentDetail | undefined> {
+    const run = this.runs.get(mainSessionId);
+    const node = run?.registry.get(agentId);
+    if (!run || !node) return undefined;
+    const rt = run.agents.get(agentId);
+    let diff = "";
+    if (rt?.workspace) {
+      try {
+        const d = fs.existsSync(rt.workspace.path) ? await run.worktrees.diff(rt.workspace) : await run.worktrees.branchDiff(rt.workspace.baseCommit, rt.workspace.branch);
+        diff = d.length > DIFF_LIMIT ? `${d.slice(0, DIFF_LIMIT)}\n… (diff truncated)` : d;
+      } catch (e) {
+        diff = `(diff unavailable: ${(e as Error).message})`;
+      }
+    }
+    const transcript: Array<{ kind: string; text: string }> = [];
+    const sid = rt?.sessionIds[rt.sessionIds.length - 1];
+    if (sid) {
+      try {
+        for (const it of this.deps.runner.load(sid).transcript.slice(-60)) {
+          const text = it.kind === "tool" ? `${it.name ?? "tool"}${it.status ? ` (${it.status})` : ""}` : (it.text ?? "");
+          if (text) transcript.push({ kind: it.kind, text: text.slice(0, 1500) });
+        }
+      } catch {
+        // session gone
+      }
+    }
+    return { agent: this.agentView(run, node), events: run.events.filter((e) => e.agentId === agentId).slice(-100).map((e) => this.eventView(e)), diff, transcript };
+  }
+
+  /** A user action from the dashboard. Pause only stops NEW agents from starting; running ones are not interrupted. */
+  control(mainSessionId: string, action: AgentControl, agentId?: string): { ok: boolean; message: string } {
+    const run = this.runs.get(mainSessionId);
+    if (!run) return { ok: false, message: "No multi-agent run in this session." };
+    switch (action) {
+      case "pause":
+        run.paused = true;
+        this.emit(run, "control", "Paused by the user: no new agent starts until Resume. Running agents continue.");
+        this.notify(run);
+        return { ok: true, message: "Paused." };
+      case "resume":
+        run.paused = false;
+        this.emit(run, "control", "Resumed by the user.");
+        this.pump(run);
+        return { ok: true, message: "Resumed." };
+      case "cancel-all": {
+        let n = 0;
+        for (const p of run.registry.children(run.registry.mainId)) if (!isTerminalAgent(p.status)) n += this.cancelAgent(run, p.id, "cancelled by the user").length;
+        return { ok: true, message: `Cancelled ${n} agent(s).` };
+      }
+      case "cancel": {
+        const node = agentId ? run.registry.get(agentId) : undefined;
+        if (!node || node.level === "main") return { ok: false, message: "Unknown agent." };
+        const n = this.cancelAgent(run, node.id, "cancelled by the user").length;
+        return { ok: n > 0, message: n > 0 ? `Cancelled ${n} agent(s).` : "That agent had already finished." };
+      }
+      case "retry": {
+        if (!agentId) return { ok: false, message: "Unknown agent." };
+        const r = this.retryAgent(run, agentId);
+        return { ok: !r.isError, message: r.isError ? r.content : "Restarted." };
+      }
+    }
+  }
+
   /* ------------------------------------------------------------------ queries (dashboard, tests) */
 
   runFor(mainSessionId: string): Run | undefined {
@@ -378,6 +512,7 @@ export class Orchestrator {
       events: [],
       waiters: new Set(),
       integrationLock: Promise.resolve(),
+      paused: false,
     };
     run.locks.setConflictListener((c) => this.emit(run, "conflict-detected", `${c.requester} wants ${c.path}, held by ${c.holder.agentId}.`, c.requester));
     this.runs.set(mainSessionId, run);
@@ -401,7 +536,9 @@ export class Orchestrator {
 
   /** Mark a run as changed; it is written shortly after (several changes share one write). */
   private touch(run: Run): void {
-    if (!this.runStore || this.disposed) return;
+    if (this.disposed) return;
+    this.deps.onChange?.(run.mainSessionId);
+    if (!this.runStore) return;
     this.dirty.add(run);
     if (this.saveTimer) return;
     this.saveTimer = setTimeout(() => this.flush(), 400);
@@ -862,7 +999,7 @@ export class Orchestrator {
   private pump(run: Run): void {
     const s = this.settings;
     const strategy = s.executionMode === "sequential" ? "sequential" : "parallel";
-    for (const t of run.graph.nextRunnable(strategy, 13)) {
+    for (const t of run.paused ? [] : run.graph.nextRunnable(strategy, 13)) {
       const rt = [...run.agents.values()].find((a) => a.taskId === t.id);
       if (!rt) continue;
       const node = run.registry.get(rt.agentId);

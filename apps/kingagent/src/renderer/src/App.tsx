@@ -30,6 +30,7 @@ import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView } from "./views";
+import { AgentsDashboard } from "./agents";
 
 // Loaded on first use: the terminal brings xterm.js, and Settings the provider
 // catalog and MCP screens. Neither is needed to show the first window.
@@ -42,7 +43,8 @@ type CenterTab =
   | { id: "chat"; kind: "chat" }
   | { id: string; kind: "file"; title: string; file: FileContent }
   | { id: string; kind: "diff"; title: string; diff: string }
-  | { id: string; kind: "result"; title: string; text: string; isError: boolean };
+  | { id: string; kind: "result"; title: string; text: string; isError: boolean }
+  | { id: "agents"; kind: "agents"; title: string };
 
 interface Project {
   root: string;
@@ -715,6 +717,16 @@ export function App() {
               {item.id === "git" && git?.files.length ? <span className="badge">{git.files.length}</span> : null}
             </button>
           ))}
+          <button
+            className={tab.kind === "agents" ? "active" : ""}
+            title={t("side.agents")}
+            aria-label={t("side.agents")}
+            aria-pressed={tab.kind === "agents"}
+            data-ui="side-agents"
+            onClick={() => openTab({ id: "agents", kind: "agents", title: t("tabs.agents") })}
+          >
+            <Icon name="cpu" size={20} />
+          </button>
           <span className="spacer" />
           <button title={t("side.settings")} aria-label={t("side.settings")} onClick={() => setDialog("settings")}>
             <Icon name="settings" size={20} />
@@ -738,8 +750,8 @@ export function App() {
           <div className="tabs">
             {tabs.map((tb) => (
               <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tb.id)}>
-                <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : "file"} size={14} />
-                <span className="label" dir="auto">{tb.kind === "chat" ? (session ? sessionTitle(session.title, t) : t("tabs.agent")) : tb.title}</span>
+                <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : tb.kind === "agents" ? "cpu" : "file"} size={14} />
+                <span className="label" dir="auto">{tb.kind === "chat" ? (session ? sessionTitle(session.title, t) : t("tabs.agent")) : tb.kind === "agents" ? t("tabs.agents") : tb.title}</span>
                 {tb.kind !== "chat" && (
                   <button
                     className="icon-btn"
@@ -784,6 +796,17 @@ export function App() {
             )}
             {tab.kind === "file" && <CodeView file={tab.file} />}
             {tab.kind === "diff" && <DiffView diff={tab.diff} title={tab.title} />}
+            {tab.kind === "agents" && (
+              <AgentsDashboard
+                sessionId={session?.id ?? null}
+                notify={notify}
+                onOpenSettings={() => {
+                  setSettingsTab("agents");
+                  setDialog("settings");
+                }}
+                onShowResult={(title, text, isError) => openTab({ id: `result:${Date.now()}`, kind: "result", title, text, isError })}
+              />
+            )}
             {tab.kind === "result" && (
               <div className="codeview mono">
                 <div className={`meta ${tab.isError ? "error-text" : ""}`}>

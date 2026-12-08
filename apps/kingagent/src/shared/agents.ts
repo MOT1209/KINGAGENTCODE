@@ -129,3 +129,73 @@ export function effectiveSubagentCap(s: AgentSettings): number {
 export function maxAgentsFor(s: AgentSettings): number {
   return Math.min(HARD_MAX_TOTAL_AGENTS, 1 + s.maxPrimaryAgents * (1 + effectiveSubagentCap(s)));
 }
+
+/* ------------------------------------------------------------------ dashboard (main → renderer) */
+
+export const AGENT_CONTROLS = ["pause", "resume", "cancel", "cancel-all", "retry"] as const;
+export type AgentControl = (typeof AGENT_CONTROLS)[number];
+
+export interface AgentView {
+  id: string;
+  parentId: string | null;
+  level: AgentLevel;
+  name: string;
+  role: string;
+  status: AgentStatus;
+  providerId?: string;
+  model?: string;
+  taskId?: string;
+  taskState?: TaskState;
+  taskKind?: TaskKind;
+  task?: string;
+  files: string[];
+  attempts: number;
+  /** Names of the agents whose tasks this one waits for. */
+  dependsOn: string[];
+  startedAt?: string;
+  endedAt?: string;
+  error?: string;
+  summary?: string;
+  changedFiles: string[];
+  warnings: string[];
+  branch?: string;
+  tokens?: { input: number; output: number };
+  /** The application stopped while it was unfinished; it was NOT restarted. */
+  interrupted: boolean;
+  canCancel: boolean;
+  canRetry: boolean;
+}
+
+export interface AgentEventView {
+  at: string;
+  type: string;
+  agentId?: string;
+  detail: string;
+}
+
+export interface RunView {
+  runId: string;
+  paused: boolean;
+  /** 0–1: completed tasks over all tasks that were not cancelled. */
+  progress: number;
+  tasks: Record<TaskState, number>;
+  agents: AgentView[];
+  events: AgentEventView[];
+  liveAgents: number;
+  tokens: { input: number; output: number };
+  checkpoints: number;
+}
+
+export interface AgentDashboard {
+  enabled: boolean;
+  run: RunView | null;
+}
+
+export interface AgentDetail {
+  agent: AgentView;
+  events: AgentEventView[];
+  /** Unified diff of the agent's workspace (may be truncated). */
+  diff: string;
+  /** Last items of the agent's own conversation: what it said and which tools it used. */
+  transcript: Array<{ kind: string; text: string }>;
+}

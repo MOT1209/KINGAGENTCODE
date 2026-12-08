@@ -229,6 +229,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       isProviderUsable: (p) => !p.disabled && (p.kind === "claude-cli" || p.kind === "acp-agent" || p.authStyle === "none" || (p.kind === "anthropic" && !p.baseUrl) || Boolean(settings.getSecret(p.id))),
       worktreeBase: path.join(userData, "agent-worktrees"),
       runsDir: path.join(userData, "agent-runs"),
+      onChange: () => send("agents:changed"),
       requestApproval: async (r, signal) => {
         const res = await approvals.request(
           { kind: r.kind ?? "mcp", title: r.title, detail: r.detail, ...(r.diff ? { diff: r.diff } : {}), ...(r.risk ? { risk: r.risk } : {}), ...(r.kind === "write" ? {} : { tool: "spawn_agent" }), args: r.args, mode: r.mode, sessionId: r.sessionId },
@@ -283,7 +284,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
       buildMenu(menuLanguage);
     };
-    registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
+    registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
     buildMenu(menuLanguage);
     createSplash();
     mainWindow = createMainWindow();

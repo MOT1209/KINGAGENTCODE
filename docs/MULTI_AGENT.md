@@ -52,9 +52,18 @@ Run state (hierarchy, task graph, per-agent bookkeeping, last 500 events) is wri
 - turns unfinished checkpoint records (`attempted`) into `failed` with a note, removes temporary `_trial-*` workspaces, and **reports** (never deletes) an unfinished merge in the project and `kingagent/*` branches that no run knows about.
 The main model (or the user, through it) then decides with `retry_agent {id}`: it restarts a failed/cancelled agent in its existing workspace (partial work kept; the new attempt is told to inspect the workspace first), at most 3 times per agent, only by an ancestor, never for a finished parent. A late result from an older attempt is ignored.
 
-## Not done yet (phase 3b)
+## Dashboard and settings (UI)
+- **Agents tab** (activity-bar button, CPU icon): progress, active agents (x / 13), tokens (shown only where the provider reports them, else "Unavailable"), checkpoints; the **hierarchy tree** (expand/collapse), **agent cards** (status, role, model/provider, task, tokens, Details / Cancel / Retry), the **activity timeline**, and a **detail view** per agent (task, owned files, dependencies, attempts, branch, changed files, output, workspace diff, log with events and the tail of its own conversation). It updates live from main-process change notifications (`agents:changed`, throttled to ~4/s).
+- **Controls**: *Pause* (no new agent starts; running agents are **not** interrupted), *Resume*, *Cancel* (agent + its subtree), *Cancel all* (asks to click twice), *Retry* (failed/cancelled agents, max 3 restarts), *Report* (the final report as JSON). There is deliberately **no Start button**: agents start by themselves when their dependencies are done; pausing before delegating is the way to hold them.
+- **Settings → Agents**: enable, primary agents (1–4), subagents on/off and per primary (0–2), execution mode, simultaneous model requests (1–8), time limit per task, automatic retries (0–5), token budget, allowed providers. Invalid entries are rejected inline and never applied; values are clamped again by `normalizeAgentSettings` on save. Strings exist in English, Arabic and German (checked by `tests/i18n.test.ts`).
+- IPC: `agents:dashboard`, `agents:detail`, `agents:report`, `agents:control` (arguments validated in `main/ipc.ts`).
+
+Settings that exist but are **not** in the UI: `perProviderConcurrency` and `maxContextChars`. The first is enforced by the scheduler (edit `settings.json`); the second is stored but **not enforced anywhere yet**.
+Execution modes: `sequential` runs one task at a time; `automatic`, `parallel` and `hybrid` currently behave the same (parallel, with tasks that share a file kept apart).
+
+## Not done yet
 - A separate planner step (the main model plans itself), user-defined roles, per-agent model override UI.
-- Dashboard, hierarchy view, activity timeline, Agent Settings UI (events exist: `Orchestrator.events()`), and their i18n (en/ar/de).
+- The UI was checked in a browser with mocked data (English, Arabic, German); it has not been run inside Electron on Windows 11. Pause is per run, not per agent; the dashboard follows the open session only.
 - Subagents branch from the run's base commit, not from their primary's uncommitted work.
 - Cost estimates are not shown (no reliable pricing data wired in); token usage is shown only where the provider reports it, else "Unavailable".
 - Tested on Linux with unit/integration tests, real git repositories and a scripted local model; nothing has run inside Electron on Windows 11.

@@ -274,3 +274,76 @@ describe("restart recovery", () => {
     expect(s.interrupted[0]!.started).toBe(true);
   });
 });
+
+describe("dashboard data and controls", () => {
+  it("describes the run for the UI, including interrupted agents and their allowed actions", async () => {
+    const w = await crashed();
+    const b = w.make();
+    await b.recover();
+    const d = b.dashboard("main");
+    expect(d.enabled).toBe(true);
+    const run = d.run!;
+    const by = (id: string) => run.agents.find((a) => a.id === id)!;
+    expect(run.agents.find((a) => a.level === "main")!.name).toBe("Main Orchestrator");
+    expect(by(w.ids.done)).toMatchObject({ status: "completed", changedFiles: ["b.txt"], canRetry: false, canCancel: false, interrupted: false });
+    expect(by(w.ids.stuck)).toMatchObject({ status: "failed", interrupted: true, canRetry: true, canCancel: false, files: ["a.txt"] });
+    expect(by(w.ids.waiting).dependsOn).toEqual(["stuck"]);
+    expect(run.events.some((e) => e.type === "recovered")).toBe(true);
+    expect(run.liveAgents).toBe(1); // only the main orchestrator is unfinished
+    expect(b.dashboard("no-such-session")).toEqual({ enabled: true, run: null });
+  });
+
+  it("returns an agent's detail: diff of its workspace and its own conversation", async () => {
+    const w = await crashed();
+    const b = w.make();
+    await b.recover();
+    const det = await b.detail("main", w.ids.done);
+    expect(det!.agent.name).toBe("done");
+    expect(det!.diff).toContain("two-changed");
+    expect(await b.detail("main", "nope")).toBeUndefined();
+    expect(await b.detail("nope", w.ids.done)).toBeUndefined();
+  });
+
+  it("Pause stops new agents from starting (running ones continue); Resume starts them", async () => {
+    const w = world();
+    const a = w.make();
+    const h = a.delegation("main")!;
+    a.control("main", "pause");
+    w.runner.script = () => undefined;
+    const x = await w.spawn(h, { name: "x", role: "coding", task: "job" });
+    await new Promise((r) => setTimeout(r, 120));
+    expect(w.runner.n).toBe(0);
+    expect(a.dashboard("main").run!.paused).toBe(true);
+    expect(a.dashboard("main").run!.agents.find((g) => g.id === x.agentId)!.status).toBe("idle");
+    expect(a.control("main", "resume").ok).toBe(true);
+    const res = await w.wait(h, [x.agentId]);
+    expect(res.reports[0]!.status).toBe("completed");
+    expect(w.runner.n).toBe(1);
+  });
+
+  it("cancel and cancel-all work on the whole subtree and release the agents", async () => {
+    const w = world();
+    const a = w.make();
+    const gate = new Promise<void>(() => undefined);
+    w.runner.script = () => gate;
+    const h = a.delegation("main")!;
+    const p1 = await w.spawn(h, { name: "p1", role: "coding", task: "one" });
+    const p2 = await w.spawn(h, { name: "p2", role: "coding", task: "two" });
+    await vi.waitFor(() => expect(w.runner.n).toBe(2));
+    expect(a.control("main", "cancel", p1.agentId)).toMatchObject({ ok: true });
+    const st = () => Object.fromEntries(a.dashboard("main").run!.agents.map((g) => [g.name, g.status]));
+    expect(st()["p1"]).toBe("cancelled");
+    expect(st()["p2"]).toBe("running");
+    expect(a.control("main", "cancel", p1.agentId).ok).toBe(false); // already finished
+    expect(a.control("main", "cancel", "main").ok).toBe(false); // the orchestrator itself is not cancellable here
+    expect(a.control("main", "cancel-all").ok).toBe(true);
+    expect(st()["p2"]).toBe("cancelled");
+    // a cancelled agent can be restarted from the dashboard; the cap of 3 restarts applies
+    w.runner.script = () => undefined;
+    expect(a.control("main", "retry", p2.agentId).ok).toBe(true);
+    await w.wait(h, [p2.agentId]);
+    expect(st()["p2"]).toBe("completed");
+    expect(a.control("main", "retry", p2.agentId).ok).toBe(false); // completed agents are not restarted
+    expect(a.control("nope", "pause").ok).toBe(false);
+  });
+});

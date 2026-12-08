@@ -259,6 +259,8 @@ export function App() {
   const openTab = (tab: CenterTab) => {
     setTabs((t) => (t.some((x) => x.id === tab.id) ? t.map((x) => (x.id === tab.id ? tab : x)) : [...t, tab]));
     setActiveTab(tab.id);
+    // On small windows the side panel is an overlay; get it out of the way of what was opened.
+    if (compact) setSide(null);
   };
   const closeTab = (id: string) => {
     setTabs((t) => t.filter((x) => x.id !== id));

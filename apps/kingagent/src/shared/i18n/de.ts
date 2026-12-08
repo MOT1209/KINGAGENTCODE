@@ -275,7 +275,7 @@ export const de: Record<keyof typeof en, string> = {
 
   /* ---------- settings: shell ---------- */
   "settings.title": "Einstellungen",
-  "settings.search": "Einstellungen durchsuchen",
+  "settings.search": "Suchen…",
   "settings.noResults": "Keine Einstellung passt zu „{q}“.",
   "settings.footer": "API-Schlüssel werden sofort gespeichert; andere Änderungen gelten, wenn du auf Speichern klickst.",
   "settings.unsaved": "Ungespeicherte Änderungen",

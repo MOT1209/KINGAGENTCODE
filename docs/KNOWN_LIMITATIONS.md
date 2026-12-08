@@ -12,13 +12,14 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 | Agent-driven REA analysis | Not verified with a real model. REA itself was verified in the installed app: start, 274 tools, PE analysis, invalid input, crash + restart, no orphan processes (`REA_RUNTIME_VALIDATION.md`). |
 | Installed application (from the NSIS installer) | Verified in Gate 4F: install, upgrade install, launch, REA, terminal, approvals, Gemini task, session restore, uninstall. Driven through the DevTools protocol, not by hand. |
 | Frida-based REA tools | Verified: device/process listing and attach + inline script + session close on a test process. Not verified: spawn mode, `instrument_with_frida`, remote devices. |
-| ESLint | Not configured (evaluated in Gate 4G, deferred — `CI_VALIDATION.md` §3). CI runs typecheck, tests, build and REA runtime tests on Windows. |
+| ESLint | Configured since 0.4 (`eslint.config.mjs`: recommended + typescript-eslint, floating promises, React hooks); CI runs `npm run lint` with typecheck, tests, build and REA runtime tests on Windows. CodeQL scans the code on every pull request. |
 | UI automation | No test framework; live UI checks were done manually through the DevTools protocol. |
 
 ## Functional limitations
 
 - **Context management:** long sessions shorten the oldest tool outputs at 70 % of the provider's context limit — except Anthropic with adaptive thinking, whose history cannot be edited safely; those sessions rely on the 1M-token context.
-- **MCP servers** do not reconnect automatically after a crash; use Restart in the MCP panel.
+- **MCP servers** (since 0.4) reconnect automatically after a crash, up to 3 times (after 2, 5 and 15 s); a server that ran for 5 minutes gets all attempts again. After that, or if it fails to start at all, use Restart in the MCP panel. A tool call that was running when the server crashed fails and is not retried.
+- **Project instructions** (since 0.4): `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are added to the agent's system prompt (16,000 characters together at most; non-UTF-8 files are skipped). They come from the project, so a repository you do not trust can use them to steer the agent; approvals still apply to every change and command.
 - **Claude Code CLI provider** bypasses KingAgent's approval dialogs (Claude Code's own permission mode applies).
 - **Model IDs** in the provider catalog are researched suggestions (December 2026) and change often; use "Fetch models".
 - **Coding-plan subscriptions** (Z.ai, Kimi, Alibaba, BytePlus) may forbid third-party clients; KingAgent shows the terms but cannot enforce them.
@@ -70,3 +71,16 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Composio:** the card takes the MCP URL from your Composio dashboard. If your Composio setup needs an API key header as well, add it under *Headers* in the server's settings.
 - **Registry entries** that need values (keys, paths, URL variables) are added with empty placeholders; fill them in before enabling. NuGet and MCPB packages cannot be installed automatically. Docker entries need Docker Desktop.
 - **Sign-in port:** the loopback port registered with a server is reused; if it is busy, KingAgent registers again with a new port.
+
+## Permission modes (0.4, Gate 4K)
+
+- **Rules, not a classifier.** Auto mode decides with deterministic rules (`src/main/agent/permissionPolicy.ts`). It runs a command without asking only when every part of it is on a short read-only list (listing, printing named files, `--version`) with plain arguments inside the workspace. Anything it cannot parse with certainty (pipes into other programs, redirection, `$`, parentheses, wildcards, absolute or `..` paths) asks. There is no model-based risk assessment.
+- **High-risk detection is pattern-based.** Deleting, publishing, network, installs, dynamic code and system commands are recognised by patterns and always ask, even when commands are set to Allow. An obfuscated command can avoid these patterns. That only matters when *Run commands* is set to Allow: under the default (*Ask*), every command that is not on the read-only list asks anyway.
+- **Commands are not sandboxed.** Once a command is approved (or allowed by your settings), it can do anything your user account can. The policy decides whether it starts, not what it does.
+- **Test and build commands still ask in Auto.** `npm test` runs code from the project (which Auto may just have edited), so it is not treated as read-only. Set *Run commands* to Allow if you want that.
+- **Shell git asks in Auto.** A repository's own config can make git start programs. The built-in `git_status` / `git_diff` tools are safe and run without asking.
+- **MCP tools are not classified.** They follow their own setting (Ask / Allow / Deny) in every mode; Auto does not trust a server's "read-only" hints.
+- **External agents.** ACP agents ask through the same policy only for the actions they choose to ask about. Claude Code runs its own tools with a permission mode derived from the session mode (see `SECURITY_REVIEW.md` §3).
+- **Approve once only.** There is no "always allow this command" option; every approval applies to one action.
+- **Shift+Tab in the message box** switches the mode instead of moving focus backwards. Elsewhere (other inputs, buttons, dialogs, the terminal) Shift+Tab keeps its normal meaning, and the mode menu can be reached with Tab.
+

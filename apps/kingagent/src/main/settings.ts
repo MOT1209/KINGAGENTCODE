@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import { normalizeSessionMode } from "../shared/modes";
 import path from "node:path";
 import type { McpServerConfig, PermissionMode, ProviderConfig, Settings, ToolPermissions } from "../shared/types";
 import { cleanHeaders } from "../shared/mcpRemote";
@@ -207,7 +208,8 @@ export function normalizeSettings(raw: unknown): Settings {
     language: isLang(r.language) ? r.language : "system",
     agentLanguage: isLang(r.agentLanguage) ? r.agentLanguage : "auto",
     fontScale: clampFontScale(r.fontScale),
-    defaultSessionMode: r.defaultSessionMode === "build" ? "build" : "plan",
+    // "build" (before 0.4) becomes "manual", which asks exactly as "build" did.
+    defaultSessionMode: normalizeSessionMode(r.defaultSessionMode),
     providers: providers.map((p) => {
       const { hasSecret: _ignored, ...rest } = p;
       return migrateProvider(rest);

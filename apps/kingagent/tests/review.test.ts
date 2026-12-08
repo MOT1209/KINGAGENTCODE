@@ -157,7 +157,7 @@ function approvingCtx(duringApproval: () => void): ToolContext & { asked: Approv
   return {
     asked,
     root: dir,
-    mode: "build",
+    mode: "manual",
     permissions: { readFiles: "allow", writeFiles: "ask", runCommands: "ask", mcpTools: "ask", git: "ask" },
     approvals: broker,
     log: new ToolLog(path.join(dir, ".logs")),

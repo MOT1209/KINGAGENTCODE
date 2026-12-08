@@ -12,6 +12,16 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **MCP Registry browser** (Settings → MCP servers → Browse MCP Registry): search the official registry (or any registry with the same API), see the exact command or URL, and add a server from its remote endpoint or its npm, PyPI or Docker package. Added servers start disabled; required values are listed.
 - All new text is translated into Arabic and German.
 - Plan: [docs/MCP_CONNECTIONS_PLAN.md](docs/MCP_CONNECTIONS_PLAN.md).
+- **Project instructions:** `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are given to the agent (up to 16,000 characters together).
+- **MCP servers reconnect automatically** after a crash (up to 3 attempts after 2, 5 and 15 s).
+- **ESLint** (`npm run lint`) in CI, **CodeQL** code scanning and **Dependabot** updates for npm and GitHub Actions.
+- **Permission modes (Gate 4K):** each session has a mode, chosen beside the message box or with Shift+Tab: **Auto**, **Accept Edits**, **Plan** and **Manual**. The main process enforces the mode for every agent operation (KingAgent's own tools, MCP tools, ACP agents; Claude Code gets the matching `--permission-mode`). Credential files, CI and other code-running configs, deleting files and high-risk commands always ask. Plan mode ends only when you approve the plan and pick the mode to run it in; you can also reject it. Approval dialogs show why approval is needed, the risk and the mode, mask credential values, and can stop the task. The activity panel shows the mode, the current operation and each tool's permission decision.
+
+### Changed
+- Sessions in the former **Build** mode open in **Manual**, which asks exactly as Build did. The default mode for new sessions can be any of the four.
+- Reading a credential file (`.env`, private keys, `.npmrc`, …) now asks first in every mode, and `search_files` no longer searches them. The *Read files* permission setting now applies to KingAgent's own read tools too.
+- Plan mode can run read-only inspection commands (each one approved).
+- The session list reads a small `<id>.meta.json` per session instead of every full transcript, so it stays fast with many long sessions. Older sessions get their meta file on first listing.
 
 ### Security
 - **Electron fuses** in the packaged app: `--inspect`/`--inspect-brk` and `NODE_OPTIONS` are ignored, cookies are encrypted. A packaged build also refuses to start with `--remote-debugging-port`/`--remote-debugging-pipe` or `--inspect*` (`KINGAGENT_DEVTOOLS=1` still allows them for support).

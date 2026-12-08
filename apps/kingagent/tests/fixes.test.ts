@@ -158,7 +158,7 @@ describe("B7: token usage is stored with the session", () => {
       getSecret: () => undefined,
       emit: () => {},
     });
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "one");
     await agent.send(s.id, "two");
     expect(new SessionStore(sessionsDir).load(s.id)?.usage).toEqual({ input: 240, output: 14 });

@@ -34,6 +34,11 @@ export function Wordmark() {
 /** Minimal line icons (24px grid, stroke-based) so the app ships no icon font. */
 const paths: Record<string, ReactNode> = {
   files: <path d="M4 5a2 2 0 0 1 2-2h5l2 2h5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />,
+  // Permission modes
+  "mode-auto": <path d="M13 3 5 13h6l-1 8 8-10h-6z" />,
+  "mode-acceptEdits": <path d="M4 20l4.5-1L19 8.5 15.5 5 5 15.5zM13.5 7l3.5 3.5" />,
+  "mode-plan": <path d="M9 6h11M9 12h11M9 18h7M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
+  "mode-manual": <path d="M8 12V6a1.5 1.5 0 0 1 3 0v5M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v7.5A6.5 6.5 0 0 1 10.5 20h-.3a6 6 0 0 1-4.9-2.6L3.6 14.9a1.5 1.5 0 0 1 2.4-1.8L8 15" />,
   chat: <path d="M4 5h16v11H9l-5 4z" />,
   history: (
     <>

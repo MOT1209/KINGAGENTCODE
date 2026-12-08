@@ -119,7 +119,7 @@ export function sanitizeRegistryServer(raw: unknown): RegistryServer | null {
 /** Safe for argv: package names and versions from the registry may not carry shell or option tricks. */
 const PACKAGE_NAME = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
 const VERSION = /^[\w.+-]{1,100}$/;
-const OCI_IMAGE = /^[a-z0-9][a-z0-9._\/:-]*$/i;
+const OCI_IMAGE = /^[a-z0-9][a-z0-9._/:-]*$/i;
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function argValues(args: RegistryInput[] | undefined, needs: string[]): string[] {

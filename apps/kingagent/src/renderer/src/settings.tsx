@@ -40,7 +40,7 @@ const TABS: TabDef[] = [
   {
     id: "agent",
     icon: "chat",
-    keywords: ["settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.build"],
+    keywords: ["settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
     terms: "language reply arabic plan build",
   },
   {
@@ -268,7 +268,9 @@ export function SettingsDialog({
                   </div>
                   <select value={draft.defaultSessionMode} onChange={(e) => setDraft({ ...draft, defaultSessionMode: e.target.value as SessionMode })}>
                     <option value="plan">{t("settings.defaultMode.plan")}</option>
-                    <option value="build">{t("settings.defaultMode.build")}</option>
+                    <option value="manual">{t("settings.defaultMode.manual")}</option>
+                    <option value="acceptEdits">{t("settings.defaultMode.acceptEdits")}</option>
+                    <option value="auto">{t("settings.defaultMode.auto")}</option>
                   </select>
                 </div>
               </>

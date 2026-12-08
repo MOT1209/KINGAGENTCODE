@@ -221,7 +221,7 @@ export async function startLoopback(
   } catch (err) {
     if (requirePort) {
       clearTimeout(timer);
-      throw new Error(`Port ${preferredPort} on 127.0.0.1 is in use; the sign-in needs it (${(err as Error).message}).`);
+      throw new Error(`Port ${preferredPort} on 127.0.0.1 is in use; the sign-in needs it (${(err as Error).message}).`, { cause: err });
     }
     port = await listen(0); // the registered port is busy: a new one (and a new registration) is used
   }

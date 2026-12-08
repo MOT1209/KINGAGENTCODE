@@ -132,7 +132,7 @@ Validated against real models so far: Gemini, Ollama and the Claude Code CLI —
 
 KingAgent runs AI-written changes on your machine, so its defaults are strict:
 
-- **Nothing changes without you.** File writes, commands and MCP tools ask for approval by default; plan mode is read-only. A file that changes while a diff waits for approval is not overwritten.
+- **Nothing changes without you.** Each session has a permission mode beside the composer (Shift+Tab switches): **Manual** asks before writes, commands and MCP tools (the default settings); **Accept Edits** applies workspace edits without asking; **Auto** also runs read-only inspection commands; **Plan** is read-only until you approve its plan. The main process enforces the mode; credential files, CI configs, deletions and high-risk commands always ask. A file that changes while a diff waits for approval is not overwritten.
 - **Confined to the project.** Every agent path is resolved — symlinks included — and refused outside the open folder; `.git` internals are never written.
 - **Secrets stay local.** Provider keys and MCP secrets are encrypted with Windows DPAPI, never reach the UI, and AI-provider keys are removed from the environment of agent commands and MCP servers.
 - **Untrusted repositories.** Git calls cannot be made to start programs by a repository's own config (`core.fsmonitor` is disabled; filters and diff drivers are refused).

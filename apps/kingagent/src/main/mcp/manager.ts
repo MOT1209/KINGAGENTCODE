@@ -25,6 +25,10 @@ interface Connection {
   error?: string;
   tools: RawTool[];
   stderrTail: string[];
+  /** Automatic reconnects since the server last ran stably. */
+  reconnects: number;
+  /** When the connection last became ready (ms since epoch). */
+  connectedAt?: number;
 }
 
 export interface AgentMcpTool {
@@ -39,6 +43,10 @@ export interface AgentMcpTool {
 }
 
 const STDERR_LINES = 200;
+/** Waits before each automatic reconnect after a server crashes; then it stays in the error state. */
+export const DEFAULT_RECONNECT_DELAYS_MS = [2_000, 5_000, 15_000];
+/** A server that ran this long before crashing gets the full set of reconnect attempts again. */
+const STABLE_RUN_MS = 5 * 60_000;
 
 export function qualifyToolName(serverId: string, toolName: string): string {
   const safe = (s: string) => s.replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -88,6 +96,8 @@ export interface McpManagerOptions {
   oauthStore?: OAuthStore;
   /** Opens the authorization page in the user's browser. */
   openExternal?: (url: string) => Promise<void> | void;
+  /** Delays of the automatic reconnects after a local server crashes (empty: never reconnect automatically). */
+  reconnectDelaysMs?: readonly number[];
 }
 
 /** Text rendering of an MCP `CallToolResult` for the agent transcript. */
@@ -119,7 +129,7 @@ async function listAllTools(client: Client, timeout: number): Promise<RawTool[]>
   return tools;
 }
 
-function freshConnection(cfg: McpServerConfig): Connection {
+function freshConnection(cfg: McpServerConfig, reconnects = 0): Connection {
   return {
     config: cfg,
     fingerprint: fingerprint(cfg),
@@ -127,6 +137,7 @@ function freshConnection(cfg: McpServerConfig): Connection {
     state: cfg.enabled ? "connecting" : "disabled",
     tools: [],
     stderrTail: [],
+    reconnects,
   };
 }
 
@@ -216,6 +227,7 @@ export class McpManager {
       if (this.connections.get(id) === conn && conn.state === "connected") {
         conn.state = "error";
         conn.error = tm("main.mcp.exited");
+        this.scheduleReconnect(id, conn);
         this.emit();
       }
     };
@@ -226,6 +238,7 @@ export class McpManager {
       conn.tools = tools;
       conn.state = "connected";
       conn.error = undefined;
+      conn.connectedAt = Date.now();
     } catch (err) {
       if (this.connections.get(id) !== conn) return;
       conn.state = "error";
@@ -237,6 +250,29 @@ export class McpManager {
       }
     }
     this.emit();
+  }
+
+  /**
+   * After a crash, start the server again a few times with growing waits. A server that
+   * ran stably for a while gets all attempts again; one that keeps crashing stays in the
+   * error state until the user restarts it. Removing, disabling or restarting it cancels this.
+   */
+  private scheduleReconnect(id: string, conn: Connection): void {
+    const stable = conn.connectedAt !== undefined && Date.now() - conn.connectedAt >= STABLE_RUN_MS;
+    const attempt = stable ? 0 : conn.reconnects;
+    const delays = this.options.reconnectDelaysMs ?? DEFAULT_RECONNECT_DELAYS_MS;
+    const delay = delays[attempt];
+    if (delay === undefined) return;
+    conn.error = tm("main.mcp.reconnecting", { attempt: attempt + 1, total: delays.length });
+    const timer = setTimeout(() => {
+      if (this.connections.get(id) !== conn || !conn.config.enabled) return; // removed, disabled or restarted meanwhile
+      const next = freshConnection(conn.config, attempt + 1);
+      next.stderrTail = conn.stderrTail; // keep the crash output visible
+      this.connections.set(id, next);
+      this.emit();
+      void this.connect(id);
+    }, delay);
+    timer.unref?.();
   }
 
   /* ---------- remote (HTTP) servers ---------- */

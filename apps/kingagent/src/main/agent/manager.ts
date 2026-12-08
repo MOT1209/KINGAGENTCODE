@@ -1,12 +1,14 @@
 import type {
   AgentEvent,
   AgentStatus,
+  ExecutionMode,
   ProviderConfig,
   SessionMode,
   SessionRecord,
   Settings,
   TranscriptItem,
 } from "../../shared/types";
+import { decide, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import type { FreeLlmModel } from "../../shared/freellmapi";
 import type { CatalogModel } from "../../shared/modelCatalog";
@@ -14,12 +16,13 @@ import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
 import type { ToolLog } from "../toolLog";
-import { summarizeProject } from "../workspace";
+import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor } from "./tools";
+import path from "node:path";
 import { tm } from "../i18n";
 
 const MAX_TURNS = 80;
@@ -88,9 +91,45 @@ export class AgentManager {
     return Boolean(this.live.get(id)?.abort);
   }
 
+  /**
+   * Change a session's mode. It also works while a task runs: every tool call reads the
+   * mode when it is made, so the change applies to the next operation. The change is
+   * recorded in the transcript (the session's activity log) and saved at once.
+   */
   setMode(id: string, mode: SessionMode): SessionRecord {
     const l = this.get(id);
+    const before = l.record.mode;
+    if (before === mode) return l.record;
     l.record.mode = mode;
+    this.notice(l, "info", tm("main.mode.changed", { from: tm(`chat.mode.${before}`), to: tm(`chat.mode.${mode}`) }));
+    this.cancelSave(l);
+    this.deps.sessions.save(l.record);
+    return l.record;
+  }
+
+  /**
+   * The user approved the plan: leave plan mode for the chosen execution mode and ask
+   * the agent to implement it. Only an explicit user action (IPC from the plan banner)
+   * calls this; the agent has no tool that changes the mode.
+   */
+  approvePlan(id: string, mode: ExecutionMode, message: string): Promise<void> {
+    // Checks run before anything changes, and throw to the caller synchronously.
+    const l = this.get(id);
+    if (l.abort) throw new Error(tm("main.agent.busy"));
+    if (l.record.mode !== "plan") throw new Error(tm("main.plan.notPlanning"));
+    if (!l.record.transcript.some((t) => t.kind === "assistant" && t.text.trim())) throw new Error(tm("main.plan.noPlan"));
+    l.record.mode = mode;
+    this.notice(l, "info", tm("main.plan.approved", { mode: tm(`chat.mode.${mode}`) }));
+    this.deps.sessions.save(l.record);
+    return this.send(id, message);
+  }
+
+  /** The user rejected the plan: stay in plan mode and record it; the user's next message says what to change. */
+  rejectPlan(id: string): SessionRecord {
+    const l = this.get(id);
+    if (l.abort) throw new Error(tm("main.agent.busy"));
+    if (l.record.mode !== "plan") throw new Error(tm("main.plan.notPlanning"));
+    this.notice(l, "info", tm("main.plan.rejected"));
     this.deps.sessions.save(l.record);
     return l.record;
   }
@@ -114,29 +153,53 @@ export class AgentManager {
     }
   }
 
-  /** Permission check + approval dialog for agents that run their own tools (ACP). */
+  /**
+   * Permission check + approval dialog for agents that run their own tools (ACP). The
+   * same policy as KingAgent's own tools decides, with the session's current mode.
+   */
   private externalApproval(l: Live, signal: AbortSignal) {
     return async (req: ExternalApproval): Promise<{ approved: boolean; feedback?: string }> => {
-      if (l.record.mode === "plan" && req.category !== "readFiles") {
-        return { approved: false, feedback: "Plan mode is read-only." };
+      const settings = this.deps.getSettings();
+      const op = externalOperation(req, l.record.projectPath, settings.permissions.mcpTools);
+      const dec = decide(op, l.record.mode, settings.permissions);
+      const log = (action: string, approved: boolean | null) =>
+        this.deps.log.record({
+          source: "builtin",
+          tool: `acp:${req.title}`,
+          input: { category: req.category, command: req.command && redactSecrets(req.command), paths: req.paths },
+          ok: action !== "deny" && approved !== false,
+          approved,
+          output: dec.reason,
+          durationMs: 0,
+          permission: { mode: l.record.mode, action: dec.action, rule: dec.rule, risk: dec.risk },
+        });
+      if (dec.action === "allow") {
+        log("allow", null);
+        return { approved: true };
       }
-      const mode = this.deps.getSettings().permissions[req.category];
-      if (mode === "allow") return { approved: true };
-      if (mode === "deny") return { approved: false, feedback: "Blocked by KingAgent permission settings." };
+      if (dec.action === "deny") {
+        log("deny", null);
+        return { approved: false, feedback: dec.reason };
+      }
       this.status(l, "awaiting-approval");
       const res = await this.deps.approvals.request(
         {
-          kind: req.category === "writeFiles" ? "write" : req.category === "runCommands" ? "command" : "mcp",
+          kind: req.category === "writeFiles" ? "write" : req.category === "runCommands" ? "command" : req.category === "readFiles" ? "read" : "mcp",
           title: req.title,
           detail: req.detail,
           diff: req.diff,
-          command: req.command,
+          command: req.command && redactSecrets(req.command),
           cwd: req.command ? l.record.projectPath : undefined,
           tool: req.category === "mcpTools" || req.category === "readFiles" ? req.title : undefined,
-          args: req.args,
+          args: req.args === undefined ? undefined : redactArgs(req.args),
+          reason: tm(dec.reasonKey, dec.reasonVars),
+          risk: dec.risk,
+          mode: l.record.mode,
+          sessionId: l.record.id,
         },
         signal,
       );
+      log("ask", res.approved);
       this.status(l, "running-tool");
       return { approved: res.approved, feedback: res.feedback };
     };
@@ -232,6 +295,7 @@ export class AgentManager {
       const provider = this.ensureProvider(l);
       provider.addUserMessage(text);
       const summary = await summarizeProject(l.record.projectPath);
+      const instructions = await readProjectInstructions(l.record.projectPath);
 
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
@@ -252,6 +316,7 @@ export class AgentManager {
         const system = buildSystemPrompt({
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
+          instructions,
           mode: l.record.mode,
           reaAvailable: mcpTools.some((t) => t.serverId === REA_SERVER_ID),
           runsOwnTools: provider.runsOwnTools,
@@ -275,6 +340,7 @@ export class AgentManager {
           tools,
           signal,
           cwd: l.record.projectPath,
+          mode: l.record.mode,
           approve: this.externalApproval(l, signal),
           cb: {
             onText: (delta) => {
@@ -351,6 +417,7 @@ export class AgentManager {
             {
               root: l.record.projectPath,
               mode: l.record.mode,
+              sessionId: l.record.id,
               permissions: settings.permissions,
               approvals: this.deps.approvals,
               log: this.deps.log,
@@ -367,6 +434,7 @@ export class AgentManager {
             status: outcome.status,
             output: outcome.content,
             at: now(),
+            permission: outcome.permission,
           });
           results.push({ id: call.id, content: outcome.content, isError: outcome.isError });
         }
@@ -398,5 +466,30 @@ export class AgentManager {
       this.status(l, reason === "error" ? "error" : "idle");
       this.deps.emit({ type: "done", sessionId: id, reason });
     }
+  }
+}
+
+/** The policy operation for an ACP permission request. Paths are made workspace-relative where possible. */
+export function externalOperation(req: ExternalApproval, root: string, mcpPermission: Settings["permissions"]["mcpTools"]): Operation {
+  const rel = (p: string) => {
+    const r = path.relative(root, path.resolve(root, p)).split(path.sep).join("/");
+    return r.startsWith("..") || path.isAbsolute(r) ? p : r;
+  };
+  const paths = (req.paths ?? []).map(rel);
+  const outside = (req.paths ?? []).some((p) => {
+    const r = path.relative(root, path.resolve(root, p));
+    return r.startsWith("..") || path.isAbsolute(r);
+  });
+  switch (req.category) {
+    case "readFiles":
+      return { kind: "read", tool: req.title, path: paths.find((p) => p) };
+    case "writeFiles":
+      if (req.operation === "delete" || req.operation === "move") return { kind: "delete", tool: req.title, path: paths[0] };
+      // The most sensitive path decides; an edit without a known path is checked as an ordinary edit.
+      return { kind: "write", tool: req.title, path: paths.find((p) => sensitiveWriteReason(p)) ?? paths[0] ?? "", outsideWorkspace: outside };
+    case "runCommands":
+      return { kind: "command", command: req.command ?? "" };
+    default:
+      return { kind: "mcp", tool: req.title, permission: mcpPermission };
   }
 }

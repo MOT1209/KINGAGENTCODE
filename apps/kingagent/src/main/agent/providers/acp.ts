@@ -125,6 +125,7 @@ interface ToolCallInfo {
   kind?: string;
   rawInput?: unknown;
   content?: Array<Record<string, unknown>>;
+  locations?: unknown;
 }
 
 /** Which KingAgent permission category an ACP tool kind falls under. */
@@ -161,8 +162,16 @@ export function approvalFromToolCall(tc: ToolCallInfo, agentName: string): Exter
     );
   const raw = (tc.rawInput ?? {}) as Record<string, unknown>;
   const command = typeof raw.command === "string" ? raw.command : Array.isArray(raw.command) ? raw.command.join(" ") : undefined;
+  // Every path the agent names: diff targets, reported locations and common input fields.
+  const paths = [
+    ...(tc.content ?? []).filter((c) => c.type === "diff" && typeof c.path === "string").map((c) => String(c.path)),
+    ...(Array.isArray(tc.locations) ? tc.locations : []).map((l) => (l && typeof l === "object" ? (l as { path?: unknown }).path : undefined)).filter((p): p is string => typeof p === "string"),
+    ...["path", "file_path", "filePath", "abs_path", "source", "destination", "target"].map((k) => raw[k]).filter((p): p is string => typeof p === "string"),
+  ];
   return {
     category: categoryForKind(tc.kind),
+    operation: tc.kind === "delete" || tc.kind === "move" ? tc.kind : tc.kind === "edit" ? "edit" : undefined,
+    paths: [...new Set(paths)],
     title: `${agentName}: ${tc.title ?? tc.kind ?? tm("main.approval.toolCall")}`,
     detail: tc.kind ? tm("main.approval.acpAction", { agent: agentName, kind: tc.kind }) : tm("main.approval.acpTool", { agent: agentName }),
     command,

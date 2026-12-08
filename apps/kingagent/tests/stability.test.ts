@@ -61,7 +61,8 @@ describe("MCP server management", () => {
   let mgr: McpManager;
   beforeEach(() => {
     statuses = [];
-    mgr = new McpManager((s) => statuses.push(s), "test", resolveLaunch);
+    // No automatic reconnects here, so a crash stays visible; they are tested separately below.
+    mgr = new McpManager((s) => statuses.push(s), "test", resolveLaunch, { reconnectDelaysMs: [] });
   });
   afterEach(() => mgr.closeAll());
   const state = () => mgr.status().find((s) => s.id === "fake");
@@ -98,6 +99,47 @@ describe("MCP server management", () => {
     expect(state()?.state).toBe("connected");
     expect((await mgr.callTool("fake", "echo", { text: "back" })).text).toBe("echo:back");
   }, 40_000);
+
+  it("reconnects a crashed server automatically, a limited number of times", async () => {
+    const auto = new McpManager(() => {}, "test", resolveLaunch, { reconnectDelaysMs: [100, 100] });
+    try {
+      const st = () => auto.status().find((s) => s.id === "fake");
+      await auto.reconcile(settingsWith([cfg()]), dir);
+      await auto.callTool("fake", "crash", {});
+      await waitFor(() => st()?.state === "error", 10_000, "error state after crash");
+      expect(st()?.error).toMatch(/1 of 2/);
+      await waitFor(() => st()?.state === "connected", 20_000, "automatic reconnect");
+      expect((await auto.callTool("fake", "echo", { text: "back" })).text).toBe("echo:back");
+
+      // Second crash: the last attempt.
+      await auto.callTool("fake", "crash", {});
+      await waitFor(() => st()?.state === "error", 10_000, "error state after second crash");
+      expect(st()?.error).toMatch(/2 of 2/);
+      await waitFor(() => st()?.state === "connected", 20_000, "second reconnect");
+      // Third crash in a row: no attempts left, it stays in the error state.
+      await auto.callTool("fake", "crash", {});
+      await waitFor(() => st()?.state === "error", 10_000, "error state after third crash");
+      await new Promise((r) => setTimeout(r, 500));
+      expect(st()?.state).toBe("error");
+      expect(st()?.error).toMatch(/exited/);
+    } finally {
+      await auto.closeAll();
+    }
+  }, 60_000);
+
+  it("does not reconnect a server that was removed after it crashed", async () => {
+    const auto = new McpManager(() => {}, "test", resolveLaunch, { reconnectDelaysMs: [300] });
+    try {
+      await auto.reconcile(settingsWith([cfg()]), dir);
+      await auto.callTool("fake", "crash", {});
+      await waitFor(() => auto.status()[0]?.state === "error", 10_000, "error state after crash");
+      await auto.reconcile(settingsWith([]), dir);
+      await new Promise((r) => setTimeout(r, 800));
+      expect(auto.status()).toEqual([]);
+    } finally {
+      await auto.closeAll();
+    }
+  }, 30_000);
 
   it("reports a server that fails to start, with its stderr", async () => {
     await mgr.reconcile(settingsWith([cfg({ env: { FAKE_MCP_FAIL_START: "1" } })]), dir);
@@ -450,7 +492,7 @@ describe("agent sessions", () => {
     chatReply();
     const sessionsDir = path.join(dir, "sessions");
     const first = setup(sessionsDir, settingsFor());
-    const s = first.create(dir, "build");
+    const s = first.create(dir, "manual");
     await first.send(s.id, "hello");
     // A fresh manager simulates restarting KingAgent.
     const second = setup(sessionsDir, settingsFor());
@@ -468,7 +510,7 @@ describe("agent sessions", () => {
       res.end("nope");
     };
     const agent = setup(path.join(dir, "sessions"), settingsFor());
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     await agent.send(s.id, "x");
     const notice = agent.load(s.id).transcript.find((t) => t.kind === "notice");
     expect(notice?.kind === "notice" && notice.level).toBe("error");
@@ -482,7 +524,7 @@ describe("agent sessions", () => {
   it("rejects a second message while the agent is working", async () => {
     handler = () => {}; // never answers
     const agent = setup(path.join(dir, "sessions"), settingsFor());
-    const s = agent.create(dir, "build");
+    const s = agent.create(dir, "manual");
     const run = agent.send(s.id, "slow");
     await waitFor(() => agent.isRunning(s.id), 5_000, "running");
     await expect(agent.send(s.id, "second")).rejects.toThrow(/already working/);
@@ -497,7 +539,7 @@ describe("agent sessions", () => {
 describe("file tool errors", () => {
   const ctx = (): ToolContext => ({
     root: dir,
-    mode: "build",
+    mode: "manual",
     permissions: { readFiles: "allow", writeFiles: "allow", runCommands: "deny", mcpTools: "deny", git: "deny" },
     approvals: new ApprovalBroker(() => {}),
     log: new ToolLog(path.join(dir, ".logs")),

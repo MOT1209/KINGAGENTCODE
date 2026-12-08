@@ -49,6 +49,9 @@ jobs:
       - name: TypeScript
         run: npm run typecheck
 
+      - name: ESLint
+        run: npm run lint
+
       - name: Tests (default suite)
         run: npm test
 

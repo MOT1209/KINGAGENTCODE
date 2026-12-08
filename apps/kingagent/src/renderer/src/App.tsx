@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type {
+  ExecutionMode,
   AgentEvent,
   AgentStatus,
   ApprovalRequest,
@@ -23,6 +24,7 @@ import { AboutDialog, ApprovalDialog } from "./dialogs";
 import type { SettingsTab } from "./settings";
 import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
 import { resolveLang } from "../../shared/i18n";
+import { isExecutionMode, isModeShortcut, nextMode } from "../../shared/modes";
 import type { MessageKey } from "../../shared/i18n";
 import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
@@ -253,22 +255,92 @@ export function App() {
       });
     }
   };
+  /** Ask the main process to change the mode (it enforces it); the reply is the session's real mode. */
   const setMode = async (mode: SessionMode) => {
     if (!session) return;
-    const rec = await king.sessions.setMode(session.id, mode);
-    setSession((s) => (s ? { ...s, mode: rec.mode } : s));
+    try {
+      const rec = await king.sessions.setMode(session.id, mode);
+      setSession((s) => (s && s.id === rec.id ? { ...s, mode: rec.mode, transcript: rec.transcript } : s));
+      notify(t("chat.modeChanged", { mode: t(`chat.mode.${rec.mode}`) }));
+    } catch (e) {
+      notify(errorText(e), true);
+    }
+  };
+  const cycleMode = () => {
+    if (session) void setMode(nextMode(session.mode));
+  };
+  const approvePlan = async (mode: ExecutionMode) => {
+    if (!session) return;
+    const s = session;
+    setRunningIds((r) => new Set(r).add(s.id));
+    setStatus("thinking");
+    try {
+      await king.sessions.approvePlan(s.id, mode, t("chat.approvePlanMessage"));
+      setSession((cur) => (cur && cur.id === s.id ? { ...cur, mode } : cur));
+    } catch (e) {
+      notify(errorText(e), true);
+      setRunningIds((r) => {
+        const n = new Set(r);
+        n.delete(s.id);
+        return n;
+      });
+      setStatus("idle");
+    }
+  };
+  const rejectPlan = async () => {
+    if (!session) return;
+    try {
+      const rec = await king.sessions.rejectPlan(session.id);
+      setSession((cur) => (cur && cur.id === rec.id ? { ...cur, transcript: rec.transcript } : cur));
+      notify(t("chat.planRejectedToast"));
+    } catch (e) {
+      notify(errorText(e), true);
+    }
   };
   const askAgent = async (prompt: string) => {
-    // REA tasks need MCP tools, which plan mode only allows when pre-approved — use build mode.
+    // REA tasks need MCP tools, which plan mode only allows when pre-approved: leave plan for Manual
+    // (asks as the settings say). Auto and Accept Edits sessions keep their mode.
     let s = session && !runningIds.has(session.id) ? session : null;
-    if (!s) s = await newSession("build");
-    else if (s.mode !== "build") {
-      await king.sessions.setMode(s.id, "build");
-      s = { ...s, mode: "build" };
+    if (!s) s = await newSession(settings && settings.defaultSessionMode !== "plan" ? settings.defaultSessionMode : "manual");
+    else if (s.mode === "plan") {
+      const rec = await king.sessions.setMode(s.id, "manual");
+      s = { ...s, mode: rec.mode, transcript: rec.transcript };
       setSession(s);
     }
     if (s) await send(prompt, s);
   };
+
+  // Shift+Tab cycles the mode when focus is not in another input, a dialog or the terminal.
+  // The composer handles it itself (and marks the event handled).
+  const cycleRef = useRef(cycleMode);
+  cycleRef.current = cycleMode;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      const hit = isModeShortcut({
+        key: e.key,
+        shiftKey: e.shiftKey,
+        ctrlKey: e.ctrlKey,
+        altKey: e.altKey,
+        metaKey: e.metaKey,
+        isComposing: e.isComposing,
+        target: el && el !== document.body
+          ? {
+              tagName: el.tagName,
+              isContentEditable: el.isContentEditable,
+              inTerminal: Boolean(el.closest(".xterm, .terminal-panel")),
+              inDialog: Boolean(el.closest("[role=dialog], .overlay, [role=listbox]")),
+            }
+          : null,
+      });
+      if (!hit) return;
+      e.preventDefault();
+      cycleRef.current();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
   /* ---------- center tabs ---------- */
   const openTab = (tab: CenterTab) => {
@@ -367,7 +439,22 @@ export function App() {
 
   const dialogs = (
     <>
-      {approval && <ApprovalDialog request={approval} queued={approvals.length - 1} onRespond={(a, f) => void respond(a, f)} />}
+      {approval && (
+        <ApprovalDialog
+          request={approval}
+          queued={approvals.length - 1}
+          onRespond={(a, f) => void respond(a, f)}
+          onStopTask={
+            approval.sessionId
+              ? () => {
+                  // Declines this request (nothing runs) and stops the task, which settles any other waiting requests.
+                  void respond(false, undefined);
+                  void king.sessions.cancel(approval.sessionId!);
+                }
+              : undefined
+          }
+        />
+      )}
       {dialog === "settings" && (
         <Suspense fallback={null}>
           <SettingsDialog
@@ -686,6 +773,10 @@ export function App() {
                 onSend={(t) => void send(t)}
                 onCancel={() => session && void king.sessions.cancel(session.id)}
                 onSetMode={(m) => void setMode(m)}
+                onCycleMode={cycleMode}
+                onApprovePlan={(m) => void approvePlan(m)}
+                onRejectPlan={() => void rejectPlan()}
+                defaultExecMode={settings && isExecutionMode(settings.defaultSessionMode) ? settings.defaultSessionMode : "manual"}
                 onNewSession={() => void newSession()}
                 draft={draft}
                 setDraft={setDraft}
@@ -744,6 +835,7 @@ export function App() {
           mcp={mcp}
           onOpenDiff={(p) => void openDiff(p)}
           onRefreshGit={() => void refreshGit()}
+          onStop={() => session && void king.sessions.cancel(session.id)}
         />
         )}
       </div>

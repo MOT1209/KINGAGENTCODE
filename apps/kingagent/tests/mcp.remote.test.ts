@@ -61,6 +61,7 @@ async function startRemote(opts: { oauth?: boolean; requiredHeader?: [string, st
       req.on("data", (c) => (b += c));
       req.on("end", () => resolve(b));
     });
+  // eslint-disable-next-line @typescript-eslint/no-misused-promises -- test server; Node ignores the returned promise
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", base);
     if (url.pathname === "/.well-known/oauth-protected-resource/mcp" || url.pathname === "/.well-known/oauth-protected-resource") {

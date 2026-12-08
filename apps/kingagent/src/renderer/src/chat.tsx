@@ -1,16 +1,20 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   AgentStatus,
+  ExecutionMode,
   GitStatus,
   McpServerStatus,
   PermissionMode,
+  PermissionRecord,
   ProviderConfig,
   SessionMode,
   SessionRecord,
   ToolPermissions,
   TranscriptItem,
 } from "../../shared/types";
+import { EXECUTION_MODES, isModeShortcut } from "../../shared/modes";
 import { stateDot } from "./mcp";
+import { ModeSelector } from "./modeSelector";
 import { Icon, LogoMark } from "./brand";
 import { useDismiss } from "./layout";
 import { Markdown } from "./views";
@@ -138,6 +142,13 @@ export interface ChatPanelProps {
   onSend: (text: string) => void;
   onCancel: () => void;
   onSetMode: (mode: SessionMode) => void;
+  /** Shift+Tab in the composer. */
+  onCycleMode: () => void;
+  onApprovePlan: (mode: ExecutionMode) => void;
+  onRejectPlan: () => void;
+  /** Execution mode preselected in the plan banner. */
+  defaultExecMode: ExecutionMode;
+  /** Active model, shown beside the mode selector. */
   onNewSession: () => void;
   draft: string;
   setDraft: (text: string) => void;
@@ -147,13 +158,27 @@ export function ChatPanel(p: ChatPanelProps) {
   const { t } = useT();
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
-  const items = p.session?.transcript ?? [];
+  const items = useMemo(() => p.session?.transcript ?? [], [p.session?.transcript]);
   useEffect(() => {
     const el = scroller.current;
     if (el && stick.current) el.scrollTop = el.scrollHeight;
   });
-  const lastAssistant = useMemo(() => [...items].reverse().find((t) => t.kind === "assistant"), [items]);
-  const showPlanApproval = p.session?.mode === "plan" && !p.running && Boolean(lastAssistant);
+  // The plan is the agent's last reply in plan mode; it can be approved until the user answers or rejects it.
+  const lastAssistantIndex = useMemo(() => items.findLastIndex((t) => t.kind === "assistant" && t.text.trim() !== ""), [items]);
+  const lastUserIndex = useMemo(() => items.findLastIndex((t) => t.kind === "user"), [items]);
+  const [rejected, setRejected] = useState<string | null>(null);
+  const planKey = p.session ? `${p.session.id}:${lastAssistantIndex}` : "";
+  const showPlanApproval =
+    p.session?.mode === "plan" && !p.running && lastAssistantIndex > lastUserIndex && lastAssistantIndex >= 0 && rejected !== planKey;
+  const [execMode, setExecMode] = useState<ExecutionMode>(p.defaultExecMode);
+  useEffect(() => setExecMode(p.defaultExecMode), [p.defaultExecMode, planKey]);
+
+  // Activity of the running task: tool calls since the last user message, and the one running now.
+  const taskTools = useMemo(
+    () => items.slice(lastUserIndex + 1).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool"),
+    [items, lastUserIndex],
+  );
+  const currentTool = [...taskTools].reverse().find((t) => t.status === "running");
 
   const send = () => {
     const text = p.draft.trim();
@@ -198,28 +223,57 @@ export function ChatPanel(p: ChatPanelProps) {
             </div>
           )}
           <TranscriptView items={items} />
-          {p.running && (
-            <div className="row muted" role="status" aria-live="polite">
-              <span className="dot busy" /> {t(statusKey(p.status))}
-            </div>
-          )}
         </div>
       </div>
       <div className="composer">
         <div className="composer-inner">
+          {p.running && (
+            <div className={`agent-activity ${p.status === "awaiting-approval" ? "waiting" : ""}`} role="status" aria-live="polite">
+              <span className={`dot ${p.status === "awaiting-approval" ? "warn" : "busy"}`} />
+              <b>
+                {p.status === "awaiting-approval"
+                  ? t("chat.activity.waiting")
+                  : p.session.mode === "plan"
+                    ? t("chat.activity.planning")
+                    : t("chat.activity.executing")}
+              </b>
+              <span className="faint">·</span>
+              <span className="activity-op mono" dir="auto">
+                {currentTool ? t("chat.activity.tool", { tool: currentTool.name }) : t(statusKey(p.status))}
+              </span>
+              <span className="spacer" />
+              <span className={`chip mode-chip mode-${p.session.mode}`}>
+                <Icon name={`mode-${p.session.mode}`} size={12} /> {t(`chat.mode.${p.session.mode}`)}
+              </span>
+              <span className="faint activity-steps">{t("chat.activity.steps", { n: taskTools.length })}</span>
+            </div>
+          )}
           {showPlanApproval && (
-            <div className="plan-banner">
-              <Icon name="check" size={16} />
+            <div className="plan-banner" role="region" aria-label={t("chat.planReady")}>
+              <Icon name="mode-plan" size={16} />
               <span className="grow">{t("chat.planReady")}</span>
               <span className="spacer" />
+              <label className="plan-exec">
+                <span className="faint">{t("chat.approvePlanIn")}</span>
+                <select value={execMode} onChange={(e) => setExecMode(e.target.value as ExecutionMode)}>
+                  {EXECUTION_MODES.map((m) => (
+                    <option key={m} value={m}>
+                      {t(`chat.mode.${m}`)}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button
-                className="btn primary sm"
+                className="btn sm"
                 onClick={() => {
-                  p.onSetMode("build");
-                  p.onSend(t("chat.approvePlanMessage"));
+                  setRejected(planKey);
+                  p.onRejectPlan();
                 }}
               >
-                {t("chat.approvePlan")}
+                {t("chat.rejectPlan")}
+              </button>
+              <button className="btn primary sm" onClick={() => p.onApprovePlan(execMode)}>
+                <Icon name="check" size={13} /> {t("chat.approvePlan")}
               </button>
             </div>
           )}
@@ -227,7 +281,7 @@ export function ChatPanel(p: ChatPanelProps) {
             <Composer {...p} onSubmit={send} />
           </div>
           <div className="composer-foot faint">
-            <span className="truncate">{p.session.mode === "plan" ? t("chat.planHint") : t("chat.buildHint")}</span>
+            <span className="truncate">{t(`chat.modeDesc.${p.session.mode}`)}</span>
             <span className="spacer" />
             <span className="composer-keys">{t("chat.shortcuts")}</span>
           </div>
@@ -263,6 +317,11 @@ function Composer(p: ChatPanelProps & { onSubmit: () => void }) {
         onKeyDown={(e) => {
           // Never send while an input method (Arabic, CJK…) is composing.
           if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+          if (isModeShortcut({ ...e, isComposing: false, target: { isComposer: true } })) {
+            e.preventDefault();
+            p.onCycleMode();
+            return;
+          }
           if (e.key === "Enter" && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
             e.preventDefault();
             p.onSubmit();
@@ -274,14 +333,8 @@ function Composer(p: ChatPanelProps & { onSubmit: () => void }) {
         rows={2}
       />
       <div className="composer-controls">
-        <div className="segmented" role="group" aria-label={t("chat.modeHint")} title={t("chat.modeHint")} data-ui="mode">
-          <button className={mode === "plan" ? "active" : ""} aria-pressed={mode === "plan"} onClick={() => p.onSetMode("plan")} disabled={p.running}>
-            {t("chat.mode.plan")}
-          </button>
-          <button className={mode === "build" ? "active" : ""} aria-pressed={mode === "build"} onClick={() => p.onSetMode("build")} disabled={p.running}>
-            {t("chat.mode.build")}
-          </button>
-        </div>
+        {/* The mode can change while the agent works; the next operation uses the new mode. */}
+        <ModeSelector mode={mode} onChange={p.onSetMode} />
         <ModelPicker {...p} />
         <PermissionChip permissions={p.permissions} onOpen={() => p.onOpenSettings("permissions")} />
         <span className="spacer" />
@@ -403,6 +456,7 @@ export function ActivityPanel(props: {
   mcp: McpServerStatus[];
   onOpenDiff: (path?: string) => void;
   onRefreshGit: () => void;
+  onStop: () => void;
   onClose?: () => void;
 }) {
   const { t, num, time } = useT();
@@ -429,9 +483,18 @@ export function ActivityPanel(props: {
         <div className="section">
           <div className="row mb-10">
             <span className={`dot ${props.running ? "busy" : props.status === "error" ? "err" : "ok"}`} />
-            <b>{t(statusKey(props.status))}</b>
+            <b>{props.running ? t(statusKey(props.status)) : props.status === "error" ? t(statusKey(props.status)) : t("chat.activity.idle")}</b>
             <span className="spacer" />
-            {props.session && <span className={`chip ${props.session.mode === "plan" ? "" : "gold"}`}>{t(`chat.mode.${props.session.mode}`)}</span>}
+            {props.session && (
+              <span className={`chip mode-chip mode-${props.session.mode}`} title={t("activity.mode")}>
+                <Icon name={`mode-${props.session.mode}`} size={12} /> {t(`chat.mode.${props.session.mode}`)}
+              </span>
+            )}
+            {props.running && (
+              <button className="btn danger sm" onClick={props.onStop}>
+                <Icon name="stop" size={12} /> {t("chat.stop")}
+              </button>
+            )}
           </div>
           <div className="stat-grid">
             <div className="stat">
@@ -498,9 +561,14 @@ export function ActivityPanel(props: {
                 </button>
               )}
               {shown.map((tc, i) => (
-                <div key={`${tc.id}-${i}`} className="titem" title={toolSummary(tc.name, tc.input)}>
+                <div
+                  key={`${tc.id}-${i}`}
+                  className="titem"
+                  title={[toolSummary(tc.name, tc.input), tc.permission && `${t(`chat.mode.${tc.permission.mode}`)} · ${tc.permission.reason}`].filter(Boolean).join("\n")}
+                >
                   <span className={`dot ${tc.status === "running" ? "busy" : tc.status === "ok" ? "ok" : "err"}`} />
                   <span className="tname">{prettyToolName(tc.name)}</span>
+                  {tc.permission && <PermissionTag p={tc.permission} />}
                   <span className="faint">{time(tc.at)}</span>
                 </div>
               ))}
@@ -523,4 +591,21 @@ export function ActivityPanel(props: {
       </div>
     </aside>
   );
+}
+
+/** How the permission policy settled a tool call: allowed, asked (approved/declined) or blocked. */
+function PermissionTag({ p }: { p: PermissionRecord }) {
+  const { t } = useT();
+  const label =
+    p.action === "allow"
+      ? t("activity.policy.allow")
+      : p.action === "deny"
+        ? t("activity.policy.deny")
+        : p.approved === true
+          ? t("activity.policy.approved")
+          : p.approved === false
+            ? t("activity.policy.declined")
+            : t("activity.policy.ask");
+  const tone = p.action === "deny" || p.approved === false ? "err" : p.action === "ask" ? "warn" : "ok";
+  return <span className={`perm-tag ${tone} risk-${p.risk}`}>{label}</span>;
 }

@@ -248,13 +248,13 @@ function createMatcher(pattern: string, flags: string) {
 export async function searchText(
   root: string,
   pattern: string,
-  opts: { glob?: string; maxResults?: number; caseSensitive?: boolean } = {},
+  opts: { glob?: string; maxResults?: number; caseSensitive?: boolean; skip?: (rel: string) => boolean } = {},
 ): Promise<{ hits: SearchHit[]; truncated: boolean }> {
   const flags = opts.caseSensitive ? "" : "i";
   try {
     new RegExp(pattern, flags);
   } catch (err) {
-    throw new Error(`Invalid regular expression: ${(err as Error).message}`);
+    throw new Error(`Invalid regular expression: ${(err as Error).message}`, { cause: err });
   }
   const match = createMatcher(pattern, flags);
   const globRe = opts.glob ? globToRegExp(opts.glob) : null;
@@ -285,6 +285,7 @@ export async function searchText(
   for await (const file of walkFiles(root, 50_000)) {
     const rel = toWorkspaceRelative(root, file);
     if (globRe && !globRe.test(rel)) continue;
+    if (opts.skip?.(rel)) continue;
     let buf: Buffer;
     try {
       const stat = await fsp.stat(file);
@@ -331,6 +332,51 @@ export function globToRegExp(glob: string): RegExp {
 
 function escapeRe(s: string): string {
   return s.replace(/[.+^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Files at the workspace root whose text tells agents how to work in the project, in the order they are read. */
+export const INSTRUCTION_FILES = ["AGENTS.md", "KINGAGENT.md", "CLAUDE.md"] as const;
+/** Most characters of project instructions put into the system prompt (all files together). */
+export const INSTRUCTIONS_LIMIT = 16_000;
+
+export interface ProjectInstructions {
+  file: string;
+  text: string;
+  truncated: boolean;
+}
+
+/**
+ * The project's own agent instructions (AGENTS.md, KINGAGENT.md, CLAUDE.md at the root).
+ * Only regular UTF-8 files inside the workspace are read; the total is capped.
+ */
+export async function readProjectInstructions(root: string): Promise<ProjectInstructions[]> {
+  const out: ProjectInstructions[] = [];
+  let budget = INSTRUCTIONS_LIMIT;
+  for (const name of INSTRUCTION_FILES) {
+    if (budget <= 0) break;
+    try {
+      const abs = resolveInWorkspace(root, name); // a symlink that leaves the workspace is refused
+      // Check and read through one open handle, so a file swapped in between is never read.
+      const handle = await fsp.open(abs, "r");
+      let buf: Buffer;
+      try {
+        const stat = await handle.stat();
+        if (!stat.isFile() || stat.size > MAX_READ_BYTES) continue;
+        buf = await handle.readFile();
+      } finally {
+        await handle.close();
+      }
+      if (nonUtf8Reason(buf)) continue;
+      const text = buf.toString("utf8").replace(/^\uFEFF/, "").trim();
+      if (!text) continue;
+      const truncated = text.length > budget;
+      out.push({ file: name, text: truncated ? text.slice(0, budget) : text, truncated });
+      budget -= text.length;
+    } catch {
+      // missing, unreadable or outside the workspace: skip
+    }
+  }
+  return out;
 }
 
 export async function summarizeProject(root: string): Promise<ProjectSummary> {

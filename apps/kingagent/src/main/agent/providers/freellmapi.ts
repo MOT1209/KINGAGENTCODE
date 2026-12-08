@@ -1,8 +1,10 @@
 import { isRoutingAliasId, normalizeFreeLlmBaseUrl, type FreeLlmModel } from "../../../shared/freellmapi";
 import type { ProviderConfig } from "../../../shared/types";
+import { statusFromHttp } from "../../../shared/modelCatalog";
 import { errorDetail, freeLlmHeaders } from "../../freellmapi";
 import { OpenAICompatibleSession } from "./openaiCompatible";
 import { ProviderError, type TurnArgs } from "./types";
+import { tm } from "../../i18n";
 
 /**
  * Runs turns through a FreeLLMAPI gateway: OpenAI Chat Completions (streaming, tools,
@@ -21,7 +23,7 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
   }
 
   protected override missingModelMessage(): string {
-    return `No model is selected for "${this.cfg.label}". In Settings → Providers, pick a model marked “tools” or a routing mode such as auto.`;
+    return tm("main.provider.freeNoModel", { label: this.cfg.label });
   }
 
   /** Router entries (auto, auto:<x>, fusion, gateway-owned aliases) pick a model per request. */
@@ -31,17 +33,14 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
 
   protected override beforeTurn(tools: TurnArgs["tools"]): void {
     if (!this.apiKey) {
-      throw new ProviderError(`No unified API key is stored for "${this.cfg.label}". Copy it from the Keys page of the FreeLLMAPI dashboard into Settings → Providers.`);
+      throw new ProviderError(tm("main.provider.freeNoKey", { label: this.cfg.label }), "INVALID_API_KEY");
     }
     // Never pretend tools worked: a model the gateway lists without "tools" support is refused
     // up front. Routers are exempt (by catalog entry or alias id): the router skips models
     // without tools when a request carries tools.
     const info = this.modelInfo();
     if (tools.length && info?.supportsTools === false && !this.isRouter(info)) {
-      throw new ProviderError(
-        `"${this.cfg.model}" does not support tool calls (FreeLLMAPI lists no "tools" in its supported_parameters), and KingAgent's agent needs tools. ` +
-          `Choose a model marked “tools” or a routing mode such as auto in Settings → Providers.`,
-      );
+      throw new ProviderError(tm("main.provider.freeNoTools", { model: this.cfg.model }), "UNSUPPORTED");
     }
   }
 
@@ -62,29 +61,28 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
     const err = (chunk as { error?: unknown } | null)?.error;
     if (err === undefined || err === null) return null;
     const raw = typeof err === "string" ? err : typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : JSON.stringify(err);
-    const detail = errorDetail(raw, this.apiKey) || "no details";
-    return new ProviderError(`${this.cfg.label} stopped the response with an error: ${detail}`);
+    const detail = errorDetail(raw, this.apiKey) || tm("main.provider.noDetails");
+    return new ProviderError(tm("main.provider.freeStreamError", { label: this.cfg.label, detail }));
   }
 
   protected override httpError(status: number, body: string): ProviderError {
     const detail = errorDetail(body, this.apiKey);
-    const said = detail ? ` Gateway said: ${detail}` : "";
+    const said = detail ? tm("main.provider.gatewaySaid", { detail }) : "";
     const label = this.cfg.label;
     if (status >= 300 && status < 400) {
-      return new ProviderError(`${label} redirected the request (HTTP ${status}). Set the final address as the base URL; the key is not sent to redirects.`);
+      return new ProviderError(tm("main.provider.freeRedirect", { label, status }), "INVALID_ENDPOINT");
     }
-    if (status === 401 || status === 403) return new ProviderError(`${label} rejected the unified API key (HTTP ${status}).${said}`);
+    if (status === 401 || status === 403) return new ProviderError(tm("main.provider.freeRejectedKey", { label, status, said }), "INVALID_API_KEY");
     if (status === 400 && this.isRouter(this.modelInfo())) {
-      return new ProviderError(
-        `${label} cannot route "${this.cfg.model}" (HTTP 400): this routing mode or profile is not available on this gateway, or no enabled model can serve it. Refresh the catalog or use auto.${said}`,
-      );
+      return new ProviderError(tm("main.provider.freeCannotRoute", { label, model: this.cfg.model, said }), "MODEL_NOT_FOUND");
     }
-    if (status === 404) return new ProviderError(`${label} does not know the model "${this.cfg.model}" (HTTP 404). Refresh the catalog and pick another model.${said}`);
+    if (status === 404) return new ProviderError(tm("main.provider.freeUnknownModel", { label, model: this.cfg.model, said }), "MODEL_NOT_FOUND");
     if (status === 429 || status === 503) {
       return new ProviderError(
-        `${label} could not serve "${this.cfg.model}" right now (HTTP ${status}): its upstream keys are rate-limited, out of quota or missing. Try again later, pick another model, or use a routing mode such as auto.${said}`,
+        tm("main.provider.freeUnavailable", { label, model: this.cfg.model, status, said }),
+        status === 429 ? "RATE_LIMITED" : "SERVICE_UNAVAILABLE",
       );
     }
-    return new ProviderError(`${label} returned HTTP ${status}.${said}`);
+    return new ProviderError(tm("main.provider.freeHttp", { label, status, said }), statusFromHttp(status, detail));
   }
 }

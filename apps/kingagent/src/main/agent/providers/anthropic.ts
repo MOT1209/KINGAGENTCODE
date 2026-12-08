@@ -1,6 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type { AnthropicFeatures, ProviderConfig } from "../../../shared/types";
 import { ANTHROPIC_FULL } from "../../../shared/providerCatalog";
+import { statusFromHttp } from "../../../shared/modelCatalog";
+import { tm } from "../../i18n";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
@@ -157,16 +159,15 @@ export class AnthropicSession implements ProviderSession {
         if (signal.aborted) throw err;
         if (err instanceof Anthropic.AuthenticationError) {
           throw new ProviderError(
-            this.cfg.baseUrl
-              ? `${this.cfg.label} rejected the credentials. Check the API key and auth style in Settings → AI providers.`
-              : "Anthropic rejected the credentials. Add an API key in Settings → AI providers, or set ANTHROPIC_API_KEY / run `ant auth login`.",
+            this.cfg.baseUrl ? tm("main.provider.badCredentialsCustom", { label: this.cfg.label }) : tm("main.provider.badCredentialsAnthropic"),
+            "INVALID_API_KEY",
           );
         }
-        if (err instanceof Anthropic.RateLimitError) throw new ProviderError("Anthropic rate limit reached. Wait a moment and retry.");
-        if (err instanceof Anthropic.APIError) throw new ProviderError(`Anthropic API error ${err.status ?? ""}: ${err.message}`);
+        if (err instanceof Anthropic.RateLimitError) throw new ProviderError(tm("main.provider.anthropicRateLimit"), "RATE_LIMITED");
+        if (err instanceof Anthropic.APIError) throw new ProviderError(tm("main.provider.anthropicApiError", { status: err.status ?? "", error: err.message }), err.status ? statusFromHttp(err.status, err.message) : undefined);
         // An unparseable streamed tool input or a dropped connection: re-issue the turn.
         if (attempt >= MAX_PARSE_RETRIES) throw err;
-        cb.onNotice("warn", "The response stream was interrupted; retrying the turn.");
+        cb.onNotice("warn", tm("main.agent.streamRetry"));
       }
     }
 

@@ -2,6 +2,7 @@
 // - never follows redirects: a key must only reach the address the user configured;
 // - caps the body size; times out; maps network failures to readable, key-free messages.
 import { sanitizeErrorText, errorDetail } from "./freellmapi";
+import { tm } from "./i18n";
 
 export const MAX_JSON_BYTES = 20_000_000;
 
@@ -12,6 +13,7 @@ export class HttpJsonError extends Error {
     /** Sanitized server error text, used to classify the failure. */
     readonly detail = "",
     readonly network = false,
+    readonly timeout = false,
   ) {
     super(message);
     this.name = "HttpJsonError";
@@ -36,13 +38,13 @@ export function networkMessage(err: unknown, url: string, label: string, timeout
   } catch {
     /* keep url */
   }
-  if (e?.name === "TimeoutError") return `${label} at ${host} did not answer within ${Math.round(timeoutMs / 1000)} s.`;
+  if (e?.name === "TimeoutError") return tm("main.net.timeout", { label, host, seconds: Math.round(timeoutMs / 1000) });
   const code = e?.cause?.code;
-  if (code === "ECONNREFUSED") return `Nothing is listening at ${host}. Is the server running, and is the port right?`;
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return `The host ${host} could not be found.`;
-  if (code === "ECONNRESET") return `${host} closed the connection. Check the base URL (http vs https) and the port.`;
-  if (typeof code === "string" && /CERT|SSL|TLS/i.test(code)) return `TLS certificate problem talking to ${host} (${code}).`;
-  return `Cannot reach ${label} at ${host}: ${sanitizeErrorText(e?.cause?.message ?? e?.message ?? "unknown error")}`;
+  if (code === "ECONNREFUSED") return tm("main.net.refused", { host });
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return tm("main.net.notFound", { host });
+  if (code === "ECONNRESET") return tm("main.net.reset", { host });
+  if (typeof code === "string" && /CERT|SSL|TLS/i.test(code)) return tm("main.net.tls", { host, code });
+  return tm("main.net.cannotReach", { label, host, error: sanitizeErrorText(e?.cause?.message ?? e?.message ?? tm("main.net.unknownError")) });
 }
 
 export async function getJson(url: string, o: HttpJsonOptions): Promise<{ status: number; body: unknown }> {
@@ -55,27 +57,27 @@ export async function getJson(url: string, o: HttpJsonOptions): Promise<{ status
     res = await fetch(url, { headers: o.headers, signal, redirect: "manual" });
     if (Number(res.headers.get("content-length") ?? 0) > MAX_JSON_BYTES) {
       await res.body?.cancel().catch(() => {});
-      throw new HttpJsonError(`${o.label} returned more than ${MAX_JSON_BYTES / 1_000_000} MB.`, res.status);
+      throw new HttpJsonError(tm("main.net.tooLarge", { label: o.label, mb: MAX_JSON_BYTES / 1_000_000 }), res.status);
     }
     text = await res.text();
-    if (text.length > MAX_JSON_BYTES) throw new HttpJsonError(`${o.label} returned more than ${MAX_JSON_BYTES / 1_000_000} MB.`, res.status);
+    if (text.length > MAX_JSON_BYTES) throw new HttpJsonError(tm("main.net.tooLarge", { label: o.label, mb: MAX_JSON_BYTES / 1_000_000 }), res.status);
   } catch (err) {
     if (o.signal?.aborted || err instanceof HttpJsonError) throw err;
-    throw new HttpJsonError(networkMessage(err, url, o.label, o.timeoutMs), undefined, "", true);
+    throw new HttpJsonError(networkMessage(err, url, o.label, o.timeoutMs), undefined, "", true, (err as { name?: string })?.name === "TimeoutError");
   }
   if (res.status >= 300 && res.status < 400) {
     throw new HttpJsonError(
-      `${o.label} redirects elsewhere (HTTP ${res.status}). Enter the final address as the base URL; KingAgent does not follow redirects with your key.`,
+      tm("main.net.redirects", { label: o.label, status: res.status }),
       res.status,
     );
   }
   if (!res.ok) {
     const detail = sanitizeErrorText(errorDetail(text, secrets.find(Boolean)), secrets);
-    throw new HttpJsonError(`${o.label} returned HTTP ${res.status}.${detail ? ` ${detail}` : ""}`, res.status, detail);
+    throw new HttpJsonError(detail ? tm("main.net.httpDetail", { label: o.label, status: res.status, detail }) : tm("main.net.http", { label: o.label, status: res.status }), res.status, detail);
   }
   try {
     return { status: res.status, body: JSON.parse(text) };
   } catch {
-    throw new HttpJsonError(`${o.label} did not return JSON.`, res.status);
+    throw new HttpJsonError(tm("main.net.notJson", { label: o.label }), res.status);
   }
 }

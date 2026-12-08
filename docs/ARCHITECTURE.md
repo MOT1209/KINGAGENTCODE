@@ -134,5 +134,12 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
   number/time formatting) and sets `<html lang dir>` and `--font-scale`. The application menu is translated in
   `main/index.ts` and rebuilt when the language setting changes.
 - RTL: `styles.css` uses logical properties (`*-inline-*`); code, diffs, paths, commands and the terminal are
-  forced LTR, and user/agent text uses `dir="auto"`. Text produced by the main process (errors, approval
-  details, provider catalog notes) is not translated.
+  forced LTR, and user/agent text uses `dir="auto"`.
+- Main process: `main/i18n.ts` holds the current UI language (`setMainLanguage`, set in `main/index.ts` at
+  start-up and when the language setting changes) and `tm(key, vars)` translates the `main.*` keys: errors
+  shown to the user, chat notices, approval titles/details and connection/model test results. It defaults to
+  English, so tests and code running without Electron stay English. Text sent to the model (tool results,
+  approval feedback) stays English. Because messages are translated, never classify an error by its text:
+  `ProviderError.status` and `HttpJsonError.timeout`/`network` carry the test status instead.
+- Not translated: provider catalog notes (`shared/providerCatalog.ts`), raw text from upstream servers,
+  input-validation errors for malformed IPC calls, and product/model names.

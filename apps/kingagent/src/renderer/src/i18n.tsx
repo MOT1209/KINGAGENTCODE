@@ -54,3 +54,10 @@ export function I18nProvider({ lang, fontScale, children }: { lang: Lang; fontSc
 export function useT(): I18n {
   return useContext(Ctx);
 }
+
+/** The main process stores new sessions under this English title until the first message. */
+const UNTITLED_SESSION = "New session";
+
+export function sessionTitle(title: string, t: I18n["t"]): string {
+  return title === UNTITLED_SESSION ? t("sessions.new") : title;
+}

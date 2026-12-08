@@ -7,6 +7,7 @@
 // - Integrity: electron-updater verifies the installer against the sha512 in latest.yml.
 // - Development builds never check (there is no app-update.yml and nothing to replace).
 import { plainReleaseNotes, type UpdateStatus } from "../shared/update";
+import { tm } from "./i18n";
 
 /** The part of electron-updater's AppUpdater this module uses (injectable for tests). */
 export interface UpdaterLike {
@@ -96,7 +97,7 @@ export class UpdateController {
 
   async download(): Promise<UpdateStatus> {
     if (!this.updater) return this.status;
-    if (this.status.state !== "available") throw new Error("There is no update to download. Check for updates first.");
+    if (this.status.state !== "available") throw new Error(tm("main.updates.nothingToDownload"));
     this.set({ state: "downloading", version: this.status.version, percent: 0 });
     try {
       await this.updater.downloadUpdate();
@@ -108,7 +109,7 @@ export class UpdateController {
 
   install(): void {
     if (!this.updater) return;
-    if (this.status.state !== "downloaded") throw new Error("The update has not been downloaded yet.");
+    if (this.status.state !== "downloaded") throw new Error(tm("main.updates.notDownloaded"));
     // Not silent: the user sees the installer; KingAgent starts again afterwards.
     this.updater.quitAndInstall(false, true);
   }

@@ -1,5 +1,6 @@
 import { spawn, execFile } from "node:child_process";
 import type { ProviderConfig } from "../../../shared/types";
+import { tm } from "../../i18n";
 import { ProviderError, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
 interface CliState {
@@ -86,11 +87,11 @@ export class ClaudeCliSession implements ProviderSession {
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
     args.push("--permission-mode", this.cfg.cliPermissionMode ?? "default");
     if (this.cfg.model) {
-      if (!SAFE_ARG.test(this.cfg.model)) throw new ProviderError("Invalid model name for Claude Code CLI.");
+      if (!SAFE_ARG.test(this.cfg.model)) throw new ProviderError(tm("main.provider.cliBadModel"));
       args.push("--model", this.cfg.model);
     }
     if (this.state.sessionId) {
-      if (!SAFE_ARG.test(this.state.sessionId)) throw new ProviderError("Invalid stored Claude Code session id.");
+      if (!SAFE_ARG.test(this.state.sessionId)) throw new ProviderError(tm("main.provider.cliBadSession"));
       args.push("--resume", this.state.sessionId);
     }
     // KingAgent's workflow instructions lead the first prompt of a conversation.
@@ -125,13 +126,13 @@ export class ClaudeCliSession implements ProviderSession {
       });
       child.on("error", (err) => {
         signal.removeEventListener("abort", onAbort);
-        reject(new ProviderError(`Could not start Claude Code CLI (${exe}): ${err.message}. Install it or set its path in Settings.`));
+        reject(new ProviderError(tm("main.provider.cliCannotStart", { exe, error: err.message })));
       });
       child.on("close", (code) => {
         signal.removeEventListener("abort", onAbort);
         if (signal.aborted) return reject(new DOMException("Aborted", "AbortError"));
-        if (final?.isError) return reject(new ProviderError(`Claude Code reported an error: ${final.text || stderr}`));
-        if (code !== 0 && !final) return reject(new ProviderError(`Claude Code CLI exited with code ${code}. ${stderr.trim()}`));
+        if (final?.isError) return reject(new ProviderError(tm("main.provider.cliReported", { error: final.text || stderr })));
+        if (code !== 0 && !final) return reject(new ProviderError(tm("main.provider.cliExited", { code: String(code), stderr: stderr.trim() })));
         resolve({ stop: "end", toolCalls: [] });
       });
       child.stdin.end(prompt, "utf8");

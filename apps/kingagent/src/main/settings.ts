@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { ProviderConfig, Settings } from "../shared/types";
+import { tm } from "./i18n";
 import { REA_SERVER_ID, defaultReaServer } from "../rea/shared/reaConfig";
 import { FREELLMAPI_PRESET_ID, clampTimeoutMs, normalizeFreeLlmBaseUrl } from "../shared/freellmapi";
 import { ANTHROPIC_COMPAT, ANTHROPIC_FULL, DEFAULT_PRESET_IDS, findPreset, providerFromPreset } from "../shared/providerCatalog";
@@ -225,7 +226,7 @@ export class SettingsStore {
       delete this.secrets[providerId];
     } else {
       if (!this.cipher.available()) {
-        throw new Error("OS credential encryption is unavailable; refusing to store the key in plain text.");
+        throw new Error(tm("main.settings.noEncryption"));
       }
       this.secrets[providerId] = this.cipher.encrypt(secret).toString("base64");
     }

@@ -1,6 +1,7 @@
 // FreeLLMAPI catalog client: connection test, model discovery and the local catalog cache.
 // Runs only in the main process: the unified key never reaches the renderer.
 import fs from "node:fs";
+import { tm } from "./i18n";
 import {
   applyDashboardPricing,
   clampTimeoutMs,
@@ -77,7 +78,7 @@ export function errorDetail(text: string, apiKey: string | undefined): string {
 function networkError(err: unknown, base: string, timeoutMs: number): FreeLlmError {
   const e = err as { name?: string; message?: string; cause?: { code?: string; message?: string } };
   if (e?.name === "TimeoutError") {
-    return new FreeLlmError("timeout", `FreeLLMAPI at ${base} did not answer within ${Math.round(timeoutMs / 1000)} s. Check that it is running, or raise the request timeout.`);
+    return new FreeLlmError("timeout", tm("main.free.timeout", { base, seconds: Math.round(timeoutMs / 1000) }));
   }
   const code = e?.cause?.code;
   const host = (() => {
@@ -87,12 +88,12 @@ function networkError(err: unknown, base: string, timeoutMs: number): FreeLlmErr
       return base;
     }
   })();
-  if (code === "ECONNREFUSED") return new FreeLlmError("network-error", `Nothing is listening at ${host}. Is FreeLLMAPI running, and is this its port?`);
-  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new FreeLlmError("network-error", `The host in ${base} could not be found.`);
-  if (code === "ECONNRESET") return new FreeLlmError("network-error", `${host} closed the connection. Check the base URL (http vs https) and the port.`);
-  if (typeof code === "string" && /CERT|SSL|TLS/i.test(code)) return new FreeLlmError("network-error", `TLS certificate problem talking to ${host} (${code}).`);
-  const why = sanitizeErrorText(e?.cause?.message ?? e?.message ?? "unknown error");
-  return new FreeLlmError("network-error", `Cannot reach FreeLLMAPI at ${base}: ${why}`);
+  if (code === "ECONNREFUSED") return new FreeLlmError("network-error", tm("main.free.refused", { host }));
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return new FreeLlmError("network-error", tm("main.free.notFound", { base }));
+  if (code === "ECONNRESET") return new FreeLlmError("network-error", tm("main.net.reset", { host }));
+  if (typeof code === "string" && /CERT|SSL|TLS/i.test(code)) return new FreeLlmError("network-error", tm("main.net.tls", { host, code }));
+  const why = sanitizeErrorText(e?.cause?.message ?? e?.message ?? tm("main.net.unknownError"));
+  return new FreeLlmError("network-error", tm("main.free.cannotReach", { base, error: why }));
 }
 
 /** A full FreeLLMAPI catalog is a few hundred KB; anything far larger is not a model list. */
@@ -117,7 +118,7 @@ export async function fetchFreeLlmModels(
 ): Promise<FetchedCatalog> {
   const base = normalizeFreeLlmBaseUrl(cfg.baseUrl);
   if (!base.ok) throw new FreeLlmError("invalid-url", base.error);
-  if (!apiKey) throw new FreeLlmError("missing-key", "No unified API key is stored. Copy it from the Keys page of the FreeLLMAPI dashboard and save it here.");
+  if (!apiKey) throw new FreeLlmError("missing-key", tm("main.free.noKey"));
   const timeoutMs = clampTimeoutMs(cfg.requestTimeoutMs);
   const timeout = AbortSignal.timeout(timeoutMs);
   const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
@@ -143,7 +144,7 @@ export async function fetchFreeLlmModels(
   if (res.status >= 300 && res.status < 400) {
     throw new FreeLlmError(
       "unexpected-response",
-      `${base.url} redirects elsewhere (HTTP ${res.status}). Enter the final address (for example https instead of http) as the base URL; KingAgent does not follow redirects with your key.`,
+      tm("main.free.redirects", { url: base.url, status: res.status }),
       res.status,
     );
   }
@@ -151,25 +152,25 @@ export async function fetchFreeLlmModels(
   if (res.status === 401 || res.status === 403) {
     throw new FreeLlmError(
       "auth-failed",
-      `FreeLLMAPI rejected the API key (HTTP ${res.status}). Use the unified key from the Keys page of its dashboard.${detail ? ` Server said: ${detail}` : ""}`,
+      tm("main.free.rejectedKey", { status: res.status, said: detail ? tm("main.free.serverSaid", { detail }) : "" }),
       res.status,
     );
   }
   if (res.status === 404) {
-    throw new FreeLlmError("unexpected-response", `There is no model list at ${base.url}/models (HTTP 404). Check the base URL.`, 404);
+    throw new FreeLlmError("unexpected-response", tm("main.free.noModelList", { url: base.url }), 404);
   }
   if (!res.ok) {
-    throw new FreeLlmError("unexpected-response", `FreeLLMAPI returned HTTP ${res.status}.${detail ? ` ${detail}` : ""}`, res.status);
+    throw new FreeLlmError("unexpected-response", detail ? tm("main.free.httpDetail", { status: res.status, detail }) : tm("main.free.http", { status: res.status }), res.status);
   }
   let body: unknown;
   try {
     body = JSON.parse(text);
   } catch {
-    throw new FreeLlmError("unexpected-response", `${base.url}/models did not return JSON. Is this a FreeLLMAPI server?`, res.status);
+    throw new FreeLlmError("unexpected-response", tm("main.free.notJson", { url: base.url }), res.status);
   }
   const models = parseFreeLlmCatalog(body);
   if (!models) {
-    throw new FreeLlmError("unexpected-response", `${base.url}/models did not return a model list ({"data": [...]}). Is this a FreeLLMAPI server?`, res.status);
+    throw new FreeLlmError("unexpected-response", tm("main.free.notList", { url: base.url }), res.status);
   }
   return { baseUrl: base.url, models, fetchedAt: new Date().toISOString() };
 }
@@ -198,7 +199,7 @@ export async function fetchDashboardBudgets(
   if (!isLoopbackHost(new URL(base.url).hostname)) {
     throw new FreeLlmError(
       "auth-failed",
-      "Free tiers can only be read from the FreeLLMAPI desktop app on this computer (its local sign-in). For a server or Docker install, pricing stays Unknown.",
+      tm("main.free.desktopOnly"),
     );
   }
   const apiRoot = `${base.url.replace(/\/v1$/, "")}/api`;
@@ -218,7 +219,7 @@ export async function fetchDashboardBudgets(
   if (signIn.status === 403 || signIn.status === 404) {
     throw new FreeLlmError(
       "auth-failed",
-      `This FreeLLMAPI does not offer the desktop sign-in (HTTP ${signIn.status}); only the desktop app on this computer does. Pricing stays Unknown.`,
+      tm("main.free.noDesktopSignIn", { status: signIn.status }),
       signIn.status,
     );
   }
@@ -229,7 +230,7 @@ export async function fetchDashboardBudgets(
     /* handled below */
   }
   if (!signIn.ok || typeof token !== "string" || !token) {
-    throw new FreeLlmError("unexpected-response", `FreeLLMAPI's desktop sign-in did not return a session (HTTP ${signIn.status}).`, signIn.status);
+    throw new FreeLlmError("unexpected-response", tm("main.free.noSession", { status: signIn.status }), signIn.status);
   }
 
   try {
@@ -237,17 +238,17 @@ export async function fetchDashboardBudgets(
     const text = await res.text();
     if (!res.ok) {
       const detail = errorDetail(text, token);
-      throw new FreeLlmError("unexpected-response", `FreeLLMAPI's model catalog returned HTTP ${res.status}.${detail ? ` ${detail}` : ""}`, res.status);
+      throw new FreeLlmError("unexpected-response", detail ? tm("main.free.catalogHttpDetail", { status: res.status, detail }) : tm("main.free.catalogHttp", { status: res.status }), res.status);
     }
-    if (text.length > MAX_CATALOG_BYTES) throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog is too large.");
+    if (text.length > MAX_CATALOG_BYTES) throw new FreeLlmError("unexpected-response", tm("main.free.catalogTooLarge"));
     let body: unknown;
     try {
       body = JSON.parse(text);
     } catch {
-      throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog did not return JSON.");
+      throw new FreeLlmError("unexpected-response", tm("main.free.catalogNotJson"));
     }
     const rows = parseDashboardBudgets(body);
-    if (!rows) throw new FreeLlmError("unexpected-response", "FreeLLMAPI's model catalog is not a model list. Is this FreeLLMAPI 0.16 or later?");
+    if (!rows) throw new FreeLlmError("unexpected-response", tm("main.free.catalogNotList"));
     return { baseUrl: base.url, rows, checkedAt: new Date().toISOString() };
   } finally {
     // End the session we created; failure here only leaves it to expire on its own.
@@ -295,10 +296,10 @@ export async function testFreeLlmConnection(
   const base = { baseUrl: catalog.baseUrl, httpStatus: 200, counts, checkedAt };
   const reported = counts.ready + counts.needsKey + counts.exhausted;
   if (counts.models > 0 && reported === 0) {
-    notes.push("The gateway does not report execution_status (older FreeLLMAPI or another server), so availability shows as Unknown.");
+    notes.push(tm("main.free.noExecutionStatus"));
   }
   if (counts.verifiedFree === 0 && counts.models > 0) {
-    notes.push("/v1/models reports no pricing. Use “Read free tiers” (FreeLLMAPI desktop app) to classify models from FreeLLMAPI's own catalog; until then none is marked free.");
+    notes.push(tm("main.free.noPricing"));
   }
 
   if (counts.models === 0) {
@@ -308,8 +309,7 @@ export async function testFreeLlmConnection(
         ...base,
         outcome: "upstream-config-required",
         level: "warning",
-        message:
-          "Connected, but the gateway lists no models. Add upstream provider keys in the FreeLLMAPI dashboard (or turn off “Only list models that can run now”).",
+        message: tm("main.free.noModels"),
         notes,
       },
     };
@@ -317,7 +317,7 @@ export async function testFreeLlmConnection(
   if (counts.ready > 0) {
     return {
       catalog,
-      result: { ...base, outcome: "connected", level: "success", message: `Connected. ${counts.ready} of ${counts.models} models can run now.`, notes },
+      result: { ...base, outcome: "connected", level: "success", message: tm("main.free.ready", { ready: counts.ready, count: counts.models }), notes },
     };
   }
   if (counts.exhausted > 0) {
@@ -327,7 +327,7 @@ export async function testFreeLlmConnection(
         ...base,
         outcome: "no-usable-models",
         level: "warning",
-        message: `Connected, but no model can run right now: ${counts.exhausted} are rate-limited or out of quota (this clears when their cooldowns end).`,
+        message: tm("main.free.exhausted", { count: counts.exhausted }),
         notes,
       },
     };
@@ -339,14 +339,14 @@ export async function testFreeLlmConnection(
         ...base,
         outcome: "upstream-config-required",
         level: "warning",
-        message: `Connected, but none of the ${counts.models} models has an upstream key. Add provider keys in the FreeLLMAPI dashboard.`,
+        message: tm("main.free.needsKey", { count: counts.models }),
         notes,
       },
     };
   }
   return {
     catalog,
-    result: { ...base, outcome: "connected", level: "warning", message: `Connected. ${counts.models} models listed; their availability is unknown.`, notes },
+    result: { ...base, outcome: "connected", level: "warning", message: tm("main.free.unknown", { count: counts.models }), notes },
   };
 }
 
@@ -360,12 +360,12 @@ export async function testFreeLlmConnection(
 export function freeLlmKeyFor(saved: ProviderConfig[], draft: Pick<ProviderConfig, "id" | "baseUrl">, getSecret: (id: string) => string | undefined): string | undefined {
   const s = saved.find((p) => p.id === draft.id);
   if (s) {
-    if (s.kind !== "freellmapi") throw new FreeLlmError("save-required", "This provider id belongs to a different saved provider. Save the settings first.");
+    if (s.kind !== "freellmapi") throw new FreeLlmError("save-required", tm("main.free.otherProvider"));
     const a = normalizeFreeLlmBaseUrl(s.baseUrl);
     const b = normalizeFreeLlmBaseUrl(draft.baseUrl);
     if (!b.ok) throw new FreeLlmError("invalid-url", b.error);
     if (!a.ok || a.url !== b.url) {
-      throw new FreeLlmError("save-required", "The base URL has unsaved changes. Save the settings first: the stored key is only sent to the saved base URL.");
+      throw new FreeLlmError("save-required", tm("main.free.unsavedUrl"));
     }
   }
   return getSecret(draft.id);

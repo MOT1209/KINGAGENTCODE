@@ -4,6 +4,7 @@ import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
+import { setMainLanguage } from "./i18n";
 import { resolveLaunch } from "../rea/main/reaLauncher";
 import { AgentManager } from "./agent/manager";
 import { ApprovalBroker } from "./approvals";
@@ -223,9 +224,12 @@ if (!app.requestSingleInstanceLock()) {
     const updates = new UpdateController(app.isPackaged ? autoUpdater : null, (s) => send("update:status", s));
 
     let menuLanguage = settings.get().language;
+    // Main-process messages (errors, notices, approvals) follow the UI language.
+    setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
     const onSettingsSaved = (saved: Settings) => {
       if (saved.language === menuLanguage) return;
       menuLanguage = saved.language;
+      setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
       buildMenu(menuLanguage);
     };
     registerIpc({ window: () => mainWindow, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });

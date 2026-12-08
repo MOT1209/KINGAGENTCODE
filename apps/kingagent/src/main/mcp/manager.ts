@@ -3,6 +3,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import type { McpServerConfig, McpServerStatus, McpToolInfo, PermissionMode, Settings } from "../../shared/types";
 import { scrubbedEnv } from "../childEnv";
+import { tm } from "../i18n";
 
 interface RawTool {
   name: string;
@@ -155,7 +156,7 @@ export class McpManager {
     client.onclose = () => {
       if (this.connections.get(id) === conn && conn.state === "connected") {
         conn.state = "error";
-        conn.error = "Server process exited.";
+        conn.error = tm("main.mcp.exited");
         this.emit();
       }
     };

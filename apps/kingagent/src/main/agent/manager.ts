@@ -20,6 +20,7 @@ import { ProviderError, type ExternalApproval, type ProviderSession, type ToolRe
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor } from "./tools";
+import { tm } from "../i18n";
 
 const MAX_TURNS = 80;
 
@@ -62,7 +63,7 @@ export class AgentManager {
     let l = this.live.get(id);
     if (!l) {
       const record = this.deps.sessions.load(id);
-      if (!record) throw new Error("Session not found.");
+      if (!record) throw new Error(tm("main.agent.sessionNotFound"));
       l = { record, provider: null, providerFingerprint: "", abort: null };
       this.live.set(id, l);
     }
@@ -160,8 +161,8 @@ export class AgentManager {
   private ensureProvider(l: Live): ProviderSession {
     const settings = this.deps.getSettings();
     const cfg = settings.providers.find((p) => p.id === settings.activeProviderId);
-    if (!cfg) throw new ProviderError("No AI provider is selected. Choose one in Settings → Providers.");
-    if (cfg.disabled) throw new ProviderError(`"${cfg.label}" is disabled. Enable it or choose another provider in Settings → Providers.`);
+    if (!cfg) throw new ProviderError(tm("main.agent.noProvider"));
+    if (cfg.disabled) throw new ProviderError(tm("main.agent.providerDisabled", { label: cfg.label }));
     const fp = providerFingerprint(cfg);
     if (l.provider && l.providerFingerprint === fp) return l.provider;
     if (l.provider) {
@@ -172,7 +173,7 @@ export class AgentManager {
       this.notice(
         l,
         "warn",
-        `Switched provider to ${cfg.label}. Earlier messages stay visible but are not sent to the new provider.`,
+        tm("main.agent.switchedProvider", { label: cfg.label }),
       );
     }
     l.provider = createProviderSession(cfg, this.deps.getSecret(cfg.id), l.record.native, {
@@ -187,7 +188,7 @@ export class AgentManager {
 
   async send(id: string, text: string): Promise<void> {
     const l = this.get(id);
-    if (l.abort) throw new Error("The agent is already working in this session.");
+    if (l.abort) throw new Error(tm("main.agent.busy"));
     const abort = new AbortController();
     l.abort = abort;
     const signal = abort.signal;
@@ -212,7 +213,7 @@ export class AgentManager {
           mcpTools = mcpTools.filter((t) => t.serverId !== REA_SERVER_ID || REA_CORE_TOOLS.includes(t.toolName));
           if (!budgetNoticeShown) {
             budgetNoticeShown = true;
-            this.notice(l, "info", `This provider gets ${mcpTools.length} MCP tools (REA core set) to keep requests small.`);
+            this.notice(l, "info", tm("main.agent.mcpSubset", { count: mcpTools.length }));
           }
         }
         const prefs = this.deps.getSettings();
@@ -229,7 +230,7 @@ export class AgentManager {
           const trimmed = provider.trimHistory(historyBudget);
           if (trimmed > 0 && !trimNoticeShown) {
             trimNoticeShown = true;
-            this.notice(l, "info", `Shortened ${trimmed} older tool output(s) to stay within the model's context window.`);
+            this.notice(l, "info", tm("main.agent.trimmed", { count: trimmed }));
           }
         }
         let textIndex = -1;
@@ -290,12 +291,12 @@ export class AgentManager {
 
         if (result.stop === "continue") continue;
         if (result.stop === "refusal") {
-          this.notice(l, "warn", `The model declined this request${result.detail ? ` (${result.detail})` : ""}.`);
+          this.notice(l, "warn", result.detail ? tm("main.agent.refusedWithDetail", { detail: result.detail }) : tm("main.agent.refused"));
           reason = "refusal";
           break;
         }
         if (result.stop === "max_tokens") {
-          this.notice(l, "warn", "The response hit the output token limit. Ask the agent to continue, or raise Max tokens in Settings.");
+          this.notice(l, "warn", tm("main.agent.maxTokens"));
           reason = "max_tokens";
           break;
         }
@@ -338,18 +339,18 @@ export class AgentManager {
         provider.addToolResults(results);
         if (signal.aborted) break;
         if (turn === MAX_TURNS - 1) {
-          this.notice(l, "warn", `Stopped after ${MAX_TURNS} agent turns. Send a message to continue.`);
+          this.notice(l, "warn", tm("main.agent.maxTurns", { count: MAX_TURNS }));
           reason = "turn_limit";
         }
       }
       if (signal.aborted) {
         reason = "cancelled";
-        this.notice(l, "info", "Task cancelled.");
+        this.notice(l, "info", tm("main.agent.cancelled"));
       }
     } catch (err) {
       if (signal.aborted) {
         reason = "cancelled";
-        this.notice(l, "info", "Task cancelled.");
+        this.notice(l, "info", tm("main.agent.cancelled"));
       } else {
         reason = "error";
         this.notice(l, "error", (err as Error).message || String(err));

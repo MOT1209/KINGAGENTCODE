@@ -3,6 +3,7 @@ import type { CatalogModel } from "../../../shared/modelCatalog";
 import { OPENCODE_SERVICES, openCodeSessionId, serviceOfKind, validateOpenCodeApiRoot, type OpenCodeService } from "../../../shared/opencode";
 import type { ProviderConfig } from "../../../shared/types";
 import { openCodeUserAgent } from "../../opencode";
+import { tm } from "../../i18n";
 import { AnthropicSession } from "./anthropic";
 import { OpenAICompatibleSession } from "./openaiCompatible";
 import { OpenAIResponsesSession } from "./openaiResponses";
@@ -43,7 +44,7 @@ export class OpenCodeSession implements ProviderSession {
     private readonly sessionId?: string,
   ) {
     const service = serviceOfKind(cfg.kind);
-    if (!service) throw new ProviderError(`"${cfg.label}" is not an OpenCode provider.`);
+    if (!service) throw new ProviderError(tm("main.provider.notOpenCode", { label: cfg.label }));
     this.service = service;
     this.kind = cfg.kind as "opencode-zen" | "opencode-go";
     const s = state as Partial<SavedState> | undefined;
@@ -81,7 +82,7 @@ export class OpenCodeSession implements ProviderSession {
     const label = this.cfg.label;
     const wire = model.wire;
     const root = validateOpenCodeApiRoot(model.apiBaseUrl, this.service);
-    if (!wire || !root) throw new ProviderError(`${label}: the catalog gives "${model.id}" no API that KingAgent can use. Pick another model.`);
+    if (!wire || !root) throw new ProviderError(tm("main.provider.ocNoApi", { label, model: model.id }), "UNSUPPORTED");
     const maxTokens = model.maxOutput && this.cfg.maxTokens > 0 ? Math.min(this.cfg.maxTokens, model.maxOutput) : this.cfg.maxTokens;
     const base: ProviderConfig = {
       ...this.cfg,
@@ -111,22 +112,22 @@ export class OpenCodeSession implements ProviderSession {
 
   async runTurn(args: TurnArgs): Promise<TurnResult> {
     const info = OPENCODE_SERVICES[this.service];
-    if (!this.cfg.model) throw new ProviderError(`No model is selected for "${this.cfg.label}". Pick one in Settings → Providers.`);
-    if (!this.apiKey) throw new ProviderError(`No API key is stored for "${this.cfg.label}". Create one at ${info.keyUrl} and save it in Settings → Providers.`);
+    if (!this.cfg.model) throw new ProviderError(tm("main.provider.ocNoModel", { label: this.cfg.label }), "MODEL_NOT_FOUND");
+    if (!this.apiKey) throw new ProviderError(tm("main.provider.ocNoKey", { label: this.cfg.label, url: info.keyUrl }), "INVALID_API_KEY");
     if (!this.inner) {
       let model: CatalogModel | undefined;
       try {
         model = await this.resolve(args.signal);
       } catch (err) {
         if (args.signal.aborted) throw err;
-        throw new ProviderError(`${this.cfg.label}: could not read the model catalog to find "${this.cfg.model}": ${(err as Error).message}`);
+        throw new ProviderError(tm("main.provider.ocCatalogFailed", { label: this.cfg.label, model: this.cfg.model, error: (err as Error).message }));
       }
       if (!model) {
-        throw new ProviderError(`"${this.cfg.model}" is not in the ${info.label} catalog (model not found). Refresh the models in Settings → Providers and pick another.`);
+        throw new ProviderError(tm("main.provider.ocNotInCatalog", { model: this.cfg.model, catalog: info.label }), "MODEL_NOT_FOUND");
       }
-      if (!model.usable) throw new ProviderError(`"${model.id}" cannot be used in KingAgent: ${model.unusableReason ?? "unsupported model."}`);
+      if (!model.usable) throw new ProviderError(tm("main.provider.ocUnusable", { model: model.id, reason: model.unusableReason ?? tm("main.provider.ocUnsupported") }), "UNSUPPORTED");
       if (args.tools.length && model.supportsTools === false) {
-        throw new ProviderError(`"${model.id}" does not support tool calls (per the ${info.label} catalog), and KingAgent's agent needs tools. Pick a model marked “tools”.`);
+        throw new ProviderError(tm("main.provider.ocNoTools", { model: model.id, catalog: info.label }), "UNSUPPORTED");
       }
       if (model.restriction && !this.warned) {
         this.warned = true;

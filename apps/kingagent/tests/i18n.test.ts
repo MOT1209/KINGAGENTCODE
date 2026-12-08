@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { ar } from "../src/shared/i18n/ar";
 import { en } from "../src/shared/i18n/en";
 import { dirOf, placeholdersOf, resolveAgentLang, resolveLang, translate, translateOr } from "../src/shared/i18n";
 import { clampFontScale, defaultSettings, normalizeSettings } from "../src/main/settings";
 import { buildSystemPrompt } from "../src/main/agent/systemPrompt";
 import type { ProjectSummary } from "../src/shared/types";
+import { mainLanguage, setMainLanguage, tm } from "../src/main/i18n";
+import { httpStatusError } from "../src/main/agent/providers/openaiCompatible";
+import { ProviderError } from "../src/main/agent/providers/types";
+import { HttpJsonError } from "../src/main/httpJson";
+import { testResultFromError } from "../src/main/opencode";
 
 describe("translations", () => {
   const keys = Object.keys(en) as Array<keyof typeof en>;
@@ -103,5 +108,35 @@ describe("agent reply language", () => {
     expect(buildSystemPrompt({ ...base, replyLanguage: "ar" })).toContain("in Arabic");
     expect(buildSystemPrompt({ ...base, replyLanguage: "en" })).not.toContain("in Arabic");
     expect(buildSystemPrompt(base)).not.toContain("## Language");
+  });
+});
+
+describe("main-process messages", () => {
+  afterEach(() => setMainLanguage("en"));
+
+  it("default to English, so behaviour without Electron is unchanged", () => {
+    expect(mainLanguage()).toBe("en");
+    expect(tm("main.agent.busy")).toBe("The agent is already working in this session.");
+  });
+
+  it("follow the UI language once it is set", () => {
+    setMainLanguage("ar");
+    expect(tm("main.agent.busy")).toBe(ar["main.agent.busy"]);
+    expect(tm("main.test.timeout", { model: "m", seconds: 60 })).toContain("60");
+  });
+
+  it("keep the error status when the message is translated", () => {
+    setMainLanguage("ar");
+    const rejected = httpStatusError("X", 401, "", undefined);
+    expect(rejected.message).toMatch(/[\u0600-\u06FF]/);
+    expect(rejected.status).toBe("INVALID_API_KEY");
+    expect(httpStatusError("X", 404, "", undefined).status).toBe("INVALID_ENDPOINT");
+
+    const timeout = new HttpJsonError(tm("main.net.timeout", { label: "X", host: "h", seconds: 5 }), undefined, "", true, true);
+    expect(testResultFromError(timeout, Date.now()).status).toBe("SERVICE_UNAVAILABLE");
+    const refused = new HttpJsonError(tm("main.net.refused", { host: "h" }), undefined, "", true);
+    expect(testResultFromError(refused, Date.now()).status).toBe("INVALID_ENDPOINT");
+    const unknownModel = new ProviderError(tm("main.provider.ocNotInCatalog", { model: "m", catalog: "c" }), "MODEL_NOT_FOUND");
+    expect(testResultFromError(unknownModel, Date.now()).status).toBe("MODEL_NOT_FOUND");
   });
 });

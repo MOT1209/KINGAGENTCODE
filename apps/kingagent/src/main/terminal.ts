@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import type { IPty } from "@lydell/node-pty";
+import { tm } from "./i18n";
 
 type PtyModule = typeof import("@lydell/node-pty");
 
@@ -32,7 +33,7 @@ export class TerminalManager {
 
   create(cwd: string, cols: number, rows: number): number {
     const pty = loadPty();
-    if (!pty) throw new Error("The terminal backend (node-pty) could not be loaded on this system.");
+    if (!pty) throw new Error(tm("main.terminal.noPty"));
     const id = this.nextId++;
     const term = pty.spawn(defaultShell(), process.platform === "win32" ? ["-NoLogo"] : [], {
       name: "xterm-256color",

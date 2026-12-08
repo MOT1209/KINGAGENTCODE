@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import spawn from "cross-spawn";
 import { createTwoFilesPatch } from "diff";
 import type { ProviderConfig } from "../../../shared/types";
+import { tm } from "../../i18n";
 import { ProviderError, type ExternalApproval, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
 /**
@@ -97,7 +98,7 @@ export class JsonRpcPeer {
       if (timeoutMs !== null) {
         entry.timer = setTimeout(() => {
           this.pending.delete(id);
-          reject(new ProviderError(`The agent did not answer "${method}" within ${Math.round(timeoutMs / 1000)} s.`));
+          reject(new ProviderError(tm("main.acp.timeout", { method, seconds: Math.round(timeoutMs / 1000) }), "SERVICE_UNAVAILABLE"));
         }, timeoutMs);
       }
       this.pending.set(id, entry);
@@ -162,8 +163,8 @@ export function approvalFromToolCall(tc: ToolCallInfo, agentName: string): Exter
   const command = typeof raw.command === "string" ? raw.command : Array.isArray(raw.command) ? raw.command.join(" ") : undefined;
   return {
     category: categoryForKind(tc.kind),
-    title: `${agentName}: ${tc.title ?? tc.kind ?? "tool call"}`,
-    detail: `${agentName} wants to run ${tc.kind ? `a “${tc.kind}” action` : "a tool"}.`,
+    title: `${agentName}: ${tc.title ?? tc.kind ?? tm("main.approval.toolCall")}`,
+    detail: tc.kind ? tm("main.approval.acpAction", { agent: agentName, kind: tc.kind }) : tm("main.approval.acpTool", { agent: agentName }),
     command,
     diff: diffs.length ? diffs.join("") : undefined,
     args: diffs.length || command ? undefined : tc.rawInput,
@@ -231,7 +232,7 @@ export class AcpAgentSession implements ProviderSession {
   }
 
   dispose(): void {
-    this.peer?.failAll(new ProviderError("Agent stopped."));
+    this.peer?.failAll(new ProviderError(tm("main.acp.stopped")));
     const pid = this.child?.pid;
     if (pid) {
       if (process.platform === "win32") execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
@@ -250,7 +251,7 @@ export class AcpAgentSession implements ProviderSession {
   private async connect(cwd: string): Promise<boolean> {
     if (this.peer && this.sessionId) return false;
     const command = (this.cfg.command ?? "").trim();
-    if (!command) throw new ProviderError(`Set the command that starts "${this.cfg.label}" in ACP mode (Settings → AI providers).`);
+    if (!command) throw new ProviderError(tm("main.acp.noCommand", { label: this.cfg.label }));
     const child = spawn(command, this.cfg.args ?? [], { cwd, env: process.env, windowsHide: true }) as unknown as ChildProcessWithoutNullStreams;
     this.child = child;
     this.stderr = "";
@@ -263,9 +264,9 @@ export class AcpAgentSession implements ProviderSession {
     );
     this.peer = peer;
     const exited = new Promise<never>((_, reject) => {
-      child.on("error", (err) => reject(new ProviderError(`Could not start ${command}: ${err.message}. Is it installed and on PATH?`)));
+      child.on("error", (err) => reject(new ProviderError(tm("main.acp.cannotStart", { command, error: err.message }))));
       child.on("exit", (code) => {
-        const err = new ProviderError(`${this.agentName()} exited (code ${code}). ${this.stderr.trim().slice(-800)}`);
+        const err = new ProviderError(tm("main.acp.exited", { agent: this.agentName(), code: String(code), stderr: this.stderr.trim().slice(-800) }));
         peer.failAll(err);
         if (this.peer === peer) {
           this.peer = null;
@@ -313,12 +314,12 @@ export class AcpAgentSession implements ProviderSession {
       const authMethods = (init?.authMethods ?? []) as Array<{ name?: string; description?: string }>;
       const howTo = authMethods.map((m) => m.description || m.name).filter(Boolean).join("; ");
       if (err instanceof AcpRpcError && (err.code === -32000 || /auth/i.test(err.message))) {
-        throw new ProviderError(`${this.agentName()} needs you to sign in. ${howTo || "Sign in with the agent itself in a terminal"}, then try again.`);
+        throw new ProviderError(tm("main.acp.signIn", { agent: this.agentName(), howTo: howTo || tm("main.acp.signInDefault") }), "INVALID_API_KEY");
       }
       if (err instanceof AcpRpcError) {
         // Many agents report a missing login or model as a generic internal error.
         throw new ProviderError(
-          `${this.agentName()} could not start a session: ${err.message}.${howTo ? ` If you have not signed in yet: ${howTo}.` : ""} Also check that the agent has a model configured.`,
+          tm("main.acp.sessionFailed", { agent: this.agentName(), error: err.message, hint: howTo ? tm("main.acp.sessionFailedHint", { howTo }) : "" }),
         );
       }
       throw err;
@@ -383,7 +384,7 @@ export class AcpAgentSession implements ProviderSession {
     const { system, signal, cwd, cb } = args;
     const hadSession = Boolean(this.state.sessionId);
     const lostContext = await this.connect(cwd);
-    if (lostContext) cb.onNotice("warn", `${this.agentName()} cannot resume the earlier conversation, so a new agent session was started.`);
+    if (lostContext) cb.onNotice("warn", tm("main.acp.lostContext", { agent: this.agentName() }));
     const peer = this.peer!;
     const sessionId = this.sessionId!;
     // KingAgent's workflow instructions lead the first prompt of an agent session.

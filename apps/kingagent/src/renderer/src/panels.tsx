@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { DirEntry, GitCommit, GitStatus, SessionMeta, ToolLogEntry } from "../../shared/types";
 import { errorText, king } from "./api";
-import { useT } from "./i18n";
+import { sessionTitle, useT } from "./i18n";
 import { Icon } from "./brand";
 
 /* ---------- explorer ---------- */
@@ -162,7 +162,7 @@ export function SessionsPanel({
           <div key={s.id} className={`list-item ${s.id === activeId ? "active" : ""}`} onClick={() => onOpen(s.id)}>
             <Icon name="chat" size={14} className="faint" />
             <div className="grow">
-              <div className="title" dir="auto">{s.title}</div>
+              <div className="title" dir="auto">{sessionTitle(s.title, t)}</div>
               <div className="faint" style={{ fontSize: 11 }}>
                 {t(`chat.mode.${s.mode}`)} · {s.providerId} · {ago(s.updatedAt)}
               </div>

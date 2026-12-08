@@ -76,7 +76,7 @@ describe("language and appearance settings", () => {
       language: "ar",
       agentLanguage: "en",
       fontScale: 1.1,
-      // "build" from before 0.4 becomes "manual", which asks exactly as "build" did.
+      // "build" from before 0.3.3 becomes "manual", which asks exactly as "build" did.
       defaultSessionMode: "manual",
     });
     for (const m of ["auto", "acceptEdits", "plan", "manual"] as const) expect(normalizeSettings({ defaultSessionMode: m }).defaultSessionMode).toBe(m);

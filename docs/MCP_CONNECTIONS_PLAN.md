@@ -1,4 +1,4 @@
-# MCP Connections — plan (0.4.0)
+# MCP Connections — plan (0.3.3)
 
 **Status (2026-12-08): implemented on `feature/mcp-connections`.** All phases are built and covered by `tests/mcp.remote.test.ts`; not yet exercised on Windows or against the real vendors (see KNOWN_LIMITATIONS.md).
 
@@ -53,4 +53,4 @@ OAuth cards start **enabled** (sign-in happens from the MCP panel after saving);
 ## Phase F — Quality
 - Tests for every phase (settings validation, redaction, env scrub, HTTP transport against a local test server, OAuth loopback, registry mapping).
 - Arabic and English text for all new UI.
-- `CHANGELOG.md` (Unreleased — 0.4.0), `docs/SECURITY_REVIEW.md` §12, `docs/KNOWN_LIMITATIONS.md`. The version number is set by the release step.
+- `CHANGELOG.md` (0.3.3), `docs/SECURITY_REVIEW.md` §12, `docs/KNOWN_LIMITATIONS.md`. The version number is set by the release step.

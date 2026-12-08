@@ -208,7 +208,7 @@ export function normalizeSettings(raw: unknown): Settings {
     language: isLang(r.language) ? r.language : "system",
     agentLanguage: isLang(r.agentLanguage) ? r.agentLanguage : "auto",
     fontScale: clampFontScale(r.fontScale),
-    // "build" (before 0.4) becomes "manual", which asks exactly as "build" did.
+    // "build" (before 0.3.3) becomes "manual", which asks exactly as "build" did.
     defaultSessionMode: normalizeSessionMode(r.defaultSessionMode),
     providers: providers.map((p) => {
       const { hasSecret: _ignored, ...rest } = p;

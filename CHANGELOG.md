@@ -2,7 +2,7 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
-## [Unreleased] — 0.4.0
+## [0.3.3] — 2026-12-08
 
 ### Added
 - **Remote MCP servers.** An MCP server can now be a URL (Streamable HTTP, with a fallback to SSE for older servers) as well as a local program. Request headers such as `Authorization: Bearer …` are stored encrypted with DPAPI, like environment values. URLs must use `https://` (plain `http://` only on this computer).
@@ -18,6 +18,7 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **Permission modes (Gate 4K):** each session has a mode, chosen beside the message box or with Shift+Tab: **Auto**, **Accept Edits**, **Plan** and **Manual**. The main process enforces the mode for every agent operation (KingAgent's own tools, MCP tools, ACP agents; Claude Code gets the matching `--permission-mode`). Credential files, CI and other code-running configs, deleting files and high-risk commands always ask. Plan mode ends only when you approve the plan and pick the mode to run it in; you can also reject it. Approval dialogs show why approval is needed, the risk and the mode, mask credential values, and can stop the task. The activity panel shows the mode, the current operation and each tool's permission decision.
 
 ### Changed
+- CI and release workflows use `actions/checkout`, `actions/setup-node` and `actions/upload-artifact` 7. Dependabot ignores major updates of `cross-spawn` (8 breaks the ACP agents) and `@types/node` (must match Electron's Node 24).
 - Sessions in the former **Build** mode open in **Manual**, which asks exactly as Build did. The default mode for new sessions can be any of the four.
 - Reading a credential file (`.env`, private keys, `.npmrc`, …) now asks first in every mode, and `search_files` no longer searches them. The *Read files* permission setting now applies to KingAgent's own read tools too.
 - Plan mode can run read-only inspection commands (each one approved).
@@ -36,7 +37,7 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - `docs/` keeps the living documents; finished audit and gate reports moved to `docs/archive/`, and `GATE4L_DESIGN_SYSTEM.md` is now `DESIGN_SYSTEM.md`.
 
 ### Fixed
-- An unclosed CSS rule from the 0.4.0 merge made the browser treat the MCP settings styles as nested rules, so the connection cards lost their layout.
+- An unclosed CSS rule from the 0.3.3 merge made the browser treat the MCP settings styles as nested rules, so the connection cards lost their layout.
 - The explorer reloads by itself after the agent writes, edits or deletes files.
 - Deleting a session shows an error when it fails instead of failing silently.
 - MCP settings: environment and argument fields keep what you type (a line without `=` yet, or a new empty line, is no longer removed as you type).

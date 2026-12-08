@@ -478,6 +478,7 @@ export function AgentsSettingsPane({ draft, setDraft }: { draft: Settings; setDr
       {row("settings.agents.concurrency", t("settings.agents.concurrency.hint"), <NumberField value={a.maxConcurrentRequests} min={1} max={8} onCommit={(n) => set({ maxConcurrentRequests: n })} label={t("settings.agents.concurrency")} />)}
       {row("settings.agents.minutes", t("settings.agents.minutes.hint"), <NumberField value={a.maxTaskMinutes} min={1} max={240} onCommit={(n) => set({ maxTaskMinutes: n })} label={t("settings.agents.minutes")} />)}
       {row("settings.agents.retries", t("settings.agents.retries.hint"), <NumberField value={a.maxRetries} min={0} max={5} onCommit={(n) => set({ maxRetries: n })} label={t("settings.agents.retries")} />)}
+      {row("settings.agents.context", t("settings.agents.context.hint"), <NumberField value={a.maxContextChars} min={1000} max={400_000} onCommit={(n) => set({ maxContextChars: n })} label={t("settings.agents.context")} />)}
       {row("settings.agents.budget", t("settings.agents.budget.hint"), <NumberField value={a.tokenBudget} min={0} max={1_000_000_000} onCommit={(n) => set({ tokenBudget: n })} label={t("settings.agents.budget")} />)}
 
       <div className="setting-row ag-providers">

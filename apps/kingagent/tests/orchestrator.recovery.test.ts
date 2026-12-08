@@ -347,3 +347,13 @@ describe("dashboard data and controls", () => {
     expect(a.control("nope", "pause").ok).toBe(false);
   });
 });
+
+import { clampContext } from "../src/main/orchestrator/orchestrator";
+describe("context limit", () => {
+  it("cuts oversized text to the limit and says so", () => {
+    expect(clampContext("short", 100)).toBe("short");
+    const out = clampContext("x".repeat(5000), 1000);
+    expect(out.length).toBeLessThanOrEqual(1000);
+    expect(out).toMatch(/cut/);
+  });
+});

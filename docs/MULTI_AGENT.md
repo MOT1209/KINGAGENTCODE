@@ -58,7 +58,7 @@ The main model (or the user, through it) then decides with `retry_agent {id}`: i
 - **Settings → Agents**: enable, primary agents (1–4), subagents on/off and per primary (0–2), execution mode, simultaneous model requests (1–8), time limit per task, automatic retries (0–5), token budget, allowed providers. Invalid entries are rejected inline and never applied; values are clamped again by `normalizeAgentSettings` on save. Strings exist in English, Arabic and German (checked by `tests/i18n.test.ts`).
 - IPC: `agents:dashboard`, `agents:detail`, `agents:report`, `agents:control` (arguments validated in `main/ipc.ts`).
 
-Settings that exist but are **not** in the UI: `perProviderConcurrency` and `maxContextChars`. The first is enforced by the scheduler (edit `settings.json`); the second is stored but **not enforced anywhere yet**.
+`maxContextChars` is enforced on the instructions and brief handed to each agent (cut with a notice); it does not limit what an agent reads later with its tools. `perProviderConcurrency` is enforced by the scheduler but only editable in `settings.json`.
 Execution modes: `sequential` runs one task at a time; `automatic`, `parallel` and `hybrid` currently behave the same (parallel, with tasks that share a file kept apart).
 
 ## Not done yet

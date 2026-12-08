@@ -1041,4 +1041,6 @@ export const ar: Record<keyof typeof en, string> = {
   "agents.event.rolled-back": "تم التراجع",
   "agents.event.cancelled": "أُلغي",
   "agents.event.error": "خطأ",
+  "settings.agents.context": "السياق لكل وكيل (بالأحرف)",
+  "settings.agents.context.hint": "1,000–400,000. تُقصّ التعليمات المسلَّمة لكل وكيل إلى هذا الحجم (ويُبلَّغ الوكيل بالقص).",
 };

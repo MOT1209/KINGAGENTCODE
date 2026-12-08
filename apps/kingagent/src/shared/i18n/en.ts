@@ -1039,4 +1039,6 @@ export const en = {
   "agents.event.rolled-back": "Rolled back",
   "agents.event.cancelled": "Cancelled",
   "agents.event.error": "Error",
+  "settings.agents.context": "Context per agent (characters)",
+  "settings.agents.context.hint": "1,000–400,000. The instructions handed to an agent are cut to this size (the cut is announced to the agent).",
 } as const;

@@ -190,6 +190,13 @@ const spawnSchema = z.object({
 const idsSchema = z.object({ ids: z.array(z.string()).max(13).optional() });
 const idSchema = z.object({ id: z.string().min(1) });
 
+/** The text handed to one agent never exceeds the configured size; a cut is announced, not silent. */
+export function clampContext(text: string, max: number): string {
+  if (text.length <= max) return text;
+  const note = "\n\n[… cut: the context limit for agents was reached. Ask for the missing details if you need them.]";
+  return text.slice(0, Math.max(0, max - note.length)) + note;
+}
+
 function ok(content: string) {
   return { content, isError: false };
 }
@@ -1074,7 +1081,7 @@ export class Orchestrator {
       agent: { id: node.id, name: node.name, role: node.role },
       providerId: route.providerId,
       allowedTools: rt.allowedTools,
-      brief: rt.brief,
+      brief: clampContext(rt.brief, this.settings.maxContextChars),
     });
     rt.sessionIds.push(child.id);
     this.bySession.set(child.id, { run, agentId: node.id });
@@ -1092,7 +1099,7 @@ export class Orchestrator {
     timer.unref?.();
     let sendError: Error | undefined;
     try {
-      await this.deps.runner.send(child.id, `${rt.resumeNote ? `${rt.resumeNote}\n\n` : ""}${task.description}\n\nWork in your workspace and finish with your final report.`);
+      await this.deps.runner.send(child.id, clampContext(`${rt.resumeNote ? `${rt.resumeNote}\n\n` : ""}${task.description}\n\nWork in your workspace and finish with your final report.`, this.settings.maxContextChars));
     } catch (e) {
       sendError = e as Error;
     } finally {

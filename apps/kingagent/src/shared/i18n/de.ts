@@ -866,6 +866,7 @@ export const de: Record<keyof typeof en, string> = {
   "activity.policy.declined": "von dir abgelehnt",
   "approval.kind.read": "Lesen",
   "approval.reason": "Warum eine Genehmigung nötig ist",
+  "approval.agent": "Angefordert vom Agenten {name} ({role})",
   "approval.modeLine": "Modus: {mode}",
   "approval.risk.low": "Geringes Risiko",
   "approval.risk.medium": "Mittleres Risiko",

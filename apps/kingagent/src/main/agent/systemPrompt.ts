@@ -12,6 +12,10 @@ export interface PromptContext {
   replyLanguage?: Lang;
   /** The project's AGENTS.md / KINGAGENT.md / CLAUDE.md, if any. */
   instructions?: ProjectInstructions[];
+  /** Role brief of a delegated agent (task, boundaries, deliverables). */
+  agentBrief?: string;
+  /** Extra tool guidance, e.g. the delegation tools of the multi-agent system. */
+  extraGuidance?: string;
 }
 
 const MODE_TEXT: Record<SessionMode, string> = {
@@ -83,6 +87,8 @@ Write everything addressed to the user (explanations, plans, step names, questio
 - Manifests: ${s.manifests.join(", ") || "none"}
 - Git: ${s.isGitRepo ? `yes, branch ${s.branch ?? "unknown"}` : "not a git repository"}`,
   );
+  if (ctx.agentBrief) parts.push(`## Your assignment (delegated agent)\n${ctx.agentBrief}`);
+  if (ctx.extraGuidance) parts.push(ctx.extraGuidance);
   if (ctx.instructions?.length) {
     parts.push(
       `## Project instructions

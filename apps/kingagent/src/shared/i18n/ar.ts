@@ -153,6 +153,7 @@ export const ar: Record<keyof typeof en, string> = {
   "activity.policy.declined": "رفضت",
   "approval.kind.read": "قراءة",
   "approval.reason": "سبب طلب الموافقة",
+  "approval.agent": "طلب من الوكيل {name} ({role})",
   "approval.modeLine": "الوضع: {mode}",
   "approval.risk.low": "خطورة منخفضة",
   "approval.risk.medium": "خطورة متوسطة",

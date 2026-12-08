@@ -204,6 +204,8 @@ export interface ApprovalRequest {
   /** Mode of the session that asks, and the session itself (so the dialog can stop its task). */
   mode?: SessionMode;
   sessionId?: string;
+  /** Set when a delegated agent (not the user's own session) asks. */
+  agent?: { id: string; name: string; role: string };
 }
 
 export interface ApprovalResponse {

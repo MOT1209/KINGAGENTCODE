@@ -151,6 +151,7 @@ export const en = {
   "activity.policy.declined": "you declined",
   "approval.kind.read": "Read",
   "approval.reason": "Why approval is needed",
+  "approval.agent": "Requested by agent {name} ({role})",
   "approval.modeLine": "Mode: {mode}",
   "approval.risk.low": "Low risk",
   "approval.risk.medium": "Medium risk",

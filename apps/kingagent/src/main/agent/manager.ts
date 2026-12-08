@@ -8,6 +8,8 @@ import type {
   Settings,
   TranscriptItem,
 } from "../../shared/types";
+import { capMode, capPermissions } from "../orchestrator/permissionCeiling";
+import type { ToolPermissions } from "../../shared/types";
 import { decide, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import type { FreeLlmModel } from "../../shared/freellmapi";
@@ -21,7 +23,7 @@ import { createProviderSession } from "./providers";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
-import { executeTool, toolSpecsFor } from "./tools";
+import { executeTool, toolSpecsFor, type DelegationHost } from "./tools";
 import path from "node:path";
 import { tm } from "../i18n";
 
@@ -29,7 +31,25 @@ const MAX_TURNS = 80;
 /** While a task runs, its session is saved this long after the last change, so a crash loses little. */
 export const SAVE_DEBOUNCE_MS = 2_000;
 
+/** A delegated agent: a session whose workspace is its own worktree and whose rights come from its parent. */
+export interface ChildSpec {
+  parentSessionId: string;
+  agent: { id: string; name: string; role: string };
+  /** Provider chosen by the orchestrator (not the globally active one). */
+  providerId: string;
+  /** Tool names this agent may use (offered and enforced); undefined = every tool its mode allows. */
+  allowedTools?: string[];
+  /** Task text for the system prompt: objective, boundaries, deliverables. */
+  brief?: string;
+}
+
+/** Wraps one model request, so a global scheduler can limit concurrency and cancel by agent. */
+export type TurnGate = <T>(info: { sessionId: string; providerId: string; agentId?: string }, run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal) => Promise<T>;
+
 interface Live {
+  child?: ChildSpec;
+  /** Why the last run ended (completed, cancelled, error …). */
+  lastReason?: string;
   record: SessionRecord;
   provider: ProviderSession | null;
   providerFingerprint: string;
@@ -52,6 +72,12 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** Multi-agent: delegation tools for a session (absent or undefined = none). */
+  delegation?: (sessionId: string) => DelegationHost | undefined;
+  /** Multi-agent: gate for every model request. */
+  turnGate?: TurnGate;
+  /** Multi-agent: a session was cancelled or deleted (stops the agents it started). */
+  onSessionStopped?: (sessionId: string) => void;
 }
 
 const now = () => new Date().toISOString();
@@ -85,6 +111,48 @@ export class AgentManager {
 
   load(id: string): SessionRecord {
     return this.get(id).record;
+  }
+
+  /**
+   * Create a delegated agent's session. Its mode can never be wider than its parent's
+   * (re-checked at every operation, see `effective`), and it uses the provider the
+   * orchestrator chose.
+   */
+  createChild(projectPath: string, mode: SessionMode, child: ChildSpec): SessionRecord {
+    const parent = this.effective(this.get(child.parentSessionId));
+    const record = this.deps.sessions.create(projectPath, child.providerId, capMode(mode, parent.mode));
+    record.title = `${child.agent.name} (${child.agent.role})`.slice(0, 60);
+    this.deps.sessions.save(record);
+    this.live.set(record.id, { record, provider: null, providerFingerprint: "", abort: null, child });
+    return record;
+  }
+
+  /** Why the last run of a session ended, and its final assistant message. */
+  lastRun(id: string): { reason: string | undefined; text: string } {
+    const l = this.get(id);
+    let text = "";
+    for (let i = l.record.transcript.length - 1; i >= 0; i--) {
+      const it = l.record.transcript[i]!;
+      if (it.kind === "assistant" && it.text.trim()) {
+        text = it.text;
+        break;
+      }
+    }
+    return { reason: l.lastReason, text };
+  }
+
+  /**
+   * The mode and permissions that apply to a session right now. A delegated agent is never
+   * more permissive than its parent *at this moment*: if the user switches the parent to Plan,
+   * its agents become read-only too. A missing parent fails closed (Plan).
+   */
+  private effective(l: Live): { mode: SessionMode; permissions: ToolPermissions } {
+    const global = this.deps.getSettings().permissions;
+    if (!l.child) return { mode: l.record.mode, permissions: global };
+    const parent = this.live.get(l.child.parentSessionId);
+    if (!parent) return { mode: "plan", permissions: global };
+    const p = this.effective(parent);
+    return { mode: capMode(l.record.mode, p.mode), permissions: capPermissions(global, p.permissions) };
   }
 
   isRunning(id: string): boolean {
@@ -144,6 +212,7 @@ export class AgentManager {
 
   cancel(id: string): void {
     this.live.get(id)?.abort?.abort();
+    this.deps.onSessionStopped?.(id);
   }
 
   cancelAll(): void {
@@ -159,9 +228,9 @@ export class AgentManager {
    */
   private externalApproval(l: Live, signal: AbortSignal) {
     return async (req: ExternalApproval): Promise<{ approved: boolean; feedback?: string }> => {
-      const settings = this.deps.getSettings();
-      const op = externalOperation(req, l.record.projectPath, settings.permissions.mcpTools);
-      const dec = decide(op, l.record.mode, settings.permissions);
+      const eff = this.effective(l);
+      const op = externalOperation(req, l.record.projectPath, eff.permissions.mcpTools);
+      const dec = decide(op, eff.mode, eff.permissions);
       const log = (action: string, approved: boolean | null) =>
         this.deps.log.record({
           source: "builtin",
@@ -171,7 +240,7 @@ export class AgentManager {
           approved,
           output: dec.reason,
           durationMs: 0,
-          permission: { mode: l.record.mode, action: dec.action, rule: dec.rule, risk: dec.risk },
+          permission: { mode: eff.mode, action: dec.action, rule: dec.rule, risk: dec.risk },
         });
       if (dec.action === "allow") {
         log("allow", null);
@@ -194,8 +263,9 @@ export class AgentManager {
           args: req.args === undefined ? undefined : redactArgs(req.args),
           reason: tm(dec.reasonKey, dec.reasonVars),
           risk: dec.risk,
-          mode: l.record.mode,
+          mode: eff.mode,
           sessionId: l.record.id,
+          ...(l.child ? { agent: l.child.agent } : {}),
         },
         signal,
       );
@@ -255,7 +325,7 @@ export class AgentManager {
   /** Build (or reuse) the provider session for the currently selected provider. */
   private ensureProvider(l: Live): ProviderSession {
     const settings = this.deps.getSettings();
-    const cfg = settings.providers.find((p) => p.id === settings.activeProviderId);
+    const cfg = settings.providers.find((p) => p.id === (l.child?.providerId ?? settings.activeProviderId));
     if (!cfg) throw new ProviderError(tm("main.agent.noProvider"));
     if (cfg.disabled) throw new ProviderError(tm("main.agent.providerDisabled", { label: cfg.label }));
     const fp = providerFingerprint(cfg);
@@ -297,6 +367,7 @@ export class AgentManager {
       const summary = await summarizeProject(l.record.projectPath);
       const instructions = await readProjectInstructions(l.record.projectPath);
 
+      const delegation: DelegationHost | undefined = this.deps.delegation?.(id);
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
       const providerCfg = this.deps.getSettings().providers.find((p) => p.id === l.record.providerId);
@@ -317,12 +388,14 @@ export class AgentManager {
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
           instructions,
-          mode: l.record.mode,
+          mode: this.effective(l).mode,
           reaAvailable: mcpTools.some((t) => t.serverId === REA_SERVER_ID),
           runsOwnTools: provider.runsOwnTools,
           platform: process.platform,
+          ...(l.child?.brief ? { agentBrief: l.child.brief } : {}),
+          ...(delegation?.guidance ? { extraGuidance: delegation.guidance } : {}),
         });
-        const tools = provider.runsOwnTools ? [] : toolSpecsFor(l.record.mode, mcpTools);
+        const tools = provider.runsOwnTools ? [] : toolSpecsFor(this.effective(l).mode, mcpTools, delegation?.specs ?? [], l.child?.allowedTools);
         if (historyBudget > 0 && provider.trimHistory) {
           const trimmed = provider.trimHistory(historyBudget);
           if (trimmed > 0 && !trimNoticeShown) {
@@ -335,12 +408,12 @@ export class AgentManager {
         const externalTools = new Map<string, number>();
         this.status(l, "thinking");
 
-        const result = await provider.runTurn({
+        const runTurnNow = () => provider.runTurn({
           system,
           tools,
           signal,
           cwd: l.record.projectPath,
-          mode: l.record.mode,
+          mode: this.effective(l).mode,
           approve: this.externalApproval(l, signal),
           cb: {
             onText: (delta) => {
@@ -389,6 +462,10 @@ export class AgentManager {
           },
         });
 
+        const result = this.deps.turnGate
+          ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
+          : await runTurnNow();
+
         if (result.stop === "continue") continue;
         if (result.stop === "refusal") {
           this.notice(l, "warn", result.detail ? tm("main.agent.refusedWithDetail", { detail: result.detail }) : tm("main.agent.refused"));
@@ -411,18 +488,20 @@ export class AgentManager {
           }
           const idx = this.push(l, { kind: "tool", id: call.id, name: call.name, input: call.input, status: "running", at: now() });
           this.status(l, "running-tool");
-          const settings = this.deps.getSettings();
+          const eff = this.effective(l);
           const outcome = await executeTool(
             call,
             {
               root: l.record.projectPath,
-              mode: l.record.mode,
+              mode: eff.mode,
               sessionId: l.record.id,
-              permissions: settings.permissions,
+              permissions: eff.permissions,
               approvals: this.deps.approvals,
               log: this.deps.log,
               mcp: this.deps.mcp,
               signal,
+              ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
+              ...(delegation ? { delegation } : {}),
             },
             mcpTools,
           );
@@ -463,6 +542,7 @@ export class AgentManager {
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };
       // A session deleted while it ran stays deleted (saving it would recreate its file).
       if (this.live.get(id) === l) this.deps.sessions.save(l.record);
+      l.lastReason = reason;
       this.status(l, reason === "error" ? "error" : "idle");
       this.deps.emit({ type: "done", sessionId: id, reason });
     }

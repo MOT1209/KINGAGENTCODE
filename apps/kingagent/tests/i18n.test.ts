@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { ar } from "../src/shared/i18n/ar";
 import { en } from "../src/shared/i18n/en";
-import { dirOf, placeholdersOf, resolveAgentLang, resolveLang, translate, translateOr } from "../src/shared/i18n";
+import { de } from "../src/shared/i18n/de";
+import { LANGS, LANG_NATIVE_NAME, dirOf, placeholdersOf, resolveAgentLang, resolveLang, translate, translateOr } from "../src/shared/i18n";
 import { clampFontScale, defaultSettings, normalizeSettings } from "../src/main/settings";
 import { buildSystemPrompt } from "../src/main/agent/systemPrompt";
 import type { ProjectSummary } from "../src/shared/types";
@@ -140,5 +141,66 @@ describe("main-process messages", () => {
     expect(testResultFromError(refused, Date.now()).status).toBe("INVALID_ENDPOINT");
     const unknownModel = new ProviderError(tm("main.provider.ocNotInCatalog", { model: "m", catalog: "c" }), "MODEL_NOT_FOUND");
     expect(testResultFromError(unknownModel, Date.now()).status).toBe("MODEL_NOT_FOUND");
+  });
+});
+
+describe("German", () => {
+  const keys = Object.keys(en) as Array<keyof typeof en>;
+
+  it("defines every English key, with no extra or empty entries", () => {
+    expect(Object.keys(de).sort()).toEqual([...keys].sort());
+    for (const k of keys) expect(de[k].trim(), k).not.toBe("");
+  });
+
+  it("keeps the same {placeholders} as English", () => {
+    for (const k of keys) expect(placeholdersOf(de[k]), k).toEqual(placeholdersOf(en[k]));
+  });
+
+  it("actually translates the interface (most entries differ from English)", () => {
+    const translated = keys.filter((k) => de[k] !== en[k]);
+    expect(translated.length / keys.length).toBeGreaterThan(0.85);
+  });
+
+  it("is offered, resolved from de-* locales and left to right", () => {
+    expect(LANGS).toContain("de");
+    expect(LANG_NATIVE_NAME.de).toBe("Deutsch");
+    expect(resolveLang("system", "de-DE")).toBe("de");
+    expect(resolveLang("system", "de_AT")).toBe("de");
+    expect(resolveLang("de", "ar-EG")).toBe("de");
+    expect(resolveAgentLang("auto", "de")).toBe("de");
+    expect(dirOf("de")).toBe("ltr");
+    expect(translate("de", "git.changes", { n: 2 })).toBe("Änderungen (2)");
+  });
+
+  it("settings keep a German choice; older files are unchanged", () => {
+    expect(normalizeSettings({ language: "de", agentLanguage: "de" })).toMatchObject({ language: "de", agentLanguage: "de" });
+    expect(normalizeSettings({ language: "ar" })).toMatchObject({ language: "ar", agentLanguage: "auto" });
+    expect(normalizeSettings({ language: "de-DE" } as never)).toMatchObject({ language: "system" });
+  });
+
+  it("main-process messages follow German", () => {
+    setMainLanguage("de");
+    try {
+      expect(tm("main.agent.cancelled")).toBe("Aufgabe abgebrochen.");
+    } finally {
+      setMainLanguage("en");
+    }
+  });
+
+  it("asks the agent for German replies only when requested", () => {
+    const summary: ProjectSummary = {
+      root: "C:/p",
+      name: "p",
+      fileCount: 1,
+      truncated: false,
+      topExtensions: [],
+      manifests: [],
+      readmeExcerpt: "",
+      isGitRepo: false,
+      branch: null,
+    };
+    const base = { summary, mode: "manual" as const, reaAvailable: false, runsOwnTools: false, platform: "win32" as const };
+    expect(buildSystemPrompt({ ...base, replyLanguage: "de" })).toContain("in German");
+    expect(buildSystemPrompt({ ...base, replyLanguage: "ar" })).not.toContain("in German");
   });
 });

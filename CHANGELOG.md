@@ -2,13 +2,18 @@
 
 All notable changes to KingAgent. Versions are published on the [releases page](https://github.com/MOT1209/KINGAGENTCODE/releases); installed apps from 0.3.0 on update themselves from there.
 
-## [Unreleased]
+## [Unreleased] — 0.4.0
 
 ### Added
+- **Remote MCP servers.** An MCP server can now be a URL (Streamable HTTP, with a fallback to SSE for older servers) as well as a local program. Request headers such as `Authorization: Bearer …` are stored encrypted with DPAPI, like environment values. URLs must use `https://` (plain `http://` only on this computer).
+- **Sign in with OAuth.** Servers that ask for sign-in show **Sign in** in the MCP panel: the browser opens, and the answer comes back to a one-time listener on `127.0.0.1` (OAuth 2.1 with PKCE, dynamic client registration, `state` checked, 5-minute limit). Tokens are stored encrypted and refreshed automatically; **Sign out** forgets them. A background reconnect never opens the browser by itself.
+- **Connections** (Settings → MCP servers → Connections): one-click cards for GitHub (personal access token), Notion, Linear, Figma and Canva (sign-in), and Composio (your own MCP URL, for Gmail, Google Drive, YouTube, Calendar and 1,000+ apps).
+- **MCP Registry browser** (Settings → MCP servers → Browse MCP Registry): search the official registry (or any registry with the same API), see the exact command or URL, and add a server from its remote endpoint or its npm, PyPI or Docker package. Added servers start disabled; required values are listed.
+- All new text is translated into Arabic and German.
+- Plan: [docs/MCP_CONNECTIONS_PLAN.md](docs/MCP_CONNECTIONS_PLAN.md).
 - **Project instructions:** `AGENTS.md`, `KINGAGENT.md` and `CLAUDE.md` at the project root are given to the agent (up to 16,000 characters together).
 - **MCP servers reconnect automatically** after a crash (up to 3 attempts after 2, 5 and 15 s).
 - **ESLint** (`npm run lint`) in CI, **CodeQL** code scanning and **Dependabot** updates for npm and GitHub Actions.
-
 - **Permission modes (Gate 4K):** each session has a mode, chosen beside the message box or with Shift+Tab: **Auto**, **Accept Edits**, **Plan** and **Manual**. The main process enforces the mode for every agent operation (KingAgent's own tools, MCP tools, ACP agents; Claude Code gets the matching `--permission-mode`). Credential files, CI and other code-running configs, deleting files and high-risk commands always ask. Plan mode ends only when you approve the plan and pick the mode to run it in; you can also reject it. Approval dialogs show why approval is needed, the risk and the mode, mask credential values, and can stop the task. The activity panel shows the mode, the current operation and each tool's permission decision.
 
 ### Changed
@@ -16,6 +21,18 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - Reading a credential file (`.env`, private keys, `.npmrc`, …) now asks first in every mode, and `search_files` no longer searches them. The *Read files* permission setting now applies to KingAgent's own read tools too.
 - Plan mode can run read-only inspection commands (each one approved).
 - The session list reads a small `<id>.meta.json` per session instead of every full transcript, so it stays fast with many long sessions. Older sessions get their meta file on first listing.
+
+### Security
+- The `cross-spawn` 7.0.6 that `rea-agents` bundles (Windows command-injection advisories GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f) is replaced with the patched 7.1.2 after every install (`scripts/patch-bundled-deps.mjs`). `npm audit` still lists it because it reads the lockfile.
+- Settings are validated field by field when loaded or saved: permission values, the Claude Code CLI permission mode and path, and every MCP server field. Invalid values fall back to safe defaults; only the bundled REA server can be marked built-in.
+- The Claude Code CLI path is refused if it contains shell characters, and is quoted on Windows (paths with spaces such as `C:\Program Files\…` now work).
+- The tool log (panel and `tool-log.jsonl`) masks credentials: values under names such as `token`, `password`, `api_key` or `Authorization`, and credential-shaped text anywhere (bearer tokens, GitHub/OpenAI/Anthropic/Slack/Google/AWS keys, JWTs, passwords in URLs).
+- Connection strings (`DATABASE_URL`, `*_DSN`, `*_CONNECTION_STRING`, `REDIS_URL`, `MONGODB_URI`, …) are no longer passed to agent commands and MCP servers.
+
+### Fixed
+- The explorer reloads by itself after the agent writes, edits or deletes files.
+- Deleting a session shows an error when it fails instead of failing silently.
+- MCP settings: environment and argument fields keep what you type (a line without `=` yet, or a new empty line, is no longer removed as you type).
 
 ## [0.3.2] — 2026-12-08
 

@@ -160,3 +160,19 @@ Also listed in `docs/KNOWN_LIMITATIONS.md`:
 2. Optional: an "always allow this exact command for this session" choice. It was deliberately left out (the gate says not to auto-approve future operations).
 3. Optional: Playwright renderer tests in CI, using the screenshot script pattern from this gate.
 4. Pre-existing: an 11 px horizontal overflow at a 760 px window width (top bar and right panel).
+
+## 13. Merge with `main` (Gate 4L and MCP connections)
+
+`main` gained Gate 4L (UI redesign, German UI) and #12 (remote MCP servers, OAuth) while this gate was open. The merge kept both sides:
+
+- The mode selector replaces the old Plan/Build switch in the new composer.
+- The Claude CLI keeps main's path checks, plus the session-mode mapping.
+- MCP auto-reconnect moved into `McpManagerOptions.reconnectDelaysMs`.
+- German translations were added for all Gate 4K strings.
+
+It also fixed two things already on `main`:
+- The stylesheet had an unclosed `.sr-live` rule, which made the browser drop every rule after it, including the MCP connection cards. Fixed, and guarded by the new `tests/styles.test.ts`. That test fails on main's stylesheet and passes after the fix.
+- Two ESLint errors.
+
+After the merge: typecheck and ESLint clean. The full suite before the stylesheet test was added: 440 passed, 0 failed, 23 skipped. The built app was checked again with screenshots (dark English, light German).
+

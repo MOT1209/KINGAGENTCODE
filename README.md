@@ -95,6 +95,20 @@ Transcripts and token usage survive restarts; every tool call is written to a lo
 
 </td>
 </tr>
+<tr>
+<td valign="top">
+
+### 🔗 Connect your apps
+Local and **remote MCP servers** with OAuth sign-in: GitHub, Notion, Linear, Figma, Canva, and Gmail, Google Drive or YouTube through Composio.
+
+</td>
+<td valign="top">
+
+### 🧩 MCP Registry
+Search the official **MCP Registry** in Settings and add a server in one click; it starts disabled until you review it.
+
+</td>
+</tr>
 </table>
 
 ## 🔌 AI providers

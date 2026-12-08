@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import type { FileContent } from "../../shared/types";
 import { king } from "./api";
 import { Icon } from "./brand";
 import { useT } from "./i18n";
+import { parseMarkdown, type Block } from "./markdown";
 
 /* ---------- file preview ---------- */
 
@@ -115,23 +116,43 @@ export function DiffView({ diff, title }: { diff: string; title?: string }) {
 
 /* ---------- terminal ---------- */
 
+function cssVar(name: string): string {
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+}
+
+/** xterm colours from the design tokens, so the terminal follows the light and dark themes. */
+function terminalTheme() {
+  return {
+    background: cssVar("--term-bg"),
+    foreground: cssVar("--term-fg"),
+    cursor: cssVar("--term-cursor"),
+    cursorAccent: cssVar("--term-bg"),
+    selectionBackground: cssVar("--term-selection"),
+    // xterm's default ANSI white/yellow vanish on a light background.
+    ...(document.documentElement.dataset.theme === "light"
+      ? { white: "#5f6676", brightWhite: "#1b1f29", yellow: "#9a5c00", brightYellow: "#b26b00", brightBlack: "#6f7583" }
+      : {}),
+  };
+}
+
 export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; onClose: () => void; cwdLabel: string }) {
   const { t } = useT();
   const host = useRef<HTMLDivElement>(null);
+  /** null while the shell runs; the exit code once it has ended. */
+  const [exitCode, setExitCode] = useState<number | null>(null);
   useEffect(() => {
-    const styles = getComputedStyle(document.documentElement);
     const term = new Terminal({
-      fontFamily: '"Cascadia Code", "Cascadia Mono", Consolas, monospace',
+      fontFamily: cssVar("--font-mono") || "Consolas, monospace",
       fontSize: 13,
       cursorBlink: true,
       allowProposedApi: false,
-      theme: {
-        background: "#07090e",
-        foreground: "#e6e9ef",
-        cursor: styles.getPropertyValue("--gold").trim() || "#f2b84b",
-        selectionBackground: "rgba(242,184,75,0.3)",
-      },
+      theme: terminalTheme(),
     });
+    // Follow theme switches (data-theme on <html>) while the terminal is open.
+    const themeWatch = new MutationObserver(() => {
+      term.options.theme = terminalTheme();
+    });
+    themeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const fit = new FitAddon();
     term.loadAddon(fit);
     term.open(host.current!);
@@ -142,7 +163,9 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
       if (tid === id) term.write(data);
     });
     const offExit = king.on("terminal:exit", (tid, code) => {
-      if (tid === id) term.write(`\r\n\x1b[33m[process exited with code ${code}]\x1b[0m\r\n`);
+      if (tid !== id) return;
+      setExitCode(code);
+      term.write(`\r\n\x1b[33m[process exited with code ${code}]\x1b[0m\r\n`);
     });
     king.terminal
       .create(term.cols, term.rows)
@@ -165,6 +188,7 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
     ro.observe(host.current!);
     return () => {
       disposed = true;
+      themeWatch.disconnect();
       ro.disconnect();
       input.dispose();
       offData();
@@ -176,9 +200,13 @@ export function TerminalPanel({ height, onClose, cwdLabel }: { height: number; o
   return (
     <div className="terminal-wrap" style={{ height }}>
       <div className="panel-head">
-        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint" style={{ textTransform: "none", fontWeight: 400 }}>· {cwdLabel}</span>
+        <Icon name="terminal" size={14} /> {t("views.terminal")} <span className="faint panel-head-sub truncate">· {cwdLabel}</span>
         <span className="spacer" />
-        <button className="icon-btn" title={t("views.closeTerminal")} onClick={onClose}>
+        <span className={`term-state ${exitCode === null ? "live" : "ended"}`} role="status">
+          <span className={`dot ${exitCode === null ? "ok" : exitCode === 0 ? "" : "err"}`} />
+          {exitCode === null ? t("views.terminal.running") : t("views.terminal.exited", { code: exitCode })}
+        </span>
+        <button className="icon-btn" title={t("views.closeTerminal")} aria-label={t("views.closeTerminal")} onClick={onClose}>
           <Icon name="close" size={14} />
         </button>
       </div>
@@ -217,63 +245,102 @@ function inline(text: string, keyBase: string): ReactNode[] {
   return out;
 }
 
-export function Markdown({ text }: { text: string }) {
-  const blocks = useMemo(() => {
-    const nodes: ReactNode[] = [];
-    const lines = text.split(/\r?\n/);
-    let i = 0;
-    let key = 0;
-    while (i < lines.length) {
-      const line = lines[i]!;
-      const fence = line.match(/^\s*```(\S*)/);
-      if (fence) {
-        const body: string[] = [];
-        i++;
-        while (i < lines.length && !/^\s*```/.test(lines[i]!)) body.push(lines[i++]!);
-        i++;
-        nodes.push(
-          <pre key={key++}>
-            <code>{body.join("\n")}</code>
-          </pre>,
-        );
-        continue;
-      }
-      const h = line.match(/^(#{1,4})\s+(.*)/);
-      if (h) {
-        const level = h[1]!.length;
-        const content = inline(h[2]!, `h${key}`);
-        nodes.push(
-          level === 1 ? <h1 key={key++}>{content}</h1> : level === 2 ? <h2 key={key++}>{content}</h2> : level === 3 ? <h3 key={key++}>{content}</h3> : <h4 key={key++}>{content}</h4>,
-        );
-        i++;
-        continue;
-      }
-      if (/^\s*([-*+]|\d+[.)])\s+/.test(line)) {
-        const ordered = /^\s*\d+[.)]/.test(line);
-        const items: ReactNode[] = [];
-        while (i < lines.length && /^\s*([-*+]|\d+[.)])\s+/.test(lines[i]!)) {
-          items.push(<li key={items.length}>{inline(lines[i]!.replace(/^\s*([-*+]|\d+[.)])\s+/, ""), `li${key}-${items.length}`)}</li>);
-          i++;
-        }
-        nodes.push(ordered ? <ol key={key++}>{items}</ol> : <ul key={key++}>{items}</ul>);
-        continue;
-      }
-      if (/^>\s?/.test(line)) {
-        const quote: string[] = [];
-        while (i < lines.length && /^>\s?/.test(lines[i]!)) quote.push(lines[i++]!.replace(/^>\s?/, ""));
-        nodes.push(<blockquote key={key++}>{inline(quote.join(" "), `q${key}`)}</blockquote>);
-        continue;
-      }
-      if (!line.trim()) {
-        i++;
-        continue;
-      }
-      const para: string[] = [];
-      while (i < lines.length && lines[i]!.trim() && !/^\s*(```|#{1,4}\s|[-*+]\s|\d+[.)]\s|>)/.test(lines[i]!)) para.push(lines[i++]!);
-      nodes.push(<p key={key++}>{inline(para.join("\n"), `p${key}`)}</p>);
+function CodeBlock({ lang, code }: { lang: string; code: string }) {
+  const { t } = useT();
+  const [copied, setCopied] = useState(false);
+  const copy = () => {
+    void navigator.clipboard
+      .writeText(code)
+      .then(() => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 1500);
+      })
+      .catch(() => setCopied(false));
+  };
+  return (
+    <div className="codeblock">
+      <div className="codeblock-head">
+        <span className="codeblock-lang">{lang || t("md.code")}</span>
+        <span className="spacer" />
+        <button className={`codeblock-copy ${copied ? "copied" : ""}`} onClick={copy} title={t("md.copy")} aria-label={t("md.copy")}>
+          <Icon name={copied ? "check" : "copy"} size={13} />
+          <span aria-live="polite">{copied ? t("md.copied") : t("md.copy")}</span>
+        </button>
+      </div>
+      <pre>
+        <code>{code}</code>
+      </pre>
+    </div>
+  );
+}
+
+function renderBlock(b: Block, key: number): ReactNode {
+  const k = `b${key}`;
+  switch (b.type) {
+    case "code":
+      return <CodeBlock key={key} lang={b.lang} code={b.text} />;
+    case "heading": {
+      const content = inline(b.text, k);
+      return b.level === 1 ? <h1 key={key}>{content}</h1> : b.level === 2 ? <h2 key={key}>{content}</h2> : b.level === 3 ? <h3 key={key}>{content}</h3> : <h4 key={key}>{content}</h4>;
     }
-    return nodes;
-  }, [text]);
+    case "hr":
+      return <hr key={key} />;
+    case "quote":
+      return <blockquote key={key}>{inline(b.text, k)}</blockquote>;
+    case "list": {
+      const items = b.items.map((it, j) => (
+        <li key={j}>
+          {inline(it.text, `${k}-${j}`)}
+          {it.children &&
+            (it.children.ordered ? (
+              <ol>{it.children.items.map((c, n) => <li key={n}>{inline(c, `${k}-${j}-${n}`)}</li>)}</ol>
+            ) : (
+              <ul>{it.children.items.map((c, n) => <li key={n}>{inline(c, `${k}-${j}-${n}`)}</li>)}</ul>
+            ))}
+        </li>
+      ));
+      return b.ordered ? (
+        <ol key={key} start={b.start === 1 ? undefined : b.start}>
+          {items}
+        </ol>
+      ) : (
+        <ul key={key}>{items}</ul>
+      );
+    }
+    case "table":
+      return (
+        <div key={key} className="md-table">
+          <table>
+            <thead>
+              <tr>
+                {b.header.map((h, c) => (
+                  <th key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                    {inline(h, `${k}-h${c}`)}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {b.rows.map((r, n) => (
+                <tr key={n}>
+                  {r.map((cell, c) => (
+                    <td key={c} style={b.align[c] ? { textAlign: b.align[c]! } : undefined}>
+                      {inline(cell, `${k}-${n}-${c}`)}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      );
+    case "para":
+      return <p key={key}>{inline(b.text, k)}</p>;
+  }
+}
+
+export function Markdown({ text }: { text: string }) {
+  const blocks = useMemo(() => parseMarkdown(text).map(renderBlock), [text]);
   return (
     <div className="md" dir="auto">
       {blocks}

@@ -1,9 +1,15 @@
 import { createHash } from "node:crypto";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
-import type { McpServerConfig, McpServerStatus, McpToolInfo, PermissionMode, Settings } from "../../shared/types";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
+import { UnauthorizedError } from "@modelcontextprotocol/sdk/client/auth.js";
+import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
+import type { McpServerConfig, McpServerStatus, McpToolInfo, McpTransport, PermissionMode, Settings } from "../../shared/types";
+import { checkMcpUrl } from "../../shared/mcpRemote";
 import { scrubbedEnv } from "../childEnv";
 import { tm } from "../i18n";
+import { KingOAuthProvider, hasStoredTokens, startLoopback, type LoopbackListener, type OAuthStore } from "./oauth";
 
 interface RawTool {
   name: string;
@@ -50,8 +56,39 @@ export function qualifyToolName(serverId: string, toolName: string): string {
   return `${full.slice(0, 55)}_${hash}`;
 }
 
+function transportOf(c: McpServerConfig): McpTransport {
+  return c.transport === "http" ? "http" : "stdio";
+}
+
 function fingerprint(c: McpServerConfig): string {
-  return JSON.stringify([c.command, c.args, c.env ?? {}]);
+  return transportOf(c) === "http"
+    ? JSON.stringify(["http", c.url ?? "", c.headers ?? {}, c.oauth !== false])
+    : JSON.stringify([c.command, c.args, c.env ?? {}]);
+}
+
+/** A 401 from the server, whichever transport reported it. */
+export function isAuthError(err: unknown): boolean {
+  if (err instanceof UnauthorizedError) return true;
+  const e = err as { code?: unknown; message?: unknown } | null;
+  return !!e && (e.code === 401 || (typeof e.message === "string" && /\b401\b|unauthori[sz]ed/i.test(e.message)));
+}
+
+/** Errors after which an older SSE-only server is worth trying (Streamable HTTP not offered at that URL). */
+function shouldTrySse(err: unknown): boolean {
+  if (isAuthError(err)) return false;
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const code = typeof e?.code === "number" ? e.code : undefined;
+  if (code !== undefined) return code === 404 || code === 405 || code === 400;
+  return typeof e?.message === "string" && /\b(404|405|400)\b/.test(e.message);
+}
+
+export interface McpManagerOptions {
+  /** Encrypted storage for OAuth tokens; OAuth sign-in is unavailable without it. */
+  oauthStore?: OAuthStore;
+  /** Opens the authorization page in the user's browser. */
+  openExternal?: (url: string) => Promise<void> | void;
+  /** Delays of the automatic reconnects after a local server crashes (empty: never reconnect automatically). */
+  reconnectDelaysMs?: readonly number[];
 }
 
 /** Text rendering of an MCP `CallToolResult` for the agent transcript. */
@@ -72,6 +109,17 @@ export function renderToolResult(result: unknown): { text: string; isError: bool
   return { text: parts.join("\n"), isError: r.isError === true };
 }
 
+async function listAllTools(client: Client, timeout: number): Promise<RawTool[]> {
+  const tools: RawTool[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await client.listTools(cursor ? { cursor } : undefined, { timeout });
+    tools.push(...(page.tools as RawTool[]));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return tools;
+}
+
 function freshConnection(cfg: McpServerConfig, reconnects = 0): Connection {
   return {
     config: cfg,
@@ -90,13 +138,14 @@ export class McpManager {
   private globalPermission: PermissionMode = "ask";
   private cwd: string | undefined;
 
+  private readonly signIns = new Map<string, LoopbackListener>();
+
   constructor(
     private readonly onChange: (status: McpServerStatus[]) => void,
     private readonly clientVersion: string,
     /** Maps a configured server to the process to start (the bundled REA server is resolved here). */
     private readonly resolveLaunch: (cfg: McpServerConfig) => { command: string; args: string[]; env: Record<string, string> },
-    /** Delays of the automatic reconnects after a crash (empty: never reconnect automatically). */
-    private readonly reconnectDelaysMs: readonly number[] = DEFAULT_RECONNECT_DELAYS_MS,
+    private readonly options: McpManagerOptions = {},
   ) {}
 
   /** Bring connections in line with settings: connect new/changed servers, close removed/disabled ones. */
@@ -135,6 +184,7 @@ export class McpManager {
   private async connect(id: string): Promise<void> {
     const conn = this.connections.get(id);
     if (!conn) return;
+    if (transportOf(conn.config) === "http") return this.connectHttp(id, conn);
     const cfg = conn.config;
     let launch: { command: string; args: string[]; env: Record<string, string> };
     try {
@@ -174,13 +224,7 @@ export class McpManager {
     };
     try {
       await client.connect(transport, { timeout: cfg.startupTimeoutMs });
-      const tools: RawTool[] = [];
-      let cursor: string | undefined;
-      do {
-        const page = await client.listTools(cursor ? { cursor } : undefined, { timeout: cfg.startupTimeoutMs });
-        tools.push(...(page.tools as RawTool[]));
-        cursor = page.nextCursor;
-      } while (cursor);
+      const tools = await listAllTools(client, cfg.startupTimeoutMs);
       if (this.connections.get(id) !== conn) return; // replaced while starting
       conn.tools = tools;
       conn.state = "connected";
@@ -207,9 +251,10 @@ export class McpManager {
   private scheduleReconnect(id: string, conn: Connection): void {
     const stable = conn.connectedAt !== undefined && Date.now() - conn.connectedAt >= STABLE_RUN_MS;
     const attempt = stable ? 0 : conn.reconnects;
-    const delay = this.reconnectDelaysMs[attempt];
+    const delays = this.options.reconnectDelaysMs ?? DEFAULT_RECONNECT_DELAYS_MS;
+    const delay = delays[attempt];
     if (delay === undefined) return;
-    conn.error = tm("main.mcp.reconnecting", { attempt: attempt + 1, total: this.reconnectDelaysMs.length });
+    conn.error = tm("main.mcp.reconnecting", { attempt: attempt + 1, total: delays.length });
     const timer = setTimeout(() => {
       if (this.connections.get(id) !== conn || !conn.config.enabled) return; // removed, disabled or restarted meanwhile
       const next = freshConnection(conn.config, attempt + 1);
@@ -219,6 +264,169 @@ export class McpManager {
       void this.connect(id);
     }, delay);
     timer.unref?.();
+  }
+
+  /* ---------- remote (HTTP) servers ---------- */
+
+  private oauthEnabled(cfg: McpServerConfig): boolean {
+    return cfg.oauth !== false && !!this.options.oauthStore;
+  }
+
+  private newClient(id: string, conn: Connection): Client {
+    const client = new Client({ name: "kingagent", version: this.clientVersion }, { capabilities: {} });
+    client.onclose = () => {
+      if (this.connections.get(id) === conn && conn.client === client && conn.state === "connected") {
+        conn.state = "error";
+        conn.error = tm("main.mcp.disconnected");
+        this.emit();
+      }
+    };
+    return client;
+  }
+
+  /**
+   * Connect to a remote server: Streamable HTTP first, then legacy SSE. Stored
+   * OAuth tokens are used (and refreshed) when present; a server that asks for
+   * sign-in without stored tokens is marked "needs-auth" and nothing opens.
+   */
+  private async connectHttp(id: string, conn: Connection, provider?: KingOAuthProvider): Promise<void> {
+    const cfg = conn.config;
+    const url = checkMcpUrl(cfg.url);
+    if (!url.ok) {
+      conn.state = "error";
+      conn.error = tm(`main.mcp.url.${url.reason}`);
+      this.emit();
+      return;
+    }
+    const store = this.options.oauthStore;
+    const authProvider =
+      provider ??
+      (this.oauthEnabled(cfg) && store && hasStoredTokens(store, cfg.id, url.url)
+        ? new KingOAuthProvider(cfg.id, url.url, store, `KingAgent ${this.clientVersion}`)
+        : undefined);
+    const requestInit: RequestInit = { headers: { ...(cfg.headers ?? {}) } };
+    const attempt = async (make: () => Transport): Promise<Client> => {
+      const client = this.newClient(id, conn);
+      conn.client = client;
+      try {
+        await client.connect(make(), { timeout: cfg.startupTimeoutMs });
+        return client;
+      } catch (err) {
+        try {
+          await client.close();
+        } catch {
+          /* already closed */
+        }
+        throw err;
+      }
+    };
+    try {
+      let client: Client;
+      try {
+        client = await attempt(() => new StreamableHTTPClientTransport(new URL(url.url), { authProvider, requestInit }));
+      } catch (err) {
+        if (!shouldTrySse(err)) throw err;
+        client = await attempt(() => new SSEClientTransport(new URL(url.url), { authProvider, requestInit }));
+      }
+      const tools = await listAllTools(client, cfg.startupTimeoutMs);
+      if (this.connections.get(id) !== conn) {
+        await client.close().catch(() => {});
+        return;
+      }
+      conn.tools = tools;
+      conn.state = "connected";
+      conn.error = undefined;
+    } catch (err) {
+      if (this.connections.get(id) !== conn) return;
+      conn.client = null;
+      if (isAuthError(err) && this.oauthEnabled(cfg)) {
+        conn.state = "needs-auth";
+        conn.error = tm("main.mcp.needsSignIn");
+      } else if (isAuthError(err)) {
+        conn.state = "error";
+        conn.error = tm("main.mcp.unauthorized");
+      } else {
+        conn.state = "error";
+        conn.error = (err as Error).message;
+      }
+    }
+    this.emit();
+  }
+
+  /**
+   * Interactive OAuth sign-in: a loopback listener starts, the authorization
+   * page opens in the browser, and the code that comes back is exchanged for
+   * tokens. Then the server is connected with them.
+   */
+  async signIn(id: string): Promise<void> {
+    const conn = this.connections.get(id);
+    const store = this.options.oauthStore;
+    if (!conn || transportOf(conn.config) !== "http") throw new Error(tm("main.mcp.notRemote"));
+    if (!store || conn.config.oauth === false) throw new Error(tm("main.mcp.oauthUnavailable"));
+    if (!conn.config.enabled) throw new Error(tm("main.mcp.enableFirst"));
+    const url = checkMcpUrl(conn.config.url);
+    if (!url.ok) throw new Error(tm(`main.mcp.url.${url.reason}`));
+    this.signIns.get(id)?.close();
+
+    const stored = store.load(id);
+    const previousPort = stored?.serverUrl === url.url ? stored.port : undefined;
+    let provider!: KingOAuthProvider;
+    const listener = await startLoopback(() => provider.expectedState(), previousPort ?? 0);
+    this.signIns.set(id, listener);
+    try {
+      if (previousPort !== undefined && listener.port !== previousPort && stored) {
+        // The registered redirect port is taken: register this client again for the new one.
+        store.save(id, { ...stored, client: undefined, port: undefined });
+      }
+      provider = new KingOAuthProvider(id, url.url, store, `KingAgent ${this.clientVersion}`, listener.port, (u) =>
+        this.options.openExternal?.(u.toString()),
+      );
+      conn.state = "needs-auth";
+      conn.error = tm("main.mcp.signingIn");
+      this.emit();
+
+      const transport = new StreamableHTTPClientTransport(new URL(url.url), {
+        authProvider: provider,
+        requestInit: { headers: { ...(conn.config.headers ?? {}) } },
+      });
+      const probe = new Client({ name: "kingagent", version: this.clientVersion }, { capabilities: {} });
+      try {
+        await probe.connect(transport, { timeout: conn.config.startupTimeoutMs });
+        // Already authorized (tokens were still valid): nothing to sign in.
+        await probe.close().catch(() => {});
+      } catch (err) {
+        if (!isAuthError(err) || !provider.authorizationUrl) throw err;
+        const code = await listener.code;
+        await transport.finishAuth(code);
+      }
+    } catch (err) {
+      if (this.connections.get(id) === conn) {
+        conn.state = "needs-auth";
+        conn.error = (err as Error).message;
+        this.emit();
+      }
+      throw err;
+    } finally {
+      listener.close();
+      if (this.signIns.get(id) === listener) this.signIns.delete(id);
+    }
+    if (this.connections.get(id) !== conn) return;
+    conn.state = "connecting";
+    conn.error = undefined;
+    this.emit();
+    await this.connectHttp(id, conn);
+  }
+
+  /** Stop a sign-in that is waiting for the browser. */
+  cancelSignIn(id: string): void {
+    this.signIns.get(id)?.close();
+  }
+
+  /** Forget the server's OAuth tokens and registration, and disconnect it. */
+  async signOut(id: string): Promise<void> {
+    this.signIns.get(id)?.close();
+    this.options.oauthStore?.save(id, undefined);
+    await this.restart(id);
   }
 
   private async close(id: string): Promise<void> {
@@ -233,6 +441,7 @@ export class McpManager {
   }
 
   async closeAll(): Promise<void> {
+    for (const l of this.signIns.values()) l.close();
     await Promise.all([...this.connections.keys()].map((id) => this.close(id)));
   }
 
@@ -241,12 +450,18 @@ export class McpManager {
   }
 
   status(): McpServerStatus[] {
+    const store = this.options.oauthStore;
     return [...this.connections.values()].map((c) => ({
       id: c.config.id,
       name: c.config.name,
       state: c.state,
       error: c.error,
       stderrTail: [...c.stderrTail],
+      transport: transportOf(c.config),
+      signedIn:
+        transportOf(c.config) === "http" && !!store && checkMcpUrl(c.config.url).ok
+          ? hasStoredTokens(store, c.config.id, (checkMcpUrl(c.config.url) as { url: string }).url)
+          : undefined,
       tools: c.tools.map(
         (t): McpToolInfo => ({
           name: t.name,

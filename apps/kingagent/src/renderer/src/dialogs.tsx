@@ -6,6 +6,7 @@ import { king } from "./api";
 import { useT } from "./i18n";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { DiffView } from "./views";
+import { useFocusTrap } from "./layout";
 
 /* ---------- approval ---------- */
 
@@ -32,6 +33,7 @@ export function ApprovalDialog({
   const { t } = useT();
   const kindLabel = t(`approval.kind.${request.kind}`);
   const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef, dialogRef);
   useEffect(() => {
     setFeedback("");
     setDeclining(false);
@@ -47,14 +49,14 @@ export function ApprovalDialog({
           </span>
           <div>
             <h2 dir="auto">{request.title}</h2>
-            <div className="faint" style={{ fontSize: 12 }}>
+            <div className="faint fs-sm">
               {t("approval.subtitle", { kind: kindLabel })}
               {queued > 0 ? t("approval.more", { n: queued }) : ""}
             </div>
           </div>
         </div>
         <div className="dialog-body">
-          <p style={{ marginTop: 0 }} dir="auto">{request.detail}</p>
+          <p className="mt-0" dir="auto">{request.detail}</p>
           {(request.reason || request.mode) && (
             <div className={`approval-reason risk-${request.risk ?? "medium"}`}>
               <div className="row" style={{ gap: 8, marginBottom: request.reason ? 4 : 0 }}>
@@ -77,7 +79,7 @@ export function ApprovalDialog({
           )}
           {request.command && (
             <>
-              <div className="faint" style={{ fontSize: 12, marginBottom: 4 }}>
+              <div className="faint fs-sm mb-4">
                 {t("approval.runsIn", { cwd: request.cwd ?? "" })}
               </div>
               <div className="cmd-box mono">{request.command}</div>
@@ -85,16 +87,16 @@ export function ApprovalDialog({
           )}
           {request.tool && (
             <>
-              <div className="faint" style={{ fontSize: 12, margin: "8px 0 4px" }}>
+              <div className="faint fs-sm mt-8 mb-4">
                 {t("approval.toolArgs", { tool: request.tool })}
               </div>
-              <pre className="cmd-box mono" style={{ maxHeight: 260, overflow: "auto", margin: 0 }}>
+              <pre className="cmd-box mono cmd-args">
                 {JSON.stringify(request.args ?? {}, null, 2)}
               </pre>
             </>
           )}
           {declining && (
-            <label className="field" style={{ marginTop: 12 }}>
+            <label className="field mt-12">
               {t("approval.feedback")}
               <textarea rows={2} dir="auto" autoFocus value={feedback} onChange={(e) => setFeedback(e.target.value)} />
             </label>
@@ -102,7 +104,7 @@ export function ApprovalDialog({
         </div>
         <div className="dialog-foot">
           <Icon name="shield" size={15} className="faint" />
-          <span className="faint" style={{ fontSize: 12 }}>
+          <span className="faint fs-sm">
             {t("approval.nothingRuns")} {t("approval.onceNote")}
           </span>
           <span className="spacer" />
@@ -143,7 +145,7 @@ export function AboutContent({ info, update, onUpdate }: { info: AppInfo | null;
             <Wordmark />
           </div>
           <div className="muted">{t("brand.developedBy", { company: BRAND.company, developer: BRAND.developer })}</div>
-          <div className="faint" style={{ fontSize: 12 }}>
+          <div className="faint fs-sm">
             {t("brand.tagline")}
           </div>
         </div>
@@ -170,10 +172,10 @@ export function AboutContent({ info, update, onUpdate }: { info: AppInfo | null;
           <dd className="mono">{info.userDataPath}</dd>
         </dl>
       )}
-      <p className="faint" style={{ fontSize: 12 }}>
+      <p className="faint fs-sm">
         {t("about.legal", { company: BRAND.company })}
       </p>
-      <div className="row" style={{ gap: 6 }}>
+      <div className="row gap-6">
         <button className="btn ghost sm" onClick={() => void king.app.openPath("licenses")}>
           {t("about.licenses")}
         </button>
@@ -197,9 +199,16 @@ export function AboutDialog({
   onClose: () => void;
 }) {
   const { t } = useT();
+  const ref = useRef<HTMLDivElement>(null);
+  useFocusTrap(ref);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
   return (
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className="dialog narrow" role="dialog" aria-modal="true" aria-label={t("about.title")}>
+      <div className="dialog narrow" role="dialog" aria-modal="true" aria-label={t("about.title")} ref={ref}>
         <div className="dialog-body">
           <AboutContent info={info} update={update} onUpdate={onUpdate} />
         </div>

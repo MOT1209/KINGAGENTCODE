@@ -18,7 +18,7 @@ export interface I18n {
 
 export function makeI18n(lang: Lang): I18n {
   // Arabic UI with Western digits ("ar-u-nu-latn"): matches token counts, ports and versions shown nearby.
-  const locale = lang === "ar" ? "ar-u-nu-latn" : "en";
+  const locale = lang === "ar" ? "ar-u-nu-latn" : lang === "de" ? "de" : "en";
   const t = (key: MessageKey, vars?: Vars) => translate(lang, key, vars);
   return {
     lang,

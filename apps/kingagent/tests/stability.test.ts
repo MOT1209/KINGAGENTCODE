@@ -62,7 +62,7 @@ describe("MCP server management", () => {
   beforeEach(() => {
     statuses = [];
     // No automatic reconnects here, so a crash stays visible; they are tested separately below.
-    mgr = new McpManager((s) => statuses.push(s), "test", resolveLaunch, []);
+    mgr = new McpManager((s) => statuses.push(s), "test", resolveLaunch, { reconnectDelaysMs: [] });
   });
   afterEach(() => mgr.closeAll());
   const state = () => mgr.status().find((s) => s.id === "fake");
@@ -101,7 +101,7 @@ describe("MCP server management", () => {
   }, 40_000);
 
   it("reconnects a crashed server automatically, a limited number of times", async () => {
-    const auto = new McpManager(() => {}, "test", resolveLaunch, [100, 100]);
+    const auto = new McpManager(() => {}, "test", resolveLaunch, { reconnectDelaysMs: [100, 100] });
     try {
       const st = () => auto.status().find((s) => s.id === "fake");
       await auto.reconcile(settingsWith([cfg()]), dir);
@@ -128,7 +128,7 @@ describe("MCP server management", () => {
   }, 60_000);
 
   it("does not reconnect a server that was removed after it crashed", async () => {
-    const auto = new McpManager(() => {}, "test", resolveLaunch, [300]);
+    const auto = new McpManager(() => {}, "test", resolveLaunch, { reconnectDelaysMs: [300] });
     try {
       await auto.reconcile(settingsWith([cfg()]), dir);
       await auto.callTool("fake", "crash", {});

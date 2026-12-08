@@ -19,6 +19,7 @@ import type {
   ToolLogEntry,
 } from "../shared/types";
 import type { UpdateStatus } from "../shared/update";
+import type { RegistrySearchResult } from "../shared/mcpRegistry";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 
@@ -109,6 +110,12 @@ const api = {
   mcp: {
     status: () => invoke<McpServerStatus[]>("mcp:status"),
     restart: (id: string) => invoke<void>("mcp:restart", id),
+    /** Remote server: sign in with OAuth in the browser. Resolves once connected (or rejects). */
+    signIn: (id: string) => invoke<void>("mcp:signIn", id),
+    cancelSignIn: (id: string) => invoke<void>("mcp:cancelSignIn", id),
+    signOut: (id: string) => invoke<void>("mcp:signOut", id),
+    /** Search the MCP Registry (Settings → MCP servers → Browse). */
+    registrySearch: (query: string, cursor?: string) => invoke<RegistrySearchResult>("mcp:registrySearch", query, cursor),
     callTool: (serverId: string, tool: string, args: Record<string, unknown>) =>
       invoke<{ text: string; isError: boolean }>("mcp:callTool", serverId, tool, args),
   },

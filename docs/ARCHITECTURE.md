@@ -123,12 +123,12 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
 
 ## Localization (i18n) and RTL
 
-- Dictionaries live in `apps/kingagent/src/shared/i18n/`: `en.ts` is the source, `ar.ts` must define every key
-  (enforced by its type and by `tests/i18n.test.ts`, which also checks that `{placeholders}` match).
+- Dictionaries live in `apps/kingagent/src/shared/i18n/`: `en.ts` is the source, `ar.ts` and `de.ts` must define
+  every key (enforced by their type and by `tests/i18n.test.ts`, which also checks that `{placeholders}` match).
   No i18n library is used.
-- `Settings.language` (`system` | `en` | `ar`) picks the UI language; `system` follows `app.getLocale()`
-  (any `ar-*` locale → Arabic). `Settings.agentLanguage` (`auto` | `en` | `ar`) adds a "reply in Arabic"
-  section to the system prompt (`main/agent/systemPrompt.ts`). `fontScale` and `defaultSessionMode` complete
+- `Settings.language` (`system` | `en` | `ar` | `de`) picks the UI language; `system` follows `app.getLocale()`
+  (any `ar-*` locale → Arabic, `de-*` → German). `Settings.agentLanguage` (`auto` | `en` | `ar` | `de`) adds a
+  "reply in Arabic/German" section to the system prompt (`main/agent/systemPrompt.ts`). `fontScale` and `defaultSessionMode` complete
   the General/Agent settings; `normalizeSettings()` fills defaults for older settings files.
 - Renderer: `renderer/src/i18n.tsx` provides `useT()` (`t`, `tx` for runtime keys with an English fallback,
   number/time formatting) and sets `<html lang dir>` and `--font-scale`. The application menu is translated in
@@ -143,3 +143,17 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
   `ProviderError.status` and `HttpJsonError.timeout`/`network` carry the test status instead.
 - Not translated: provider catalog notes (`shared/providerCatalog.ts`), raw text from upstream servers,
   input-validation errors for malformed IPC calls, and product/model names.
+
+## Renderer layout and design system (Gate 4L)
+
+- `renderer/src/styles.css` is the only stylesheet. Design tokens (surfaces, text roles, spacing, radius, type
+  scale, z-index, motion, terminal colors) are defined per theme at the top; see `docs/GATE4L_DESIGN_SYSTEM.md`.
+- `renderer/src/layout.tsx`: `useLayoutPrefs` (side/right panel widths, right panel collapsed, terminal height,
+  stored in `localStorage` under `kingagent.layout.v1`; UI-only, not in settings), `Resizer` (pointer + keyboard,
+  RTL-aware, `role="separator"`), `useMediaQuery`, `useFocusTrap` and `useDismiss`.
+- Below 1100px the activity panel becomes an overlay; below 860px the side panel does too.
+- `renderer/src/markdown.ts` is a pure parser (`parseMarkdown`) for assistant text: fenced code with language,
+  headings, two-level lists, quotes, rules and tables. No raw HTML is rendered. `views.tsx` renders the blocks;
+  code blocks have a language label and a copy button.
+- The composer's model picker sets `Settings.activeProviderId` through the normal save path; the permission chip
+  is read-only and opens Settings → Permissions. Permissions are still enforced only in main.

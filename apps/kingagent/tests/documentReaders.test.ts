@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { parseRange } from "../src/main/files/document";
 import { readDocx, readOdf, readPptx, readXlsx } from "../src/main/files/office";
 import { readPdf } from "../src/main/files/pdf";
+import { arabicLooksReversed, fixArabicOrder, joinItems, stripUnmappedGlyphs } from "../src/main/files/pdfText";
 import { descendants, parseXml, textOf, XmlError } from "../src/main/files/xml";
 import { listZip, readZipEntries, relsPathOf, resolvePart, unsafeEntryPath, ZipLimitError } from "../src/main/files/zip";
 import { ApprovalBroker } from "../src/main/approvals";
@@ -399,5 +400,36 @@ describe("read_document and list_archive tools", () => {
     expect(filtered.content).toMatch(/Filter "notes": 1 match/);
     const tar = await run(c, "list_archive", { path: "data.tar" });
     expect(tar.status).toBe("error");
+  });
+});
+
+/* ---------- pdf.js text clean-up (pure) ---------- */
+
+describe("PDF text clean-up", () => {
+  const item = (str: string, x: number, w: number, y = 700, size = 10, hasEOL = false) => ({ str, transform: [size, 0, 0, size, x, y], width: w, hasEOL });
+
+  it("joins word fragments without inventing spaces, and breaks lines on a new baseline", () => {
+    expect(joinItems([item("Ho", 0, 12), item("meschooling", 12.2, 60), item("today", 75, 25)])).toBe("Homeschooling today");
+    expect(joinItems([item("line one", 0, 40), item("line two", 0, 40, 680)])).toBe("line one\nline two");
+    expect(joinItems([item("a", 0, 5, 700, 10, true), item("b", 0, 5, 700)])).toBe("a\nb");
+  });
+
+  it("puts visually stored Arabic back in reading order, and leaves logical Arabic alone", () => {
+    const logical = "دليل تنفيذي شامل لتجهيز البيانات وتدريب النموذج: الإطار والبيئة";
+    const visual = [...logical].reverse().join("");
+    expect(arabicLooksReversed(visual)).toBe(true);
+    expect(fixArabicOrder(logical)).toEqual({ text: logical, fixed: false });
+    const fixed = fixArabicOrder(`المشروع: x | ${"عورشملا"} ${"تانايبلا"} ${"جذومنلا"} Kaggle`);
+    expect(fixed.fixed).toBe(true);
+    expect(fixed.text).toContain("النموذج البيانات المشروع Kaggle");
+    // Marks stay on their base letter.
+    expect(fixArabicOrder("بَتكلا ةَحفصلا ءامسلا").text).toBe("السماء الصفحةَ الكتبَ");
+  });
+
+  it("removes unmapped glyph runs only where control characters show a broken font map", () => {
+    expect(stripUnmappedGlyphs("Grüße aus München")).toEqual({ text: "Grüße aus München", removed: 0 });
+    const r = stripUnmappedGlyphs("دليل\u0003ɼփɽ\u0003տӣ/ъ تنفيذي");
+    expect(r.text).toBe("دليل تنفيذي");
+    expect(r.removed).toBeGreaterThan(5);
   });
 });

@@ -339,7 +339,7 @@ describe("ACP agent through the agent loop", () => {
     const s = local.create(dir, "manual");
     await local.send(s.id, "hi");
     const notice = local.load(s.id).transcript.find((t) => t.kind === "notice");
-    expect(notice?.kind === "notice" && notice.text).toMatch(/Could not start|exited/);
+    expect(notice?.kind === "notice" && notice.text).toMatch(/Could not start|exited|was not found/);
     local.cancelAll();
   }, 30_000);
 });

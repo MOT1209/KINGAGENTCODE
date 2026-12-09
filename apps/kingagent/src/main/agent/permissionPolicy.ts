@@ -31,7 +31,13 @@ export type Operation =
   | { kind: "git-read"; tool: string }
   | { kind: "write"; tool: string; path: string; outsideWorkspace?: boolean }
   | { kind: "delete"; tool: string; path?: string }
-  | { kind: "command"; command: string; isInsideWorkspace?: (arg: string) => boolean }
+  | {
+      kind: "command";
+      command: string;
+      isInsideWorkspace?: (arg: string) => boolean;
+      /** Class from PowerShell's own parser (psAst.ts), when available; it can only make the result stricter. */
+      astClass?: CommandClass;
+    }
   | { kind: "mcp"; tool: string; permission: PermissionMode };
 
 export interface PolicyDecision {
@@ -197,6 +203,8 @@ function safeArg(arg: string, isInside?: (arg: string) => boolean): boolean {
     return colon < 0 || safeArg(arg.slice(colon + 1), isInside);
   }
   if (PROVIDER_PATH.test(arg)) return false;
+  // PowerShell reads "a,b" as two arguments and accepts typographic quotes and dashes.
+  if (/[,\u2018\u2019\u201A\u201B\u201C\u201D\u201E\u2013\u2014\u2015]/.test(arg)) return false;
   if (/[*?[\]]/.test(arg)) return false; // a wildcard can match credential files
   if (/^[a-z]:/i.test(arg) || arg.startsWith("/") || arg.startsWith("\\") || arg.startsWith("~")) return false;
   if (arg.split(/[\\/]/).includes("..")) return false;
@@ -210,7 +218,12 @@ const SHELL_META = /[`$(){}<>&@%^!]/;
 
 function segmentClass(segment: string, isInside?: (arg: string) => boolean): CommandClass {
   if (SHELL_META.test(segment)) return "normal";
-  const [prog, ...args] = tokens(segment);
+  return classifyTokens(tokens(segment), isInside);
+}
+
+/** Class of one command given as words: the program, then its arguments (as the shell passes them). */
+export function classifyTokens(words: readonly string[], isInside?: (arg: string) => boolean): CommandClass {
+  const [prog, ...args] = words;
   if (!prog) return "normal";
   const name = prog.toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
   if (args.length === 1 && /^(--version|-v|-V|version)$/.test(args[0]!) && VERSION_PROGRAMS.has(name)) return "read-only";
@@ -229,8 +242,20 @@ function segmentClass(segment: string, isInside?: (arg: string) => boolean): Com
   return args.every((a) => safeArg(a, isInside)) ? "read-only" : "normal";
 }
 
+const CLASS_RANK: Record<CommandClass, number> = { "read-only": 0, inspect: 1, normal: 2, high: 3 };
+
+export function stricterClass(a: CommandClass, b: CommandClass): CommandClass {
+  return CLASS_RANK[a] >= CLASS_RANK[b] ? a : b;
+}
+
 /** Classify a shell command. Unknown or unparseable means "normal", never read-only. */
-export function analyzeCommand(command: string, isInsideWorkspace?: (arg: string) => boolean): CommandAnalysis {
+export function analyzeCommand(command: string, isInsideWorkspace?: (arg: string) => boolean, astClass?: CommandClass): CommandAnalysis {
+  const base = analyzeByPattern(command, isInsideWorkspace);
+  // The parser's view can only make a command stricter, never looser.
+  return astClass && base.cls !== "high" ? { cls: stricterClass(base.cls, astClass), flags: base.flags } : base;
+}
+
+function analyzeByPattern(command: string, isInsideWorkspace?: (arg: string) => boolean): CommandAnalysis {
   const flags = [...new Set(HIGH_RISK.filter(([, re]) => re.test(command)).map(([flag]) => flag))];
   if (flags.length) return { cls: "high", flags };
   const parts = segments(command);
@@ -283,7 +308,7 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
     }
     case "command": {
       if (perms.runCommands === "deny") return fromSetting("deny", "medium", "command", "Running commands");
-      const a = analyzeCommand(op.command, op.isInsideWorkspace);
+      const a = analyzeCommand(op.command, op.isInsideWorkspace, op.astClass);
       if (mode === "plan") {
         if (a.cls === "read-only" || a.cls === "inspect") {
           return perms.runCommands === "allow"

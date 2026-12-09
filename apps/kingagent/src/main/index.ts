@@ -3,6 +3,7 @@ import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
+import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
@@ -298,6 +299,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     updates.start();
 
     app.on("before-quit", () => {
+      disposeSharedPowerShellAnalyzer();
       updates.stop();
       orch.current?.dispose();
       agent.cancelAll();

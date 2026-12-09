@@ -17,6 +17,7 @@ import { resolveLaunch } from "../src/rea/main/reaLauncher";
 import { Orchestrator } from "../src/main/orchestrator/orchestrator";
 import { normalizeAgentSettings } from "../src/shared/agents";
 import type { AgentEvent, ApprovalRequest, SessionMode, Settings } from "../src/shared/types";
+import { removeTempDir } from "./helpers/testEnv";
 
 type Msg = { role: string; content?: string | null };
 interface Req {
@@ -72,7 +73,7 @@ beforeEach(() => {
   git(project, "add", "-A");
   git(project, "commit", "-q", "-m", "init");
 });
-afterEach(() => fs.rmSync(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 }));
+afterEach(() => removeTempDir(dir));
 
 function setup(decide: (req: ApprovalRequest) => boolean, agents: Record<string, unknown> = {}) {
   const settings: Settings = defaultSettings();

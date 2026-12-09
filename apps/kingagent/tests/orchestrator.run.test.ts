@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +8,7 @@ import { Orchestrator, type AgentRunner } from "../src/main/orchestrator/orchest
 import type { ChildSpec } from "../src/main/agent/manager";
 import type { DelegationHost } from "../src/main/agent/tools";
 import type { SessionMode, Settings } from "../src/shared/types";
+import { removeTempDir, waitFor } from "./helpers/testEnv";
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
 
@@ -55,8 +56,8 @@ class FakeRunner implements AgentRunner {
 }
 
 const dirs: string[] = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await removeTempDir(d);
 });
 
 function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEdits", withIntegration = false) {
@@ -116,7 +117,7 @@ function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEd
   return { root, repo, runner, orc, events, approvals, commands, verify, host, call, spawn, wait, setSettings: (s: Settings) => (settings = s), settings: () => settings };
 }
 
-describe("Orchestrator", () => {
+describe("Orchestrator", { timeout: 60_000 }, () => { // real git worktrees per test: slow on Windows with antivirus
   it("offers delegation only when enabled, not in plan mode, and never to subagents", async () => {
     const off = setup({ enabled: false });
     expect(off.orc.delegation("main")).toBeUndefined();
@@ -129,7 +130,7 @@ describe("Orchestrator", () => {
     const gate = new Promise<void>((r) => (release = r));
     t.runner.script = ({ spec }) => (spec.agent.name === "p" ? gate : undefined);
     const p = await t.spawn(h, { name: "p", role: "coding", task: "do it" });
-    await vi.waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
     const primarySession = [...t.runner.sessions.keys()].find((k) => k !== "main")!;
     const ph = t.orc.delegation(primarySession);
     expect(ph).toBeDefined(); // a primary may delegate
@@ -152,7 +153,7 @@ describe("Orchestrator", () => {
     t.runner.script = ({ spec }) => (spec.agent.name === "ro" ? gate : undefined);
     const h = t.host();
     const ro = await t.spawn(h, { name: "ro", role: "research", task: "look" });
-    await vi.waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "ro")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "ro")).toBe(true));
     const roSession = [...t.runner.sessions.entries()].find(([, s]) => s.spec?.agent.name === "ro")![0];
     const ph = t.orc.delegation(roSession)!;
     const sub = await t.spawn(ph, { name: "writer", role: "coding", task: "try to write" });
@@ -208,13 +209,21 @@ describe("Orchestrator", () => {
 
   it("never runs two agents that own the same file at once", async () => {
     const t = setup();
-    let live = 0;
-    let peak = 0;
-    t.runner.script = async () => {
-      live++;
-      peak = Math.max(peak, live);
+    // Deterministic on slow machines (worktree creation can take seconds): "a" holds a.txt until
+    // "c" (other file) has started, which proves they run in parallel; "b" (same file) must never
+    // run while "a" does.
+    const running = new Set<string>();
+    let aAndBTogether = false;
+    let cStarted!: () => void;
+    const cHasStarted = new Promise<void>((r) => (cStarted = r));
+    t.runner.script = async ({ spec }) => {
+      const name = spec.agent.name;
+      running.add(name);
+      if (running.has("a") && running.has("b")) aAndBTogether = true;
+      if (name === "c") cStarted();
+      if (name === "a") await cHasStarted;
       await new Promise((r) => setTimeout(r, 30));
-      live--;
+      running.delete(name);
     };
     const h = t.host();
     const a = await t.spawn(h, { name: "a", role: "coding", task: "task a", files: ["a.txt"] });
@@ -222,7 +231,7 @@ describe("Orchestrator", () => {
     const c = await t.spawn(h, { name: "c", role: "coding", task: "task c", files: ["b.txt"] });
     const w = await t.wait(h, [a.json!.agentId, b.json!.agentId, c.json!.agentId]);
     expect(w.reports.every((r) => r.status === "completed")).toBe(true);
-    expect(peak).toBe(2); // a and c together, b after a
+    expect(aAndBTogether).toBe(false); // b only after a released a.txt; a and c ran together
   });
 
   it("starts dependents only after success, and fails them when a prerequisite fails", async () => {
@@ -267,7 +276,7 @@ describe("Orchestrator", () => {
     expect(third.isError).toBe(true);
     expect(third.content).toMatch(/at most 2 primary/i);
     // p1 is held open by the gate, so it is alive when it creates its subagent
-    await vi.waitFor(() => expect([...t.runner.sessions.values()].some((s) => s.spec?.agent.name === "p1")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.values()].some((s) => s.spec?.agent.name === "p1")).toBe(true));
     const p1Session = [...t.runner.sessions.entries()].find(([, s]) => s.spec?.agent.name === "p1")![0];
     const ph = t.orc.delegation(p1Session)!;
     expect((await t.spawn(ph, { name: "s1", role: "research", task: "s1" })).isError).toBe(false);
@@ -308,11 +317,11 @@ describe("Orchestrator", () => {
     });
     const h = t.host();
     const p = await t.spawn(h, { name: "p", role: "coding", task: "long", files: ["a.txt"] });
-    await vi.waitFor(() => expect([...t.runner.sessions.values()].some((s) => s.spec?.agent.name === "p")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.values()].some((s) => s.spec?.agent.name === "p")).toBe(true));
     const pSession = [...t.runner.sessions.entries()].find(([, s]) => s.spec?.agent.name === "p")![0];
     const ph = t.orc.delegation(pSession)!;
     const s = await t.spawn(ph, { name: "s", role: "coding", task: "sub", files: ["b.txt"] });
-    await vi.waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "s")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "s")).toBe(true));
     const run = t.orc.runFor("main")!;
     expect(run.locks.heldBy(p.json!.agentId)).toEqual(["a.txt"]);
     expect((await t.call(h, "cancel_agent", { id: p.json!.agentId })).content).toBe("Cancelled 2 agent(s).");
@@ -396,7 +405,7 @@ describe("Orchestrator", () => {
     t.runner.script = () => new Promise<void>((r) => (release = r));
     const h = t.host();
     const a = await t.spawn(h, { name: "a", role: "coding", task: "x" });
-    await vi.waitFor(() => expect([...t.runner.sessions.keys()].some((k) => k !== "main")).toBe(true));
+    await waitFor(() => expect([...t.runner.sessions.keys()].some((k) => k !== "main")).toBe(true));
     const sid = [...t.runner.sessions.keys()].find((k) => k !== "main")!;
     t.orc.onSessionEvent({ type: "status", sessionId: sid, status: "awaiting-approval" });
     const run = t.orc.runFor("main")!;
@@ -430,7 +439,32 @@ describe("Orchestrator", () => {
     const hb = b.host();
     await b.spawn(hb, { name: "a", role: "coding", task: "x" });
     await b.wait(hb); // the fake reports 15 tokens used
-    await expect(b.orc.turnGate({ sessionId: "x", providerId: "mid" }, async () => 1, new AbortController().signal)).rejects.toThrow(/token budget/);
+    await expect(b.orc.turnGate({ sessionId: "x", providerId: "mid", agentId: "a" }, async () => 1, new AbortController().signal)).rejects.toThrow(/token budget/);
+    // the user's own session (no agentId) is never stopped by the agents' budget
+    await expect(b.orc.turnGate({ sessionId: "main", providerId: "mid" }, async () => 1, new AbortController().signal)).resolves.toBe(1);
+  });
+
+  it("keeps the case of owned paths in the brief, stops delegating in Plan, and forgets a deleted session", async () => {
+    const t = setup();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    t.runner.script = ({ spec }) => (spec.agent.name === "p" ? gate : undefined);
+    const h = t.host();
+    const p = await t.spawn(h, { name: "p", role: "coding", task: "edit", files: ["src/App.tsx"] });
+    await waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
+    const [childId, child] = [...t.runner.sessions.entries()].find(([, x]) => x.spec?.agent.name === "p")!;
+    expect(child.spec!.brief).toContain("src/App.tsx");
+    expect(t.orc.delegation(childId)).toBeDefined();
+    t.runner.sessions.get("main")!.mode = "plan";
+    expect(t.orc.delegation(childId)).toBeUndefined(); // the primary cannot delegate once the user is in Plan
+    t.runner.sessions.get("main")!.mode = "acceptEdits";
+    const ws = t.orc.runFor("main")!.agents.get(p.json!.agentId)!.workspace!;
+    await t.orc.onSessionDeleted("main");
+    expect(t.orc.runFor("main")).toBeUndefined();
+    expect(t.runner.cancelled).toContain(childId);
+    expect(fs.existsSync(ws.path)).toBe(false);
+    expect(git(t.repo, "branch", "--list", ws.branch).trim()).not.toBe(""); // the branch (possible unintegrated work) is kept
+    release();
   });
 
   it("turns everything off again when the setting is switched off", async () => {
@@ -459,7 +493,7 @@ describe("Orchestrator", () => {
       const gate = new Promise<void>((r) => (release = r));
       t.runner.script = () => gate;
       const p = await t.spawn(t.host(), { name: "p", role: "coding", task: "x" });
-      await vi.waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
+      await waitFor(() => expect([...t.runner.sessions.values()].some((x) => x.spec?.agent.name === "p")).toBe(true));
       const ps = [...t.runner.sessions.entries()].find(([, x]) => x.spec?.agent.name === "p")!;
       const ph = t.orc.delegation(ps[0])!;
       expect(ph.specs.map((s) => s.name)).not.toContain("integrate_agent");
@@ -487,7 +521,7 @@ describe("Orchestrator", () => {
       expect(run.graph.require(run.agents.get(a.json!.agentId)!.taskId).verification).toBe("passed");
       expect(run.registry.get(a.json!.agentId)!.status).toBe("completed");
       // the agent's temporary workspace is gone but its work can still be inspected
-      await vi.waitFor(() => expect(fs.existsSync(run.agents.get(a.json!.agentId)!.workspace!.path)).toBe(false));
+      await waitFor(() => expect(fs.existsSync(run.agents.get(a.json!.agentId)!.workspace!.path)).toBe(false));
       expect((await t.call(h, "agent_diff", { id: a.json!.agentId })).content).toContain("+from agent");
       const listed = JSON.parse((await t.call(h, "list_checkpoints", {})).content) as Array<{ id: string }>;
       expect(listed.map((c) => c.id)).toEqual([res.checkpoint.id]);
@@ -509,7 +543,7 @@ describe("Orchestrator", () => {
       t.runner.script = () => gate;
       const h = t.host();
       const a = await t.spawn(h, { name: "slow", role: "coding", task: "x" });
-      await vi.waitFor(() => expect(t.orc.runFor("main")!.registry.get(a.json!.agentId)!.status).toBe("running"));
+      await waitFor(() => expect(t.orc.runFor("main")!.registry.get(a.json!.agentId)!.status).toBe("running"));
       expect((await t.call(h, "integrate_agent", { id: a.json!.agentId })).content).toMatch(/Only a completed agent/);
       expect((await t.call(h, "integrate_agent", { id: "agent-nope" })).content).toMatch(/Unknown agent/);
       release();

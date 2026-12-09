@@ -1,4 +1,5 @@
 import { createTwoFilesPatch } from "diff";
+import { classifyPsAst, sharedPowerShellAnalyzer } from "./psAst";
 import { z } from "zod";
 import type { ApprovalRequest, PermissionRecord, SessionMode, ToolPermissions } from "../../shared/types";
 import type { ApprovalBroker } from "../approvals";
@@ -502,8 +503,11 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
             return false;
           }
         };
+        // On Windows, PowerShell's own parser checks the command too (it can only make the decision stricter).
+        const parsed = await sharedPowerShellAnalyzer()?.analyze(command);
+        const astClass = parsed ? classifyPsAst(parsed, isInsideWorkspace) : undefined;
         const g = await gate(
-          { kind: "command", command, isInsideWorkspace },
+          { kind: "command", command, isInsideWorkspace, ...(astClass ? { astClass } : {}) },
           {
             kind: "command",
             title: tm("main.approval.runCommand"),

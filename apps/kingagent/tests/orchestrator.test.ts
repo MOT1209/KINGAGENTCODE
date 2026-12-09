@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -13,6 +13,9 @@ import { capMode, capPermissions, childScope, decideForAgent } from "../src/main
 import { ModelRouter, NoModelAvailable } from "../src/main/orchestrator/modelRouter";
 import { WorktreeManager } from "../src/main/orchestrator/worktrees";
 import type { ProviderConfig, ToolPermissions } from "../src/shared/types";
+
+// Real git worktrees/merges: on Windows with antivirus one test can exceed the 20 s suite default (Gate 4O).
+vi.setConfig({ testTimeout: 90_000 });
 
 const settings = (over: Partial<AgentSettings> = {}): AgentSettings => normalizeAgentSettings({ ...DEFAULT_AGENT_SETTINGS, enabled: true, ...over });
 

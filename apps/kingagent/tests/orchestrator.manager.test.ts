@@ -6,7 +6,7 @@ import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentManager } from "../src/main/agent/manager";
 import { ApprovalBroker } from "../src/main/approvals";
 import { McpManager } from "../src/main/mcp/manager";
@@ -18,6 +18,10 @@ import { Orchestrator } from "../src/main/orchestrator/orchestrator";
 import { normalizeAgentSettings } from "../src/shared/agents";
 import type { AgentEvent, ApprovalRequest, SessionMode, Settings } from "../src/shared/types";
 import { removeTempDir } from "./helpers/testEnv";
+
+// Every test here runs many real git merges/worktrees; on Windows with antivirus a git call
+// takes ~0.2-0.5 s, so one test can need over 30 s (measured in Gate 4O). The suite default is 20 s.
+vi.setConfig({ testTimeout: 90_000 });
 
 type Msg = { role: string; content?: string | null };
 interface Req {

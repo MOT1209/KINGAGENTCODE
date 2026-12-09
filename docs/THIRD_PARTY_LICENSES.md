@@ -8,6 +8,9 @@ KingAgent is © 2026 Alking.ai, developed by Rashid, and is proprietary software
 |---|---|---|---|
 | REA (`rea-agents`) | 7.0.0 | MIT, © 2026 morluto | https://github.com/morluto/rea |
 | Electron (incl. Chromium and Node.js) | 45.6.1 | MIT (Chromium/Node notices in `LICENSES.chromium.html`) | https://github.com/electron/electron |
+| pdf.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0, © Mozilla Foundation | https://github.com/mozilla/pdf.js |
+| fflate | 0.8.4 | MIT, © Arjun Barrett | https://github.com/101arrowz/fflate |
+| `@napi-rs/canvas` (optional dependency of pdf.js, not used for text) | ^1.0.13 | MIT | https://github.com/Brooooooklyn/canvas |
 | Anthropic TypeScript SDK (`@anthropic-ai/sdk`) | 1.17.0 | Apache-2.0 | https://github.com/anthropics/anthropic-sdk-typescript |
 | Model Context Protocol SDK (`@modelcontextprotocol/sdk`) | 1.32.2 | MIT | https://github.com/modelcontextprotocol/typescript-sdk |
 | node-pty (`@lydell/node-pty`) | 1.1.0 | MIT | https://github.com/lydell/node-pty |

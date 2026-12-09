@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -6,6 +6,10 @@ import path from "node:path";
 import { CheckpointStore, Integrator, linkDependencies, scanDiff, unlinkDependencies, type IntegratorDeps } from "../src/main/orchestrator/integration";
 import { WorktreeManager } from "../src/main/orchestrator/worktrees";
 import { removeTempDir } from "./helpers/testEnv";
+
+// Every test here runs many real git merges/worktrees; on Windows with antivirus a git call
+// takes ~0.2-0.5 s, so one test can need over 30 s (measured in Gate 4O). The suite default is 20 s.
+vi.setConfig({ testTimeout: 90_000 });
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
 const dirs: string[] = [];

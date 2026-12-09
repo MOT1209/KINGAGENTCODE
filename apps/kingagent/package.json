@@ -26,6 +26,8 @@
     "cross-spawn": "7.1.2",
     "diff": "^9.0.0",
     "electron-updater": "6.8.11",
+    "fflate": "0.8.4",
+    "pdfjs-dist": "6.5.438",
     "rea-agents": "7.0.0",
     "zod": "^4.1.0"
   },

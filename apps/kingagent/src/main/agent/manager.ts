@@ -79,6 +79,8 @@ export interface AgentDeps {
   turnGate?: TurnGate;
   /** Multi-agent: a session was cancelled or deleted (stops the agents it started). */
   onSessionStopped?: (sessionId: string) => void;
+  /** Multi-agent: a session was deleted (its run is forgotten and its agents' worktrees removed). */
+  onSessionDeleted?: (sessionId: string) => void;
 }
 
 const now = () => new Date().toISOString();
@@ -230,6 +232,7 @@ export class AgentManager {
     this.live.get(id)?.provider?.dispose?.();
     this.live.delete(id);
     this.deps.sessions.delete(id);
+    this.deps.onSessionDeleted?.(id);
   }
 
   cancel(id: string): void {

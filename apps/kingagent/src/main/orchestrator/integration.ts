@@ -138,6 +138,41 @@ export function scanDiff(diff: string, files: string[]): string[] {
   return out;
 }
 
+/**
+ * Make the project's installed dependencies visible in a trial worktree (a junction on Windows,
+ * a symlink elsewhere). Only the top-level node_modules; returns the link path, or undefined when
+ * there is nothing to link or linking is not possible (the check then runs without it).
+ */
+export function linkDependencies(repoRoot: string, trialDir: string): string | undefined {
+  const src = path.join(repoRoot, "node_modules");
+  const dst = path.join(trialDir, "node_modules");
+  try {
+    if (!fs.statSync(src).isDirectory() || fs.existsSync(dst)) return undefined;
+    fs.symlinkSync(src, dst, "junction");
+    return dst;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Remove only the link made by linkDependencies, never the directory it points to. */
+export function unlinkDependencies(link: string): void {
+  try {
+    if (!fs.lstatSync(link).isSymbolicLink()) return;
+  } catch {
+    return;
+  }
+  try {
+    fs.unlinkSync(link);
+  } catch {
+    try {
+      fs.rmdirSync(link); // Windows junctions: rmdir removes the link, not the target
+    } catch {
+      // left for `git worktree remove`
+    }
+  }
+}
+
 const DIFF_PREVIEW = 30_000;
 const IDENTITY = ["-c", "user.name=KingAgent", "-c", "user.email=agent@kingagent.local"];
 
@@ -236,6 +271,9 @@ export class Integrator {
     fs.mkdirSync(path.dirname(tmp), { recursive: true });
     const add = await this.git(repo, ["worktree", "add", "--detach", tmp, head], 120_000);
     if (add.code !== 0) return finish(fail("trial", `Could not prepare a trial workspace: ${add.stderr.trim()}`, { files }), "failed", "trial workspace failed");
+    // A fresh worktree has no installed dependencies, so `npm test` and the like would fail there.
+    // Link the project's own node_modules in for the check; the link is removed before clean-up.
+    const depsLink = a.verifyCommand ? linkDependencies(repo, tmp) : undefined;
     try {
       const m = await this.git(tmp, [...IDENTITY, "merge", "--no-ff", "--no-commit", "--no-edit", branch]);
       if (m.code !== 0) {
@@ -259,6 +297,8 @@ export class Integrator {
         }
       }
     } finally {
+      // Remove the link itself first, so no clean-up below can ever walk into the real node_modules.
+      if (depsLink) unlinkDependencies(depsLink);
       await this.git(repo, ["worktree", "remove", "--force", tmp]);
       if (fs.existsSync(tmp)) fs.rmSync(tmp, { recursive: true, force: true });
       await this.git(repo, ["worktree", "prune"]);

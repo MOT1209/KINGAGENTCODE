@@ -3,13 +3,14 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { CheckpointStore, Integrator, scanDiff, type IntegratorDeps } from "../src/main/orchestrator/integration";
+import { CheckpointStore, Integrator, linkDependencies, scanDiff, unlinkDependencies, type IntegratorDeps } from "../src/main/orchestrator/integration";
 import { WorktreeManager } from "../src/main/orchestrator/worktrees";
+import { removeTempDir } from "./helpers/testEnv";
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" }).trim();
 const dirs: string[] = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await removeTempDir(d);
 });
 
 async function setup(over: Partial<IntegratorDeps> = {}) {
@@ -50,7 +51,9 @@ async function setup(over: Partial<IntegratorDeps> = {}) {
   return { root, repo, wtm, integrator, deps, approvals, commands, agent };
 }
 
-describe("Integrator", () => {
+// Each test runs dozens of git processes (worktrees, trial merges); on Windows with antivirus and
+// other test files in parallel that can exceed the global 20 s.
+describe("Integrator", { timeout: 60_000 }, () => {
   it("verifies in a trial workspace first, asks the user, merges with a checkpoint, then re-verifies", async () => {
     const t = await setup();
     const dirty = path.join(t.repo, "b.txt");
@@ -292,5 +295,25 @@ describe("scanDiff", () => {
     expect(f.join("\n")).not.toContain("AWS");
     expect(f.join("\n")).toContain(".env");
     expect(f.join("\n")).toContain("ci.yml");
+  });
+});
+
+describe("linkDependencies", () => {
+  it("links node_modules into a trial workspace and removing the link never touches the real one", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ka-deps-"));
+    dirs.push(root);
+    const repo = path.join(root, "repo");
+    const trial = path.join(root, "trial");
+    fs.mkdirSync(path.join(repo, "node_modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(repo, "node_modules", "pkg", "index.js"), "x");
+    fs.mkdirSync(trial);
+    const link = linkDependencies(repo, trial);
+    expect(link).toBe(path.join(trial, "node_modules"));
+    expect(fs.readFileSync(path.join(trial, "node_modules", "pkg", "index.js"), "utf8")).toBe("x");
+    unlinkDependencies(link!);
+    expect(fs.existsSync(path.join(trial, "node_modules"))).toBe(false);
+    expect(fs.readFileSync(path.join(repo, "node_modules", "pkg", "index.js"), "utf8")).toBe("x");
+    // nothing to link, or the target already exists: no link
+    expect(linkDependencies(trial, repo)).toBeUndefined();
   });
 });

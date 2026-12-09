@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -8,6 +8,7 @@ import { Orchestrator, type AgentRunner } from "../src/main/orchestrator/orchest
 import type { ChildSpec } from "../src/main/agent/manager";
 import type { DelegationHost } from "../src/main/agent/tools";
 import type { SessionMode } from "../src/shared/types";
+import { removeTempDir, waitFor } from "./helpers/testEnv";
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
 
@@ -56,8 +57,8 @@ class FakeRunner implements AgentRunner {
 }
 
 const dirs: string[] = [];
-afterEach(() => {
-  for (const d of dirs.splice(0)) fs.rmSync(d, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+afterEach(async () => {
+  for (const d of dirs.splice(0)) await removeTempDir(d);
 });
 
 function world() {
@@ -109,7 +110,7 @@ async function crashed() {
   await w.wait(h, [done.agentId]);
   const stuck = await w.spawn(h, { name: "stuck", role: "coding", task: "edit a", files: ["a.txt"] });
   const waiting = await w.spawn(h, { name: "waiting", role: "testing", task: "test after stuck", depends_on: [stuck.agentId] });
-  await vi.waitFor(() => expect([...w.runner.sessions.values()].some((s) => s.spec?.agent.name === "stuck")).toBe(true));
+  await waitFor(() => expect([...w.runner.sessions.values()].some((s) => s.spec?.agent.name === "stuck")).toBe(true));
   a.flush();
   return { ...w, ids: { done: done.agentId, stuck: stuck.agentId, waiting: waiting.agentId } };
 }
@@ -207,7 +208,7 @@ describe("restart recovery", () => {
     };
     const h = a.delegation("main")!;
     const x = await w.spawn(h, { name: "x", role: "coding", task: "edit b", files: ["b.txt"] });
-    await vi.waitFor(() => expect(w.runner.n).toBe(1));
+    await waitFor(() => expect(w.runner.n).toBe(1));
     expect((await w.call(h, "cancel_agent", { id: x.agentId })).isError).toBe(false);
     expect((await w.call(h, "retry_agent", { id: x.agentId })).isError).toBe(false);
     const res = await w.wait(h, [x.agentId]);
@@ -267,7 +268,7 @@ describe("restart recovery", () => {
     w.runner.script = () => new Promise<void>(() => undefined);
     const h = a.delegation("main")!;
     const x = await w.spawn(h, { name: "x", role: "coding", task: "long job" });
-    await vi.waitFor(() => expect(w.runner.n).toBe(1));
+    await waitFor(() => expect(w.runner.n).toBe(1));
     a.dispose();
     const b = w.make();
     const s = await b.recover();
@@ -330,7 +331,7 @@ describe("dashboard data and controls", () => {
     const h = a.delegation("main")!;
     const p1 = await w.spawn(h, { name: "p1", role: "coding", task: "one" });
     const p2 = await w.spawn(h, { name: "p2", role: "coding", task: "two" });
-    await vi.waitFor(() => expect(w.runner.n).toBe(2));
+    await waitFor(() => expect(w.runner.n).toBe(2));
     expect(a.control("main", "cancel", p1.agentId)).toMatchObject({ ok: true });
     const st = () => Object.fromEntries(a.dashboard("main").run!.agents.map((g) => [g.name, g.status]));
     expect(st()["p1"]).toBe("cancelled");

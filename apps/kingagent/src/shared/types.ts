@@ -327,3 +327,12 @@ export interface AppInfo {
   /** OS locale (app.getLocale()), used when the language setting is "system". */
   systemLocale: string;
 }
+
+/** Shells the integrated terminal can start ("default" is $SHELL outside Windows). */
+export type TerminalProfileId = "default" | "pwsh" | "powershell" | "cmd" | "gitbash";
+
+export interface TerminalProfileInfo {
+  id: TerminalProfileId;
+  /** Absolute path of the program (shown as a tooltip). */
+  file: string;
+}

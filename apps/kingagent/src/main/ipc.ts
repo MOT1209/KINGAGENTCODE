@@ -29,6 +29,8 @@ import { searchRegistry } from "./mcp/registry";
 import type { SessionStore } from "./sessions";
 import type { SettingsStore } from "./settings";
 import type { TerminalManager } from "./terminal";
+import type { TerminalProfileId } from "../shared/types";
+import { TERMINAL_PROFILE_IDS } from "./terminalProfiles";
 import type { ToolLog } from "./toolLog";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
 import { tm } from "./i18n";
@@ -387,8 +389,14 @@ export function registerIpc(d: IpcDeps): void {
 
   handle("logs:recent", () => d.log.recent());
 
-  handle("terminal:create", (cols: unknown, rows: unknown) =>
-    d.terminals.create(root ?? app.getPath("home"), int(cols, "columns", 1, 1000), int(rows, "rows", 1, 1000)),
+  handle("terminal:profiles", (refresh: unknown) => d.terminals.profiles(refresh === true).map((p) => ({ id: p.id, file: p.file })));
+  handle("terminal:create", (cols: unknown, rows: unknown, profile: unknown) =>
+    d.terminals.create(
+      root ?? app.getPath("home"),
+      int(cols, "columns", 1, 1000),
+      int(rows, "rows", 1, 1000),
+      typeof profile === "string" && (TERMINAL_PROFILE_IDS as readonly string[]).includes(profile) ? (profile as TerminalProfileId) : undefined,
+    ),
   );
   handle("terminal:write", (id: unknown, data: unknown) => d.terminals.write(int(id, "terminal id", 1, 1e9), str(data, "terminal input", 1_000_000)));
   handle("terminal:resize", (id: unknown, cols: unknown, rows: unknown) =>

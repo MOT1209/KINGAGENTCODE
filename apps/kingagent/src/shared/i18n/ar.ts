@@ -1044,4 +1044,12 @@ export const ar: Record<keyof typeof en, string> = {
   "settings.agents.context": "السياق لكل وكيل (بالأحرف)",
   "settings.agents.context.hint": "1,000–400,000. تُقصّ التعليمات المسلَّمة لكل وكيل إلى هذا الحجم (ويُبلَّغ الوكيل بالقص).",
   "main.exec.notFound": "لم يُعثر على «{command}» في PATH. ثبّته أو أدخل مساره الكامل. (لا تُشغَّل البرامج الموجودة داخل مجلد المشروع بالاسم.)",
+  "main.terminal.noShell": "لم يُعثر على أي صدفة (shell) على هذا الجهاز.",
+  "views.terminal.shell": "الصدفة",
+  "views.terminal.shellHint": "الصدفة لهذه الطرفية. تغييرها يفتح طرفية جديدة.",
+  "terminal.profile.default": "الصدفة الافتراضية",
+  "terminal.profile.pwsh": "PowerShell 7",
+  "terminal.profile.powershell": "Windows PowerShell",
+  "terminal.profile.cmd": "موجّه الأوامر (cmd)",
+  "terminal.profile.gitbash": "Git Bash",
 };

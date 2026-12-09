@@ -5,11 +5,17 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 ## [Unreleased]
 
 ### Added
+- **Choose the terminal's shell** in the terminal header: **PowerShell 7** (preferred when installed), **Windows PowerShell**, **Command Prompt (cmd)** and **Git Bash**, whichever are installed. The choice is remembered. cmd starts in code page 65001 and Windows PowerShell switches its console to UTF-8, so Arabic and other non-Latin text shows correctly; Git Bash stays in the project folder. Every shell is started by its absolute path, never from the project folder.
 - **Multi-agent mode (off by default; Settings → Agents).** The main agent can split a large task between helper agents: 1–4 primary agents, each with 0–2 subagents (13 agents at most). Every agent works in its own git worktree and branch, so the project is untouched until you approve an integration. Agents never get more rights than your session (modes, permissions, tool lists and approvals are the existing ones), model choice comes from your configured providers (no model names are hard-coded), and one global limiter caps simultaneous model requests.
 - **Review and integration:** conflict check by trial merge, optional verification command, credential scan of the diff, your approval, a checkpoint, then the merge; rollback by revert commit; `final_report` with an honest verification status (VERIFIED / PARTIAL / NOT VERIFIED / FAILED).
 - **Restart recovery:** run state is saved; after a restart unfinished agents are marked *interrupted* and are never restarted automatically; `retry_agent` restarts one on request. Leftover merges and branches are reported, not deleted.
 - **Agents tab:** hierarchy tree, agent cards, activity timeline, detail view, and Pause / Resume / Cancel / Cancel all / Retry / Report. Settings → Agents has validated, persisted options. All text in English, Arabic and German.
 - Details, limits and what is not done: [docs/MULTI_AGENT.md](docs/MULTI_AGENT.md).
+
+### Security
+- **Programs are never started from the project folder on Windows.** Windows looks for a program named without a path in the working directory before PATH, and KingAgent starts git, PowerShell, MCP servers and CLI agents in the project folder: a `git.exe`, `powershell.exe` or `npx.cmd` committed to a repository could run just by opening it. git, MCP server commands, ACP agents and the Claude Code CLI are now resolved through PATH only (`src/main/exeResolve.ts`); PowerShell and taskkill come from the Windows system folder.
+- **Auto mode no longer reads outside the project through PowerShell provider paths.** `Get-Content FileSystem::C:\…`, `HKCU:\…`, `Cert:\…`, `Env:…` and `-Path:value` forms were classified as read-only workspace reads and ran without approval. They now need approval like any other command.
+- **PowerShell's own parser checks agent commands (Windows).** A helper process parses each command with `System.Management.Automation.Language.Parser`; only pipelines of commands with literal arguments count as plain, and every argument (each item of `a,b` arrays, `-Param:value`, values in typographic quotes) is checked by the same rules. Variables, sub-expressions, script blocks, member calls, type literals, redirections, assignments, `&`/`.` and parse errors need approval. The parser can only make a decision stricter; if it is unavailable, the pattern rules apply alone (they now also refuse commas and typographic quotes/dashes in arguments).
 
 ## [0.3.3] — 2026-12-08
 

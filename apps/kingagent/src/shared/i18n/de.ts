@@ -1060,4 +1060,13 @@ export const de: Record<keyof typeof en, string> = {
   "agents.event.error": "Fehler",
   "settings.agents.context": "Kontext pro Agent (Zeichen)",
   "settings.agents.context.hint": "1.000–400.000. Die an einen Agenten übergebenen Anweisungen werden auf diese Größe gekürzt (der Agent wird über die Kürzung informiert).",
+  "main.exec.notFound": "„{command}“ wurde im PATH nicht gefunden. Installiere es oder gib den vollständigen Pfad an. (Programme im Projektordner werden nie per Name gestartet.)",
+  "main.terminal.noShell": "Auf diesem Computer wurde keine Shell gefunden.",
+  "views.terminal.shell": "Shell",
+  "views.terminal.shellHint": "Die Shell für dieses Terminal. Eine Änderung startet ein neues Terminal.",
+  "terminal.profile.default": "Standard-Shell",
+  "terminal.profile.pwsh": "PowerShell 7",
+  "terminal.profile.powershell": "Windows PowerShell",
+  "terminal.profile.cmd": "Eingabeaufforderung (cmd)",
+  "terminal.profile.gitbash": "Git Bash",
 };

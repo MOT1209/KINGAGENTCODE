@@ -21,6 +21,7 @@ import type {
 import type { UpdateStatus } from "../shared/update";
 import type { AgentControl, AgentDashboard, AgentDetail } from "../shared/agents";
 import type { RegistrySearchResult } from "../shared/mcpRegistry";
+import type { TerminalProfileId, TerminalProfileInfo } from "../shared/types";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 
@@ -131,7 +132,9 @@ const api = {
     recent: () => invoke<ToolLogEntry[]>("logs:recent"),
   },
   terminal: {
-    create: (cols: number, rows: number) => invoke<number>("terminal:create", cols, rows),
+    /** Installed shells; the first is the default. */
+    profiles: (refresh = false) => invoke<TerminalProfileInfo[]>("terminal:profiles", refresh),
+    create: (cols: number, rows: number, profile?: TerminalProfileId) => invoke<number>("terminal:create", cols, rows, profile),
     write: (id: number, data: string) => invoke<void>("terminal:write", id, data),
     resize: (id: number, cols: number, rows: number) => invoke<void>("terminal:resize", id, cols, rows),
     kill: (id: number) => invoke<void>("terminal:kill", id),

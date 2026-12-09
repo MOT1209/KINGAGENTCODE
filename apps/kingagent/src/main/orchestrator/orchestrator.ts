@@ -243,6 +243,12 @@ export class Orchestrator {
       const rt = child.run.agents.get(child.agentId);
       const node = child.run.registry.get(child.agentId);
       if (!rt || !node || node.level !== "primary") return undefined; // subagents get no delegation tools
+      // A primary's parent is the main session: once the user switches it to Plan, nothing new is delegated.
+      try {
+        if (this.deps.runner.load(child.run.mainSessionId).mode === "plan") return undefined;
+      } catch {
+        return undefined;
+      }
       return this.hostFor(child.run, child.agentId, sessionId, "primary");
     }
     let mode: SessionMode;
@@ -261,7 +267,8 @@ export class Orchestrator {
     const s = this.settings;
     if (!s.enabled) return run(signal);
     this.scheduler.setLimits({ maxConcurrent: s.maxConcurrentRequests, perProvider: s.perProviderConcurrency });
-    if (s.tokenBudget > 0 && this.tokensUsed() >= s.tokenBudget) {
+    // The budget limits delegated agents only: the user's own session keeps working when it is used up.
+    if (info.agentId && s.tokenBudget > 0 && this.tokensUsed() >= s.tokenBudget) {
       throw new Error(`The token budget of ${s.tokenBudget} for delegated agents is used up.`);
     }
     return this.scheduler.run({ agentId: info.agentId ?? info.sessionId, providerId: info.providerId }, () => run(signal));
@@ -298,6 +305,28 @@ export class Orchestrator {
   onMainSessionStopped(sessionId: string): void {
     const run = this.runs.get(sessionId);
     if (run) this.cancelAgent(run, run.registry.mainId, "the main session was stopped");
+  }
+
+  /**
+   * The main session was deleted: its run can never be continued. Stop its agents, forget the
+   * run (memory and disk) and remove the agents' worktrees. The `kingagent/*` branches are kept:
+   * they may hold work that was never integrated, and deleting branches is the user's decision.
+   */
+  async onSessionDeleted(sessionId: string): Promise<void> {
+    const run = this.runs.get(sessionId);
+    if (!run) return;
+    this.cancelAgent(run, run.registry.mainId, "the main session was deleted");
+    this.runs.delete(sessionId);
+    this.dirty.delete(run);
+    for (const [sid, hit] of this.bySession) if (hit.run === run) this.bySession.delete(sid);
+    try {
+      this.runStore?.remove(sessionId);
+    } catch {
+      // nothing stored
+    }
+    for (const rt of run.agents.values()) {
+      if (rt.workspace && fs.existsSync(rt.workspace.path)) await run.worktrees.remove(run.id, rt.agentId, false).catch(() => undefined);
+    }
   }
 
   /* ------------------------------------------------------------------ dashboard */
@@ -544,6 +573,7 @@ export class Orchestrator {
   /** Mark a run as changed; it is written shortly after (several changes share one write). */
   private touch(run: Run): void {
     if (this.disposed) return;
+    if (this.runs.get(run.mainSessionId) !== run) return; // a deleted run is never written back
     this.deps.onChange?.(run.mainSessionId);
     if (!this.runStore) return;
     this.dirty.add(run);
@@ -917,7 +947,7 @@ export class Orchestrator {
         taskId: task.id,
         readOnly,
         allowedTools: tools,
-        brief: buildBrief({ name: a.name, role: a.role, roleBrief: role?.brief ?? "Do the assigned task carefully.", task: a.task, files: task.files, level, readOnly }),
+        brief: buildBrief({ name: a.name, role: a.role, roleBrief: role?.brief ?? "Do the assigned task carefully.", task: a.task, files: a.files ?? [], level, readOnly }), // the paths as given: task.files is lower-cased for comparisons only
         sessionIds: [],
         excludeProviders: new Set(),
         cancelled: false,

@@ -3,6 +3,7 @@ import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
+import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
@@ -220,6 +221,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       delegation: (id) => orch.current?.delegation(id),
       turnGate: (info, run, signal) => (orch.current ? orch.current.turnGate(info, run, signal) : run(signal)),
       onSessionStopped: (id) => orch.current?.onMainSessionStopped(id),
+      onSessionDeleted: (id) => void orch.current?.onSessionDeleted(id).catch((e) => console.warn("[multi-agent] cleanup after delete failed:", (e as Error).message)),
     });
     // Multi-agent orchestration (off unless Settings.agents.enabled). Agents are ordinary sessions of `agent`,
     // each in its own git worktree under userData; see docs/MULTI_AGENT.md.
@@ -297,6 +299,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     updates.start();
 
     app.on("before-quit", () => {
+      disposeSharedPowerShellAnalyzer();
       updates.stop();
       orch.current?.dispose();
       agent.cancelAll();

@@ -158,7 +158,7 @@ export function McpPanel({
                             }))
                           }
                         />
-                        <span className="mono grow" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }} title={t.name}>
+                        <span className="mono grow fs-sm truncate" title={t.name}>
                           {t.name}
                         </span>
                         <select
@@ -180,7 +180,7 @@ export function McpPanel({
                           <option value="deny">{tr("common.deny")}</option>
                         </select>
                       </div>
-                      <div className="faint" style={{ fontSize: 11.5, marginTop: 2, marginInlineStart: 22 }}>
+                      <div className="faint fs-sm mcp-tool-note">
                         {t.description.slice(0, 220)}
                         {t.description.length > 220 ? "…" : ""}{" "}
                         <a className="link" onClick={() => setSchemaOf(schemaOf === `${s.id}/${t.name}` ? null : `${s.id}/${t.name}`)}>

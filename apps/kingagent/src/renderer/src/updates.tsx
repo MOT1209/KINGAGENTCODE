@@ -35,7 +35,7 @@ export function UpdateBanner({ status, onChange }: { status: UpdateStatus; onCha
         <>
           <div className="fw-600 mb-4">{t("updates.available", { version: status.version })}</div>
           {status.notes && (
-            <div className="faint" dir="auto" style={{ fontSize: 12, maxHeight: 120, overflow: "auto", whiteSpace: "pre-wrap", marginBottom: 8 }}>
+            <div className="faint fs-sm update-notes" dir="auto">
               {status.notes}
             </div>
           )}
@@ -109,7 +109,7 @@ export function UpdateSection({ status, onChange }: { status: UpdateStatus; onCh
   const busy = status.state === "checking" || status.state === "downloading";
   return (
     <div className="row" style={{ gap: 8, flexWrap: "wrap", alignItems: "center", margin: "4px 0 12px" }}>
-      <span className={status.state === "error" ? "" : "faint"} style={{ fontSize: 12, color: status.state === "error" ? "var(--err)" : undefined }}>
+      <span className={`fs-sm ${status.state === "error" ? "error-text" : "faint"}`}>
         {describe(status, t)}
       </span>
       <span className="spacer" />

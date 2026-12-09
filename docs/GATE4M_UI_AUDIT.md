@@ -47,10 +47,10 @@ Severity: **High** means it blocks a user or breaks a stated requirement. **Medi
 | --- | --- | --- |
 | D1 | Low | **38 raw `font-size` values** in px or em (for example 9px, 11px, 11.5px, 12.5px, 34px) bypass the `--fs-*` scale. Some are deliberate (the brand mark at 34/28px); most should map to tokens. |
 | D2 | Low | **35 raw `border-radius` values** bypass `--r-*`. |
-| D3 | Low | **7 physical direction properties** remain (`margin-right` and `padding-right` in the code view and diff, `text-align: left/right`). The code view and diff run LTR by design, so most are correct; each one needs checking and a comment. |
+| D3 | — | **7 physical direction properties.** *Checked in Gate B: all are correct.* Six are inside the code view and diff, which are forced LTR (`styles.css`, `direction: ltr` rule), and one is an explicit `html[dir="rtl"]` rule. |
 | D4 | Low | **37 inline `style={{…}}` uses.** The guideline allows only runtime values. The largest groups are `mcp.tsx` (9), `mcpSettings.tsx` (7) and `updates.tsx` (6). These files were not part of Gate 4L. |
-| D5 | Low | The multi-agent styles (`.ag-*`, from line 2571) have their own `h2`/`h3`/`h4` sizes and spacing. They were added after Gate 4L, so the 4L consistency pass never covered them. |
-| D6 | Low | One hard-coded `rgba(255,255,255,0.12)` outside the theme blocks (line 2271) is wrong in the light theme. |
+| D5 | — | *Corrected in Gate B:* the multi-agent styles (`.ag-*`) already use the `--fs-*` and `--sp-*` tokens. The original finding was overstated. |
+| D6 | — | *Corrected in Gate B:* the `rgba(255,255,255,0.12)` is an inner edge on the coloured integration tiles (white text on brand colour) and is correct in both themes. |
 
 ### 2.4 Multi-agent dashboard (Phase E)
 

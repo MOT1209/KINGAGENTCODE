@@ -143,10 +143,10 @@ export function AboutContent({ info, update, onUpdate }: { info: AppInfo | null;
   const { t } = useT();
   return (
     <>
-      <div className="about-hero" style={{ marginBottom: 16 }}>
+      <div className="about-hero mb-16">
         <LogoMark size={64} />
         <div>
-          <div style={{ fontSize: 24 }}>
+          <div className="about-wordmark">
             <Wordmark />
           </div>
           <div className="muted">{t("brand.developedBy", { company: BRAND.company, developer: BRAND.developer })}</div>

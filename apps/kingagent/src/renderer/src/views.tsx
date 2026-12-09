@@ -81,7 +81,7 @@ export function DiffView({ diff, title }: { diff: string; title?: string }) {
     <div className="codeview diff mono">
       <div className="meta">
         {title ? `${title} · ` : ""}
-        <span style={{ color: "var(--ok)" }}>+{stats.add}</span> <span style={{ color: "var(--err)" }}>-{stats.del}</span>
+        <span className="ok-text">+{stats.add}</span> <span className="error-text">-{stats.del}</span>
       </div>
       <table>
         <tbody>

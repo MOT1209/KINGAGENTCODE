@@ -299,7 +299,7 @@ function ServersView({
                 />
               </label>
               {urlCheck && !urlCheck.ok && (server.url ?? "") !== "" && (
-                <div className="error-text" style={{ fontSize: 12, marginTop: -6, marginBottom: 8 }}>
+                <div className="error-text fs-sm field-error">
                   {t(`main.mcp.url.${urlCheck.reason}` as MessageKey)}
                 </div>
               )}
@@ -685,7 +685,7 @@ function RegistryView({
         </button>
       )}
       <details className="mt-14">
-        <summary className="faint" style={{ fontSize: 12, cursor: "pointer" }}>
+        <summary className="faint fs-sm clickable">
           {t("settings.mcp.registryUrl")}
         </summary>
         <input
@@ -696,7 +696,7 @@ function RegistryView({
           value={savedUrl}
           onChange={(e) => setDraft((d) => ({ ...d, mcpRegistryUrl: e.target.value || undefined }))}
         />
-        <div className="faint" style={{ fontSize: 11.5, marginTop: 4 }}>
+        <div className="faint fs-sm mt-4">
           {t("settings.mcp.registryUrlHint")}
         </div>
       </details>
@@ -728,7 +728,7 @@ function RegistryRow({ entry, ids, installed, onAdded }: { entry: RegistryEntry;
       </div>
       <div className="faint mono fs-2xs">{s.name}</div>
       {s.description && (
-        <div dir="auto" style={{ fontSize: 12.5, margin: "6px 0" }}>
+        <div dir="auto" className="fs-code mt-6 mb-6">
           {s.description}
         </div>
       )}

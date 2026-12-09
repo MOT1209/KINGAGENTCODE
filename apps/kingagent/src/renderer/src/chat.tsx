@@ -504,7 +504,7 @@ export function ActivityPanel(props: {
             <div className="stat">
               <b>
                 {counts.failed + counts.denied > 0 ? (
-                  <span style={{ color: "var(--warn)" }}>{counts.failed + counts.denied}</span>
+                  <span className="warn-text">{counts.failed + counts.denied}</span>
                 ) : (
                   0
                 )}

@@ -2770,3 +2770,12 @@ html[dir="rtl"] .picker-item-model {
   .ag-stat-wide { grid-column: 1 / -1; }
   .ag-grid { grid-template-columns: 1fr; }
 }
+
+/* Terminal shell picker (panel head) */
+.term-shell {
+  height: 24px;
+  padding: 0 6px;
+  font-size: var(--fs-xs);
+  margin-inline-end: var(--sp-2);
+  width: auto;
+}

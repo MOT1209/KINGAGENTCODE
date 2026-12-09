@@ -2819,3 +2819,32 @@ html[dir="rtl"] .picker-item-model {
   .ag-stat-wide { grid-column: 1 / -1; }
   .ag-grid { grid-template-columns: 1fr; }
 }
+
+/* settings → keyboard shortcuts */
+.shortcuts-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--fs-base);
+}
+.shortcuts-table th {
+  text-align: start;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--muted);
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+}
+.shortcuts-table td {
+  padding: var(--sp-2) var(--sp-3);
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+.shortcuts-table td[dir="ltr"] {
+  white-space: nowrap;
+  text-align: start;
+}
+.shortcut-combo {
+  display: inline-flex;
+  gap: var(--sp-1);
+  margin-inline-end: var(--sp-3);
+}

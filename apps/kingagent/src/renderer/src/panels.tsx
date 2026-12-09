@@ -3,6 +3,7 @@ import type { DirEntry, GitCommit, GitStatus, SessionMeta, ToolLogEntry } from "
 import { errorText, king } from "./api";
 import { sessionTitle, useT } from "./i18n";
 import { Icon } from "./brand";
+import { pressable } from "./layout";
 
 /* ---------- explorer ---------- */
 
@@ -149,7 +150,7 @@ export function ExplorerPanel({
             <div className="empty">{t("explorer.noMatches")}</div>
           ) : (
             hits.map((h, i) => (
-              <div key={i} className="list-item" onClick={() => onOpen(h.path, h.line)} title={h.text}>
+              <div key={i} className="list-item" {...pressable(() => onOpen(h.path, h.line))} title={h.text}>
                 <div className="grow">
                   <div className="title mono fs-sm">
                     {h.path}:{h.line}
@@ -202,7 +203,7 @@ export function SessionsPanel({
       <div className="panel-body">
         {sessions.length === 0 && <div className="empty">{t("sessions.empty")}</div>}
         {sessions.map((s) => (
-          <div key={s.id} className={`list-item ${s.id === activeId ? "active" : ""}`} onClick={() => onOpen(s.id)}>
+          <div key={s.id} className={`list-item ${s.id === activeId ? "active" : ""}`} {...pressable(() => onOpen(s.id))}>
             <Icon name="chat" size={14} className="faint" />
             <div className="grow">
               <div className="title" dir="auto">{sessionTitle(s.title, t)}</div>
@@ -322,7 +323,7 @@ export function GitPanel({
           {status.files.map((f) => {
             const badge = f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim();
             return (
-              <div key={f.path} className="tree-row" onClick={() => onOpenDiff(f.path)}>
+              <div key={f.path} className="tree-row" {...pressable(() => onOpenDiff(f.path))}>
                 <span className={`git-badge ${badge}`}>{badge}</span>
                 <span className="name grow" dir="ltr">{f.path}</span>
                 {confirm === `discard:${f.path}` ? (
@@ -431,7 +432,7 @@ export function LogsPanel({ entries }: { entries: ToolLogEntry[] }) {
         {list.length === 0 && <div className="empty">{t("logs.empty")}</div>}
         {list.map((e) => (
           <div key={e.id}>
-            <div className="list-item" onClick={() => setOpen(open === e.id ? null : e.id)}>
+            <div className="list-item" {...pressable(() => setOpen(open === e.id ? null : e.id))}>
               <span className={`dot ${e.ok ? "ok" : "err"}`} />
               <div className="grow">
                 <div className="title mono fs-sm">

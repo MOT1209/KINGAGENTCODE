@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   AgentStatus,
   ExecutionMode,
@@ -16,7 +16,7 @@ import { EXECUTION_MODES, isModeShortcut } from "../../shared/modes";
 import { stateDot } from "./mcp";
 import { ModeSelector } from "./modeSelector";
 import { Icon, LogoMark } from "./brand";
-import { useDismiss } from "./layout";
+import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
 import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
@@ -458,6 +458,8 @@ export function ActivityPanel(props: {
   onRefreshGit: () => void;
   onStop: () => void;
   onClose?: () => void;
+  /** Live summary of delegated agents (rendered only while a run has helper agents). */
+  agents?: ReactNode;
 }) {
   const { t, num, time } = useT();
   const tools = (props.session?.transcript ?? []).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool");
@@ -504,7 +506,7 @@ export function ActivityPanel(props: {
             <div className="stat">
               <b>
                 {counts.failed + counts.denied > 0 ? (
-                  <span style={{ color: "var(--warn)" }}>{counts.failed + counts.denied}</span>
+                  <span className="warn-text">{counts.failed + counts.denied}</span>
                 ) : (
                   0
                 )}
@@ -521,6 +523,7 @@ export function ActivityPanel(props: {
             </div>
           </div>
         </div>
+        {props.agents}
         <div className="section">
           <div className="row mb-6">
             <h4 className="m-0">{t("activity.changedFiles")}</h4>
@@ -536,7 +539,7 @@ export function ActivityPanel(props: {
           ) : (
             <>
               {props.git.files.slice(0, 40).map((f) => (
-                <div key={f.path} className="tree-row" onClick={() => props.onOpenDiff(f.path)} title={t("activity.reviewDiff")}>
+                <div key={f.path} className="tree-row" {...pressable(() => props.onOpenDiff(f.path))} title={t("activity.reviewDiff")}>
                   <span className={`git-badge ${f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}`}>
                     {f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}
                   </span>

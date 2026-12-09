@@ -219,3 +219,21 @@ export function useDismiss(ref: RefObject<HTMLElement | null>, open: boolean, cl
     };
   }, [open, ref]);
 }
+
+/**
+ * Props that make a list row or tab (a non-button element) usable from the keyboard: it can be
+ * focused, Enter and Space activate it, and screen readers announce it as a button. Keys that
+ * bubble up from a real control inside the row (for example a close button) are ignored.
+ */
+export function pressable(onPress: () => void) {
+  return {
+    role: "button",
+    tabIndex: 0,
+    onClick: onPress,
+    onKeyDown: (e: RKeyboardEvent<HTMLElement>) => {
+      if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      onPress();
+    },
+  } as const;
+}

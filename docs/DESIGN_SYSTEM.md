@@ -33,7 +33,7 @@ All visual decisions live in one stylesheet, `apps/kingagent/src/renderer/src/st
 ### Scale (shared by both themes, on `:root`)
 
 - Spacing, on a 4 px grid: `--sp-1` 4, `--sp-2` 8, `--sp-3` 12, `--sp-4` 16, `--sp-5` 20, `--sp-6` 24, `--sp-8` 32.
-- Radius: `--r-sm` 6, `--r-md` 8, `--r-lg` 12, `--r-xl` 16, `--r-pill`.
+- Radius: `--r-xs` 4, `--r-sm` 6, `--r-md` 8, `--r-lg` 12, `--r-xl` 16, `--r-pill`. Use `50%` only for circles.
 - Type:
   - Font families: `--font-ui`, `--font-ar` (Arabic stack, applied when `lang="ar"`) and `--font-mono`.
   - Sizes: `--fs-2xs` 10, `--fs-xs` 11, `--fs-sm` 12, `--fs-code` 12.5, `--fs-base` 13, `--fs-md` 14, `--fs-lg` 16, `--fs-xl` 20.
@@ -63,10 +63,15 @@ All visual decisions live in one stylesheet, `apps/kingagent/src/renderer/src/st
 
 ### Utilities
 
-- Type: `.fs-2xs`, `.fs-xs`, `.fs-sm`, `.fs-base`, `.fw-600`. These are `!important` so they beat element rules on inputs.
+- Type: `.fs-2xs`, `.fs-xs`, `.fs-sm`, `.fs-code`, `.fs-base`, `.fw-600`. These are `!important` so they beat element rules on inputs.
 - Spacing: `.m-0`, `.mt-0/4/6/8/10/12/14/18`, `.mb-0/4/6/8/10/12/14`, `.gap-4`, `.gap-6`.
 - Layout: `.row`, `.spacer`, `.wrap`, `.minw-0`, `.truncate`, `.break-any`.
-- Text: `.muted`, `.faint`, `.error-text`, `.link`.
+- Text: `.muted`, `.faint`, `.error-text`, `.ok-text`, `.warn-text`, `.link`, `.clickable`.
+
+### Rules since Gate 4M
+
+- Every `font-size` and `border-radius` uses a token. The only exceptions are the brand wordmark (34/28/24 px), the relative markdown heading sizes (`em`) and circles (`50%`). Values between two steps were rounded to the nearer step (for example 11.5 → `--fs-sm`, 10 px radius → `--r-lg`).
+- Physical `left`/`right` properties appear only inside code, diff and terminal areas, which are always LTR (`direction: ltr` on `code, pre, .mono, .codeview, …`).
 
 ## Terminal
 

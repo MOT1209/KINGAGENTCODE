@@ -504,3 +504,84 @@ export function AgentsSettingsPane({ draft, setDraft }: { draft: Settings; setDr
     </>
   );
 }
+
+/* ------------------------------------------------------------------ live summary (activity panel, activity bar) */
+
+/**
+ * The multi-agent run of a session, kept up to date through `agents:changed` (at most four
+ * refreshes a second). Null while there is no session or no run. Real data only: this is the
+ * same `king.agents.dashboard` the dashboard uses.
+ */
+export function useAgentRun(sessionId: string | null): RunView | null {
+  const [run, setRun] = useState<RunView | null>(null);
+  useEffect(() => {
+    setRun(null);
+    if (!sessionId) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = () => {
+      king.agents
+        .dashboard(sessionId)
+        .then((d) => alive && setRun(d.run))
+        // A failed refresh keeps the last state; the dashboard tab shows the error itself.
+        .catch(() => undefined);
+    };
+    load();
+    const off = king.on("agents:changed", () => {
+      if (timer) return;
+      timer = setTimeout(() => {
+        timer = undefined;
+        load();
+      }, 250);
+    });
+    return () => {
+      alive = false;
+      off();
+      if (timer) clearTimeout(timer);
+    };
+  }, [sessionId]);
+  return run;
+}
+
+/** Agents that have not finished, and those among them that wait for the user. */
+export function agentCounts(run: RunView | null): { live: number; waiting: number } {
+  const helpers = run?.agents.filter((a) => a.level !== "main") ?? [];
+  return { live: helpers.filter((a) => a.canCancel).length, waiting: helpers.filter((a) => a.status === "needs-approval").length };
+}
+
+/** Compact agent list for the right activity panel. Renders nothing until a helper agent exists. */
+export function AgentsActivity({ run, onOpen }: { run: RunView | null; onOpen: () => void }) {
+  const { t } = useT();
+  const helpers = run?.agents.filter((a) => a.level !== "main") ?? [];
+  if (!run || !helpers.length) return null;
+  const pct = Math.round(run.progress * 100);
+  return (
+    <div className="section ag-activity">
+      <div className="row">
+        <h4 className="m-0">{t("agents.cards")}</h4>
+        <span className="spacer" />
+        <button className="btn ghost sm" onClick={onOpen}>
+          {t("agents.activity.open")}
+        </button>
+      </div>
+      {run.paused && <div className="notice warn fs-sm">{t("agents.paused")}</div>}
+      <div className="ag-bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={t("agents.progress")}>
+        <i style={{ width: `${pct}%` }} />
+      </div>
+      <div className="faint fs-xs">{t("agents.progressValue", { pct })}</div>
+      <ul className="ag-mini" aria-label={t("agents.cards")}>
+        {helpers.map((a) => (
+          <li key={a.id} className={`ag-mini-row ag-mini-${a.level}`} title={a.task}>
+            <span className="minw-0">
+              <span className="truncate ag-mini-name" dir="auto">
+                {a.name}
+              </span>
+              <span className="truncate faint fs-xs ag-mini-model">{a.model ?? t("agents.model.none")}</span>
+            </span>
+            <StatusBadge status={a.status} />
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

@@ -30,13 +30,13 @@ import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView } from "./views";
-import { AgentsDashboard } from "./agents";
+import { AgentsActivity, AgentsDashboard, agentCounts, useAgentRun } from "./agents";
 
 // Loaded on first use: the terminal brings xterm.js, and Settings the provider
 // catalog and MCP screens. Neither is needed to show the first window.
 const SettingsDialog = lazy(() => import("./settings").then((m) => ({ default: m.SettingsDialog })));
 const TerminalPanel = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalPanel })));
-import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery } from "./layout";
+import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery, pressable } from "./layout";
 
 type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs";
 type CenterTab =
@@ -90,6 +90,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState("chat");
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [session, setSession] = useState<SessionRecord | null>(null);
+  const agentRun = useAgentRun(session?.id ?? null);
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<AgentStatus>("idle");
   const [usage, setUsage] = useState({ input: 0, output: 0 });
@@ -380,6 +381,20 @@ export function App() {
     if (!narrow) setRightOverlay(false);
   }, [narrow]);
   const rightShown = narrow ? rightOverlay : layout.rightOpen;
+  // On small windows the side and activity panels are overlays: Escape closes them (after any
+  // popover, which handles Escape first and stops it; never while a dialog or approval is open).
+  const overlayOpen = (compact && side !== null) || (narrow && rightOverlay);
+  const modalOpen = dialog !== null || approvals.length > 0;
+  useEffect(() => {
+    if (!overlayOpen || modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      setSide((v) => (compact ? null : v));
+      setRightOverlay(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlayOpen, modalOpen, compact]);
   const toggleRight = () => (narrow ? setRightOverlay((o) => !o) : setLayout({ rightOpen: !layout.rightOpen }));
   const toggleSide = () => setSide((s) => (s ? null : "explorer"));
 
@@ -422,9 +437,18 @@ export function App() {
   };
 
   if (!settings) return null;
+
   const lang = resolveLang(preview?.language ?? settings.language, info?.systemLocale ?? navigator.language);
   const fontScale = preview?.fontScale ?? settings.fontScale;
   const { t } = makeI18n(lang);
+  // Activity-bar badge: running agents, highlighted while any waits for the user's approval.
+  const counts = agentCounts(agentRun);
+  const agentBadge =
+    counts.live > 0 ? (
+      <span className={`badge ${counts.waiting ? "warn" : ""}`} role="status" aria-label={t("agents.activity.badge", { live: counts.live, waiting: counts.waiting })}>
+        {counts.waiting || counts.live}
+      </span>
+    ) : null;
   tabTitleAll.current = t("tabs.allChanges");
   const stateWord = (state: string | undefined) => t(`common.status.${state ?? "off"}` as MessageKey);
   const provider = settings.providers.find((p) => p.id === settings.activeProviderId);
@@ -714,7 +738,12 @@ export function App() {
               onClick={() => setSide(side === item.id ? null : item.id)}
             >
               <Icon name={item.icon} size={20} />
-              {item.id === "git" && git?.files.length ? <span className="badge">{git.files.length}</span> : null}
+              {item.id === "git" && git?.files.length ? (
+                // More than two digits would cover the icon: the exact count stays in the name.
+                <span className="badge" dir="ltr" aria-label={t("git.changes", { n: git.files.length })} title={t("git.changes", { n: git.files.length })}>
+                  {git.files.length > 99 ? "99+" : git.files.length}
+                </span>
+              ) : null}
             </button>
           ))}
           <button
@@ -726,6 +755,7 @@ export function App() {
             onClick={() => openTab({ id: "agents", kind: "agents", title: t("tabs.agents") })}
           >
             <Icon name="cpu" size={20} />
+            {agentBadge}
           </button>
           <span className="spacer" />
           <button title={t("side.settings")} aria-label={t("side.settings")} onClick={() => setDialog("settings")}>
@@ -747,9 +777,9 @@ export function App() {
           />
         )}
         <main className="center">
-          <div className="tabs">
+          <div className="tabs" role="tablist" aria-label={t("tabs.list")}>
             {tabs.map((tb) => (
-              <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tb.id)}>
+              <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} {...pressable(() => setActiveTab(tb.id))} role="tab" aria-selected={tb.id === tab.id}>
                 <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : tb.kind === "agents" ? "cpu" : "file"} size={14} />
                 <span className="label" dir="auto">{tb.kind === "chat" ? (session ? sessionTitle(session.title, t) : t("tabs.agent")) : tb.kind === "agents" ? t("tabs.agents") : tb.title}</span>
                 {tb.kind !== "chat" && (
@@ -859,6 +889,7 @@ export function App() {
           onOpenDiff={(p) => void openDiff(p)}
           onRefreshGit={() => void refreshGit()}
           onStop={() => session && void king.sessions.cancel(session.id)}
+          agents={<AgentsActivity run={agentRun} onOpen={() => openTab({ id: "agents", kind: "agents", title: t("tabs.agents") })} />}
         />
         )}
       </div>

@@ -4,6 +4,7 @@ import { errorText, king } from "./api";
 import { Icon } from "./brand";
 import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
+import { pressable } from "./layout";
 
 export function stateDot(state: McpServerStatus["state"]): string {
   return state === "connected" ? "ok" : state === "connecting" ? "busy" : state === "error" ? "err" : state === "needs-auth" ? "warn" : "";
@@ -60,7 +61,7 @@ export function McpPanel({
         </button>
       </div>
       <div style={{ padding: 8, borderBottom: "1px solid var(--border)" }}>
-        <input type="text" placeholder={tr("mcp.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input type="text" placeholder={tr("mcp.filter")} aria-label={tr("mcp.filter")} value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       <div className="panel-body">
         {status.length === 0 && <div className="empty">{tr("mcp.empty")}</div>}
@@ -70,7 +71,7 @@ export function McpPanel({
           const enabledCount = s.tools.filter((t) => t.enabled).length;
           return (
             <div key={s.id} style={{ borderBottom: "1px solid var(--border)" }}>
-              <div className="list-item" onClick={() => setOpenServer(openServer === s.id ? null : s.id)}>
+              <div className="list-item" {...pressable(() => setOpenServer(openServer === s.id ? null : s.id))}>
                 <Icon name="chevron" size={12} className={`chev ${openServer === s.id ? "open" : ""}`} />
                 <span className={`dot ${stateDot(s.state)}`} />
                 <div className="grow">
@@ -150,6 +151,7 @@ export function McpPanel({
                         <input
                           type="checkbox"
                           title={tr("mcp.offerTool")}
+                          aria-label={`${tr("mcp.offerTool")}: ${t.name}`}
                           checked={t.enabled}
                           onChange={(e) =>
                             void updateServer(s.id, (c) => ({
@@ -158,13 +160,14 @@ export function McpPanel({
                             }))
                           }
                         />
-                        <span className="mono grow" style={{ fontSize: 12, overflow: "hidden", textOverflow: "ellipsis" }} title={t.name}>
+                        <span className="mono grow fs-sm truncate" title={t.name}>
                           {t.name}
                         </span>
                         <select
                           style={{ width: 84, padding: "2px 4px", fontSize: 11.5 }}
                           value={cfg?.toolPermissions[t.name] ?? ""}
                           title={tr("mcp.toolPermission")}
+                          aria-label={`${tr("mcp.toolPermission")}: ${t.name}`}
                           onChange={(e) =>
                             void updateServer(s.id, (c) => {
                               const perms = { ...c.toolPermissions };
@@ -180,7 +183,7 @@ export function McpPanel({
                           <option value="deny">{tr("common.deny")}</option>
                         </select>
                       </div>
-                      <div className="faint" style={{ fontSize: 11.5, marginTop: 2, marginInlineStart: 22 }}>
+                      <div className="faint fs-sm mcp-tool-note">
                         {t.description.slice(0, 220)}
                         {t.description.length > 220 ? "…" : ""}{" "}
                         <a className="link" onClick={() => setSchemaOf(schemaOf === `${s.id}/${t.name}` ? null : `${s.id}/${t.name}`)}>

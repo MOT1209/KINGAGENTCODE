@@ -93,6 +93,7 @@ export const en = {
 
   /* ---------- center tabs ---------- */
   "tabs.agent": "Agent",
+  "tabs.list": "Open tabs",
   "tabs.allChanges": "Δ All changes",
   "tabs.toolError": " · tool reported an error",
 
@@ -348,7 +349,7 @@ export const en = {
   "settings.tab.general.desc": "Language, layout direction, theme and text size.",
   "settings.tab.providers": "AI providers",
   "settings.tab.providers.desc": "Model providers, API keys, models and connection tests.",
-  "settings.tab.agent": "Agent",
+  "settings.tab.agent": "Sessions",
   "settings.tab.agent.desc": "How the coding agent replies and how new sessions start.",
   "settings.tab.permissions": "Permissions",
   "settings.tab.permissions.desc": "What the agent may do without asking.",
@@ -356,6 +357,18 @@ export const en = {
   "settings.tab.mcp.desc": "External tool servers, including the built-in REA server.",
   "settings.tab.about": "About & updates",
   "settings.tab.about.desc": "Version, updates, system information and licenses.",
+  "settings.tab.shortcuts": "Keyboard shortcuts",
+  "settings.tab.shortcuts.desc": "The shortcuts KingAgent supports. They are fixed and cannot be changed yet.",
+  "shortcuts.keys": "Keys",
+  "shortcuts.action": "Action",
+  "shortcuts.sidePanel": "Show or hide the side panel",
+  "shortcuts.activityPanel": "Show or hide the activity panel",
+  "shortcuts.mode": "Switch the session mode (outside text fields, or in the message box)",
+  "shortcuts.send": "Send the message",
+  "shortcuts.newline": "New line in the message",
+  "shortcuts.stop": "Stop the running task (in the message box)",
+  "shortcuts.close": "Close a menu, dialog or overlay panel",
+  "shortcuts.resize": "Resize the focused panel divider",
 
   /* ---------- settings: general ---------- */
   "settings.language": "Interface language",
@@ -933,7 +946,7 @@ export const en = {
   /* ---------- multi-agent ---------- */
   "side.agents": "Agents",
   "tabs.agents": "Agents",
-  "settings.tab.agents": "Agents",
+  "settings.tab.agents": "Multi-agent",
   "settings.tab.agents.desc": "Multi-agent mode: how many agents may work together, how they run and what they may use.",
   "settings.agents.enabled": "Enable multi-agent mode",
   "settings.agents.enabled.hint": "Off: KingAgent works as a single agent. On: the main agent may delegate work to helper agents, each in its own isolated copy of the project. They never get more rights than your session.",
@@ -1020,6 +1033,8 @@ export const en = {
   "agents.cancel": "Cancel",
   "agents.retry": "Retry",
   "agents.loading": "Loading…",
+  "agents.activity.open": "Open dashboard",
+  "agents.activity.badge": "{live} active, {waiting} waiting for your approval",
   "agents.empty": "(nothing)",
   "agents.event.run-started": "Run started",
   "agents.event.agent-created": "Agent created",

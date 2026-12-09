@@ -13,7 +13,7 @@ import { useFocusTrap } from "./layout";
 import { McpSettingsPane } from "./mcpSettings";
 import { AgentsSettingsPane } from "./agents";
 
-export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "about";
+export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "shortcuts" | "about";
 type Tab = SettingsTab;
 
 interface TabDef {
@@ -61,6 +61,12 @@ const TABS: TabDef[] = [
     icon: "plug",
     keywords: ["settings.mcp.addLocal", "settings.mcp.addRemote", "settings.mcp.command", "settings.mcp.timeout", "settings.mcp.view.connections", "settings.mcp.view.registry"],
     terms: "mcp rea server env url oauth github notion linear figma canva composio gmail drive youtube registry connector اتصال إضافات",
+  },
+  {
+    id: "shortcuts",
+    icon: "code",
+    keywords: ["shortcuts.sidePanel", "shortcuts.activityPanel", "shortcuts.mode", "shortcuts.send", "shortcuts.stop", "menu.toggleTerminal"],
+    terms: "keyboard hotkey shortcut ctrl tab enter escape اختصار لوحة المفاتيح tastatur kürzel",
   },
   {
     id: "about",
@@ -313,6 +319,7 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "mcp" && <McpSettingsPane draft={draft} setDraft={setDraft} serverId={serverId} setServerId={setServerId} />}
 
+            {visible.length > 0 && tab === "shortcuts" && <ShortcutsPane />}
             {visible.length > 0 && tab === "about" && <AboutContent info={info} update={update} onUpdate={onUpdate} />}
 
             {error && (
@@ -340,5 +347,58 @@ export function SettingsDialog({
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * Read-only list of the shortcuts that really exist: the Electron menu accelerators
+ * (main/index.ts), the window shortcuts (App.tsx), Shift+Tab (shared/modes.ts), the composer
+ * keys (chat.tsx) and the panel dividers (layout.tsx). Keep it in step with those files.
+ */
+const SHORTCUTS: Array<[string[][], MessageKey]> = [
+  [[["Mod", "O"]], "menu.openFolder"],
+  [[["Mod", "N"]], "menu.newSession"],
+  [[["Mod", ","]], "menu.settings"],
+  [[["Mod", "`"], ["Mod", "J"]], "menu.toggleTerminal"],
+  [[["Mod", "B"]], "shortcuts.sidePanel"],
+  [[["Mod", "Alt", "B"]], "shortcuts.activityPanel"],
+  [[["Shift", "Tab"]], "shortcuts.mode"],
+  [[["Enter"], ["Mod", "Enter"]], "shortcuts.send"],
+  [[["Shift", "Enter"]], "shortcuts.newline"],
+  [[["Esc"]], "shortcuts.stop"],
+  [[["Esc"]], "shortcuts.close"],
+  [[["←", "→", "↑", "↓", "Home", "End"]], "shortcuts.resize"],
+];
+
+function ShortcutsPane() {
+  const { t } = useT();
+  const mod = /mac/i.test(navigator.platform) ? "⌘" : "Ctrl";
+  return (
+    <table className="shortcuts-table">
+      <thead>
+        <tr>
+          <th scope="col">{t("shortcuts.keys")}</th>
+          <th scope="col">{t("shortcuts.action")}</th>
+        </tr>
+      </thead>
+      <tbody>
+        {SHORTCUTS.map(([combos, label], i) => (
+          <tr key={i}>
+            <td dir="ltr">
+              {combos.map((keys, j) => (
+                <span key={j} className="shortcut-combo">
+                  {keys.map((k) => (
+                    <kbd key={k} className="kbd">
+                      {k === "Mod" ? mod : k}
+                    </kbd>
+                  ))}
+                </span>
+              ))}
+            </td>
+            <td>{t(label)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }

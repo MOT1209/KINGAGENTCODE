@@ -95,6 +95,7 @@ export const ar: Record<keyof typeof en, string> = {
 
   /* ---------- center tabs ---------- */
   "tabs.agent": "الوكيل",
+  "tabs.list": "التبويبات المفتوحة",
   "tabs.allChanges": "Δ كل التغييرات",
   "tabs.toolError": " · أبلغت الأداة عن خطأ",
 
@@ -350,7 +351,7 @@ export const ar: Record<keyof typeof en, string> = {
   "settings.tab.general.desc": "لغة الواجهة واتجاه التخطيط والسمة وحجم النص.",
   "settings.tab.providers": "مزوّدو الذكاء الاصطناعي",
   "settings.tab.providers.desc": "مزوّدو النماذج ومفاتيح API والنماذج واختبارات الاتصال.",
-  "settings.tab.agent": "الوكيل",
+  "settings.tab.agent": "الجلسات",
   "settings.tab.agent.desc": "لغة ردود الوكيل وكيف تبدأ الجلسات الجديدة.",
   "settings.tab.permissions": "الصلاحيات",
   "settings.tab.permissions.desc": "ما يمكن للوكيل فعله دون أن يسألك.",
@@ -358,6 +359,18 @@ export const ar: Record<keyof typeof en, string> = {
   "settings.tab.mcp.desc": "خوادم الأدوات الخارجية، ومنها خادم REA المدمج.",
   "settings.tab.about": "حول والتحديثات",
   "settings.tab.about.desc": "الإصدار والتحديثات ومعلومات النظام والتراخيص.",
+  "settings.tab.shortcuts": "اختصارات لوحة المفاتيح",
+  "settings.tab.shortcuts.desc": "الاختصارات التي يدعمها KingAgent. وهي ثابتة ولا يمكن تغييرها حاليًا.",
+  "shortcuts.keys": "المفاتيح",
+  "shortcuts.action": "الإجراء",
+  "shortcuts.sidePanel": "إظهار اللوحة الجانبية أو إخفاؤها",
+  "shortcuts.activityPanel": "إظهار لوحة النشاط أو إخفاؤها",
+  "shortcuts.mode": "تبديل وضع الجلسة (خارج حقول النص، أو داخل مربع الرسالة)",
+  "shortcuts.send": "إرسال الرسالة",
+  "shortcuts.newline": "سطر جديد في الرسالة",
+  "shortcuts.stop": "إيقاف المهمة الجارية (داخل مربع الرسالة)",
+  "shortcuts.close": "إغلاق قائمة أو نافذة أو لوحة منبثقة",
+  "shortcuts.resize": "تغيير حجم الفاصل المحدد بين اللوحات",
 
   /* ---------- settings: general ---------- */
   "settings.language": "لغة الواجهة",
@@ -935,7 +948,7 @@ export const ar: Record<keyof typeof en, string> = {
   /* ---------- multi-agent ---------- */
   "side.agents": "الوكلاء",
   "tabs.agents": "الوكلاء",
-  "settings.tab.agents": "الوكلاء",
+  "settings.tab.agents": "تعدد الوكلاء",
   "settings.tab.agents.desc": "وضع تعدد الوكلاء: كم وكيلًا يعمل معًا، وكيف يعملون، وما الذي يُسمح لهم باستخدامه.",
   "settings.agents.enabled": "تفعيل وضع تعدد الوكلاء",
   "settings.agents.enabled.hint": "معطّل: يعمل KingAgent كوكيل واحد. مفعّل: يستطيع الوكيل الرئيسي تفويض العمل إلى وكلاء مساعدين، كلٌّ في نسخة معزولة من المشروع. لا يحصلون أبدًا على صلاحيات أكبر من جلستك.",
@@ -1022,6 +1035,8 @@ export const ar: Record<keyof typeof en, string> = {
   "agents.cancel": "إلغاء",
   "agents.retry": "إعادة المحاولة",
   "agents.loading": "جارٍ التحميل…",
+  "agents.activity.open": "فتح لوحة الوكلاء",
+  "agents.activity.badge": "{live} نشط، {waiting} بانتظار موافقتك",
   "agents.empty": "(لا شيء)",
   "agents.event.run-started": "بدأ التشغيل",
   "agents.event.agent-created": "أُنشئ وكيل",

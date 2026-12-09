@@ -29,6 +29,7 @@ import { Icon } from "./brand";
 import { ModelSelector } from "./modelSelector";
 import { CatalogPicker, ProviderTests } from "./catalogPicker";
 import { OPENCODE_SERVICES, serviceOfKind } from "../../shared/opencode";
+import { pressable } from "./layout";
 
 type Detected = Array<{ presetId: string; name: string; baseUrl: string; models: string[] }>;
 
@@ -397,7 +398,7 @@ function Catalog({ onPick, onCancel }: { onPick: (p: ProviderPreset, override?: 
           <div className="mt-8">
             {detected.length === 0 && <div className="faint">{t("providers.noLocal")}</div>}
             {detected.map((d) => (
-              <div key={d.baseUrl} className="list-item pv-detected" onClick={() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models })}>
+              <div key={d.baseUrl} className="list-item pv-detected" {...pressable(() => onPick(findPreset(d.presetId)!, { baseUrl: d.baseUrl, models: d.models }))}>
                 <span className="dot ok" />
                 <div className="grow">
                   <div className="title">{d.name}</div>

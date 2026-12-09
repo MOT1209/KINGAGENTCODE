@@ -11,7 +11,7 @@
 // The main window cannot be smaller than 1040×640 (main/index.ts). Smaller CSS viewports, which
 // users reach with View → Zoom in, are produced the same way: a larger zoom factor on a window at
 // least 1040×640. The effective CSS size is what the file names and report show.
-const { app, BrowserWindow } = require("electron");
+const { app } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");

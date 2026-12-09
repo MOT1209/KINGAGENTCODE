@@ -30,14 +30,14 @@ Severity: **High** means it blocks a user or breaks a stated requirement. **Medi
 | --- | --- | --- | --- |
 | A1 | **High** | **Eleven interactive rows are plain `div`s with `onClick` and no `tabIndex`, role or key handler.** None of them can be reached with the keyboard. They include the editor **tabs**, the **session list**, **search results**, **changed files** (in the git panel and in the activity panel), **MCP server rows**, **model rows** in the model selector, and **detected local providers**. Of the 11, 0 have keyboard support. The explorer tree, by contrast, is done correctly. | `App.tsx:752`, `panels.tsx:152, 205, 325, 434`, `chat.tsx:539`, `mcp.tsx:73`, `modelSelector.tsx:33, 167`, `providers.tsx:400` |
 | A2 | Medium | The tab strip has no `role="tablist"` / `role="tab"` / `aria-selected`, so screen readers do not announce which tab is active. | `App.tsx:750` |
-| A3 | Medium | `mcp.tsx` (0 `aria-*`) and `updates.tsx` (0 `aria-*`) have icon or toggle controls without accessible names. | `mcp.tsx`, `updates.tsx` |
+| A3 | Medium | *Refined in Gate I:* a scan of every `<button>` found none without a visible text or `title`. The real gaps were in `mcp.tsx`: the filter field had only a placeholder, and every tool checkbox and permission menu had the same generic name without the tool's name. `updates.tsx` had no gap. | `mcp.tsx` |
 | A4 | Low | The scrims (`.scrim`) close overlays on click only; Escape handling has to be checked for the side and right overlays. | `App.tsx:736, 849` |
 
 ### 2.2 Layout and responsive behaviour
 
 | # | Sev. | Finding |
 | --- | --- | --- |
-| L1 | Medium | Gate 4L validated 800–1920px. **760×600 was never measured**, although Gate 4M names it and `styles.css` has two `max-width: 760px` blocks (lines 796, 2096). Whether the earlier 760px overflow still exists is **unknown** until it is measured (Gate J). |
+| L1 | Medium | *Note from Gate J:* the main window's minimum size is **1040×640** (`main/index.ts:73`), so CSS widths below 1040px occur only with View → Zoom in. Gate 4L validated 800–1920px. **760×600 was never measured**, although Gate 4M names it and `styles.css` has two `max-width: 760px` blocks (lines 796, 2096). Whether the earlier 760px overflow still exists is **unknown** until it is measured (Gate J). |
 | L2 | Medium | There are **twelve media-query breakpoints** (1100, 1024 ×2, 900, 860 ×2, 820, 760 ×2, 720, plus height 640). Several are close to each other and were added per component, so compact layouts switch at slightly different widths. They should become 3–4 shared breakpoints. |
 | L3 | Medium | **The right activity panel shows nothing about delegated agents.** Its sections are session, changed files, tool timeline and MCP servers. Multi-agent state lives only in the Agents tab, so while chatting the user cannot see that agents are running, waiting for approval or failed. Gate 4M Phase C/E asks for this in the right panel. |
 

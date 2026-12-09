@@ -24,6 +24,7 @@ KINGAGENTCODE/
 │   │   └── toolLog.ts      Tool execution log (JSONL)
 │   ├── src/preload/        contextBridge API exposed as window.king
 │   ├── src/renderer/       React UI (welcome, explorer, chat, activity, git, MCP, logs, dialogs)
+│   ├── scripts/ui-capture.cjs  Dev-only visual check of the real Electron app (throw-away profile)
 │   ├── src/rea/            Everything REA-specific, in one folder
 │   │   ├── shared/reaConfig.ts   Server definition, core tool set, guided-analysis prompts
 │   │   ├── main/reaLauncher.ts   Starts bundled REA on Electron's Node runtime
@@ -161,3 +162,12 @@ Since KingAgent must run REA, a Node runtime is required either way; Electron pr
   code blocks have a language label and a copy button.
 - The composer's model picker sets `Settings.activeProviderId` through the normal save path; the permission chip
   is read-only and opens Settings → Permissions. Permissions are still enforced only in main.
+
+## Renderer: multi-agent visibility (Gate 4M)
+
+The multi-agent state reaches the renderer only through `king.agents.dashboard` and the `agents:changed` event. Two views read it:
+
+- the **Agents tab** (`agents.tsx`, `AgentsDashboard`): the full dashboard with its controls;
+- the **activity panel and activity bar** (`useAgentRun`, `AgentsActivity`, `agentCounts`): a read-only summary with each helper agent's name, model and status, the real task progress and a badge with the live count. The badge turns to the warning colour while an agent waits for approval.
+
+Both refresh at most every 250 ms after a change. Neither view computes or invents state; the renderer enforces nothing.

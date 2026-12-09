@@ -738,7 +738,12 @@ export function App() {
               onClick={() => setSide(side === item.id ? null : item.id)}
             >
               <Icon name={item.icon} size={20} />
-              {item.id === "git" && git?.files.length ? <span className="badge">{git.files.length}</span> : null}
+              {item.id === "git" && git?.files.length ? (
+                // More than two digits would cover the icon: the exact count stays in the name.
+                <span className="badge" dir="ltr" aria-label={t("git.changes", { n: git.files.length })} title={t("git.changes", { n: git.files.length })}>
+                  {git.files.length > 99 ? "99+" : git.files.length}
+                </span>
+              ) : null}
             </button>
           ))}
           <button

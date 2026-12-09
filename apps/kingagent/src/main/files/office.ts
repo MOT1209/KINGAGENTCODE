@@ -50,7 +50,13 @@ function coreMetadata(core: string | undefined, app: string | undefined): Record
 const tableMd = (rows: string[][]): string => {
   if (!rows.length) return "";
   const width = Math.max(...rows.map((r) => r.length));
-  const cell = (s: string) => s.replace(/\|/g, "\\|").replace(/\s*\n\s*/g, " ").trim();
+  // Backslashes first, so an escaped pipe cannot be un-escaped by a trailing "\" in the cell.
+  const cell = (s: string) =>
+    s
+      .replace(/\\/g, "\\\\")
+      .replace(/\|/g, "\\|")
+      .replace(/\s*\n\s*/g, " ")
+      .trim();
   const line = (r: string[]) => `| ${Array.from({ length: width }, (_, i) => cell(r[i] ?? "")).join(" | ")} |`;
   return [line(rows[0]!), `|${" --- |".repeat(width)}`, ...rows.slice(1).map(line)].join("\n");
 };

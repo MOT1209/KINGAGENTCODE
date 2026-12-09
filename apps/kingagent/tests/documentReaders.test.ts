@@ -36,7 +36,7 @@ function docx(): Buffer {
     `<w:p><w:r><w:t>Revenue grew </w:t></w:r><w:ins w:id="1"><w:r><w:t>strongly </w:t></w:r></w:ins><w:del w:id="2"><w:r><w:delText>slightly </w:delText></w:r></w:del><w:r><w:t>this quarter &amp; last.</w:t></w:r></w:p>`,
     para("First point", undefined, true),
     para("Second point", undefined, true),
-    `<w:tbl><w:tr><w:tc>${para("Region")}</w:tc><w:tc>${para("Sales")}</w:tc></w:tr><w:tr><w:tc>${para("North | East")}</w:tc><w:tc>${para("1200")}</w:tc></w:tr></w:tbl>`,
+    `<w:tbl><w:tr><w:tc>${para("Region")}</w:tc><w:tc>${para("Sales")}</w:tc></w:tr><w:tr><w:tc>${para("North | East")}</w:tc><w:tc>${para("1200")}</w:tc></w:tr><w:tr><w:tc>${para("ends with\\")}</w:tc><w:tc>${para("x")}</w:tc></w:tr></w:tbl>`,
     `<w:p><w:r><w:drawing/></w:r></w:p>`,
   ].join("");
   return zip({
@@ -204,7 +204,8 @@ describe("DOCX reader", () => {
     expect(text).toContain("Revenue grew strongly this quarter & last.");
     expect(text).not.toContain("slightly");
     expect(text).toContain("- First point\n\n- Second point");
-    expect(text).toContain("| Region | Sales |\n| --- | --- |\n| North \\| East | 1200 |");
+    // Cell text "ends with\" → "ends with\\": the backslash is escaped, so it cannot escape the next pipe (CodeQL).
+    expect(text).toContain("| Region | Sales |\n| --- | --- |\n| North \\| East | 1200 |\n| ends with\\\\ | x |");
     expect(body(d, "Header (header1.xml)")).toBe("ACME Confidential");
     expect(body(d, "Comments")).toBe("- Sara: Check the numbers");
     expect(d.metadata).toMatchObject({ title: "Q3", author: "Omar", application: "Microsoft Office Word", pages: 2 });

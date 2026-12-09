@@ -26,10 +26,26 @@ async function loadForRead(tool: string, path: string, ctx: ToolContext, h: Tool
   const target = toWorkspaceRelative(ctx.root, abs);
   const g = await h.gateRead({ kind: "read", tool, path: target }, tm("main.approval.readFile"), target);
   if (!g.ok) return { denied: g.reason };
-  const st = await fs.stat(abs);
-  if (!st.isFile()) return { error: `${target} is not a file.` };
-  if (st.size > MAX_DOCUMENT_BYTES) return { error: `${target} is ${st.size} bytes; ${tool} reads files up to ${MAX_DOCUMENT_BYTES} bytes.` };
-  return { target, data: await fs.readFile(abs) };
+  // One handle for the checks and the read, so the file cannot be swapped in between.
+  const fh = await fs.open(abs, "r");
+  try {
+    const st = await fh.stat();
+    if (!st.isFile()) return { error: `${target} is not a file.` };
+    if (st.size > MAX_DOCUMENT_BYTES) return { error: `${target} is ${st.size} bytes; ${tool} reads files up to ${MAX_DOCUMENT_BYTES} bytes.` };
+    // Read at most the limit + 1 byte: a file that grew past the limit after stat is refused too.
+    const buf = Buffer.alloc(Math.min(st.size, MAX_DOCUMENT_BYTES) + 1);
+    let n = 0;
+    for (;;) {
+      const { bytesRead } = await fh.read(buf, n, buf.length - n, n);
+      if (bytesRead === 0) break;
+      n += bytesRead;
+      if (n === buf.length) break;
+    }
+    if (n > MAX_DOCUMENT_BYTES) return { error: `${target} is larger than ${MAX_DOCUMENT_BYTES} bytes; ${tool} reads files up to that size.` };
+    return { target, data: buf.subarray(0, n) };
+  } finally {
+    await fh.close();
+  }
 }
 
 const inspectFileTool = defineTool({

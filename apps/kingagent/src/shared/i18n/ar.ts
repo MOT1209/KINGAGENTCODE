@@ -1043,4 +1043,5 @@ export const ar: Record<keyof typeof en, string> = {
   "agents.event.error": "خطأ",
   "settings.agents.context": "السياق لكل وكيل (بالأحرف)",
   "settings.agents.context.hint": "1,000–400,000. تُقصّ التعليمات المسلَّمة لكل وكيل إلى هذا الحجم (ويُبلَّغ الوكيل بالقص).",
+  "main.exec.notFound": "لم يُعثر على «{command}» في PATH. ثبّته أو أدخل مساره الكامل. (لا تُشغَّل البرامج الموجودة داخل مجلد المشروع بالاسم.)",
 };

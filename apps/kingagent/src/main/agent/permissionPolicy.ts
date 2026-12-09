@@ -179,10 +179,24 @@ function tokens(segment: string): string[] {
 /** Flags that write a file, run a program or delete; they make any command "normal". */
 const UNSAFE_FLAG = /^-{1,2}(o|out|output|outfile|outputfile|delete|exec|execdir|ok|fprint|fls|remove|force|pre|ext-diff|textconv|upload-pack|receive-pack)(?![a-z])/i;
 
+/**
+ * PowerShell provider paths reach outside the workspace whatever the path looks like:
+ * `FileSystem::C:\…`, `Microsoft.PowerShell.Core\FileSystem::…`, and drives of other
+ * providers such as `HKCU:`, `HKLM:`, `Env:`, `Cert:`, `Variable:`, `Function:`, `WSMan:`
+ * (a single letter before ":" is an ordinary drive, refused separately).
+ */
+const PROVIDER_PATH = /::|^[A-Za-z][A-Za-z0-9_.-]+:/;
+
 /** An argument a read-only command may take: a safe flag, or a plain path inside the workspace that is not a credential file. */
 function safeArg(arg: string, isInside?: (arg: string) => boolean): boolean {
   if (!arg) return true;
-  if (/^-/.test(arg)) return !UNSAFE_FLAG.test(arg);
+  if (/^-/.test(arg)) {
+    if (UNSAFE_FLAG.test(arg)) return false;
+    // PowerShell's "-Path:value" form carries a path in the flag itself.
+    const colon = arg.indexOf(":");
+    return colon < 0 || safeArg(arg.slice(colon + 1), isInside);
+  }
+  if (PROVIDER_PATH.test(arg)) return false;
   if (/[*?[\]]/.test(arg)) return false; // a wildcard can match credential files
   if (/^[a-z]:/i.test(arg) || arg.startsWith("/") || arg.startsWith("\\") || arg.startsWith("~")) return false;
   if (arg.split(/[\\/]/).includes("..")) return false;
@@ -204,7 +218,13 @@ function segmentClass(segment: string, isInside?: (arg: string) => boolean): Com
     if (!GIT_READ.has((args[0] ?? "").toLowerCase())) return "normal";
     return args.slice(1).every((a) => safeArg(a, isInside) || (!/^-/.test(a) && /^[\w./:@^~-]+$/.test(a) && !a.includes(".."))) ? "inspect" : "normal";
   }
-  if (SEARCH_PROGRAMS.has(name)) return args.every((a) => /^-/.test(a) ? !UNSAFE_FLAG.test(a) : !/^[a-z]:|^[\\/~]/i.test(a) && !a.split(/[\\/]/).includes("..")) ? "inspect" : "normal";
+  if (SEARCH_PROGRAMS.has(name)) {
+    const ok = (a: string): boolean =>
+      /^-/.test(a)
+        ? !UNSAFE_FLAG.test(a) && (a.indexOf(":") < 0 || ok(a.slice(a.indexOf(":") + 1)))
+        : !/^[a-z]:|^[\\/~]/i.test(a) && !PROVIDER_PATH.test(a) && !a.split(/[\\/]/).includes("..");
+    return args.every(ok) ? "inspect" : "normal";
+  }
   if (!READ_ONLY_PROGRAMS.has(name)) return "normal";
   return args.every((a) => safeArg(a, isInside)) ? "read-only" : "normal";
 }

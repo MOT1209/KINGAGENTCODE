@@ -1045,4 +1045,5 @@ export const de: Record<keyof typeof en, string> = {
   "agents.event.error": "Fehler",
   "settings.agents.context": "Kontext pro Agent (Zeichen)",
   "settings.agents.context.hint": "1.000–400.000. Die an einen Agenten übergebenen Anweisungen werden auf diese Größe gekürzt (der Agent wird über die Kürzung informiert).",
+  "main.exec.notFound": "„{command}“ wurde im PATH nicht gefunden. Installiere es oder gib den vollständigen Pfad an. (Programme im Projektordner werden nie per Name gestartet.)",
 };

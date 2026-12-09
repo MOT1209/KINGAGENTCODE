@@ -4,6 +4,7 @@ import spawn from "cross-spawn";
 import { createTwoFilesPatch } from "diff";
 import type { ProviderConfig } from "../../../shared/types";
 import { tm } from "../../i18n";
+import { safeCommand, taskkillPath } from "../../exeResolve";
 import { ProviderError, type ExternalApproval, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
 /**
@@ -244,7 +245,7 @@ export class AcpAgentSession implements ProviderSession {
     this.peer?.failAll(new ProviderError(tm("main.acp.stopped")));
     const pid = this.child?.pid;
     if (pid) {
-      if (process.platform === "win32") execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
+      if (process.platform === "win32") execFile(taskkillPath(), ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
       else this.child?.kill("SIGKILL");
     }
     this.child = null;
@@ -261,7 +262,10 @@ export class AcpAgentSession implements ProviderSession {
     if (this.peer && this.sessionId) return false;
     const command = (this.cfg.command ?? "").trim();
     if (!command) throw new ProviderError(tm("main.acp.noCommand", { label: this.cfg.label }));
-    const child = spawn(command, this.cfg.args ?? [], { cwd, env: process.env, windowsHide: true }) as unknown as ChildProcessWithoutNullStreams;
+    // Resolved through PATH only: cross-spawn would look in the project folder first on Windows.
+    const exe = safeCommand(command);
+    if (!exe) throw new ProviderError(tm("main.exec.notFound", { command }));
+    const child = spawn(exe, this.cfg.args ?? [], { cwd, env: process.env, windowsHide: true }) as unknown as ChildProcessWithoutNullStreams;
     this.child = child;
     this.stderr = "";
     const peer = new JsonRpcPeer(

@@ -11,6 +11,10 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **Agents tab:** hierarchy tree, agent cards, activity timeline, detail view, and Pause / Resume / Cancel / Cancel all / Retry / Report. Settings → Agents has validated, persisted options. All text in English, Arabic and German.
 - Details, limits and what is not done: [docs/MULTI_AGENT.md](docs/MULTI_AGENT.md).
 
+### Security
+- **Programs are never started from the project folder on Windows.** Windows looks for a program named without a path in the working directory before PATH, and KingAgent starts git, PowerShell, MCP servers and CLI agents in the project folder: a `git.exe`, `powershell.exe` or `npx.cmd` committed to a repository could run just by opening it. git, MCP server commands, ACP agents and the Claude Code CLI are now resolved through PATH only (`src/main/exeResolve.ts`); PowerShell and taskkill come from the Windows system folder.
+- **Auto mode no longer reads outside the project through PowerShell provider paths.** `Get-Content FileSystem::C:\…`, `HKCU:\…`, `Cert:\…`, `Env:…` and `-Path:value` forms were classified as read-only workspace reads and ran without approval. They now need approval like any other command.
+
 ## [0.3.3] — 2026-12-08
 
 ### Added

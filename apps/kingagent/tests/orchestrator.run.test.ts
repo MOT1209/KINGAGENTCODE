@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,6 +9,9 @@ import type { ChildSpec } from "../src/main/agent/manager";
 import type { DelegationHost } from "../src/main/agent/tools";
 import type { SessionMode, Settings } from "../src/shared/types";
 import { removeTempDir, waitFor } from "./helpers/testEnv";
+
+// Real git worktrees/merges: on Windows with antivirus one test can exceed the 20 s suite default (Gate 4O).
+vi.setConfig({ testTimeout: 90_000 });
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
 
@@ -59,6 +62,13 @@ const dirs: string[] = [];
 afterEach(async () => {
   for (const d of dirs.splice(0)) await removeTempDir(d);
 });
+
+/** Integration removes the agent worktree in the background; wait for it so cleanup does not race git (EPERM on Windows). */
+async function worktreesRemoved(root: string) {
+  const base = path.join(root, "wt");
+  const count = () => (fs.existsSync(base) ? fs.readdirSync(base).flatMap((r) => fs.readdirSync(path.join(base, r))).length : 0);
+  await vi.waitFor(() => expect(count()).toBe(0), { timeout: 60_000 });
+}
 
 function setup(over: Record<string, unknown> = {}, mode: SessionMode = "acceptEdits", withIntegration = false) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "ka-orc-"));
@@ -284,6 +294,7 @@ describe("Orchestrator", { timeout: 60_000 }, () => { // real git worktrees per 
     expect(s2.content).toMatch(/at most 1 subagents/i);
     release();
     await t.wait(h);
+    await t.wait(ph);
   });
 
   it("refuses duplicate tasks and bad input with readable errors", async () => {
@@ -564,6 +575,7 @@ describe("Orchestrator", { timeout: 60_000 }, () => { // real git worktrees per 
       expect(rep.status.passed).toEqual([]);
       const run = t.orc.runFor("main")!;
       expect(run.graph.require(run.agents.get(a.json!.agentId)!.taskId).verification).toBe("unverified");
+      await worktreesRemoved(t.root);
     });
 
     it("a failing check blocks the merge and the report says FAILED and what the user must do", async () => {

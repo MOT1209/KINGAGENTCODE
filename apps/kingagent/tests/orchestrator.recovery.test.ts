@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -9,6 +9,8 @@ import type { ChildSpec } from "../src/main/agent/manager";
 import type { DelegationHost } from "../src/main/agent/tools";
 import type { SessionMode } from "../src/shared/types";
 import { removeTempDir, waitFor } from "./helpers/testEnv";
+// Real git worktrees/merges: on Windows with antivirus one test can exceed the 20 s suite default (Gate 4O).
+vi.setConfig({ testTimeout: 90_000 });
 
 const git = (cwd: string, ...a: string[]) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...a], { cwd, encoding: "utf8" });
 
@@ -351,6 +353,7 @@ describe("dashboard data and controls", () => {
 });
 
 import { clampContext } from "../src/main/orchestrator/orchestrator";
+
 describe("context limit", () => {
   it("cuts oversized text to the limit and says so", () => {
     expect(clampContext("short", 100)).toBe("short");

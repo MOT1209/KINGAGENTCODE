@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   AgentStatus,
   ExecutionMode,
@@ -458,6 +458,8 @@ export function ActivityPanel(props: {
   onRefreshGit: () => void;
   onStop: () => void;
   onClose?: () => void;
+  /** Live summary of delegated agents (rendered only while a run has helper agents). */
+  agents?: ReactNode;
 }) {
   const { t, num, time } = useT();
   const tools = (props.session?.transcript ?? []).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool");
@@ -521,6 +523,7 @@ export function ActivityPanel(props: {
             </div>
           </div>
         </div>
+        {props.agents}
         <div className="section">
           <div className="row mb-6">
             <h4 className="m-0">{t("activity.changedFiles")}</h4>

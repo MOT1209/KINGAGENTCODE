@@ -30,7 +30,7 @@ import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView } from "./views";
-import { AgentsDashboard } from "./agents";
+import { AgentsActivity, AgentsDashboard, agentCounts, useAgentRun } from "./agents";
 
 // Loaded on first use: the terminal brings xterm.js, and Settings the provider
 // catalog and MCP screens. Neither is needed to show the first window.
@@ -90,6 +90,7 @@ export function App() {
   const [activeTab, setActiveTab] = useState("chat");
   const [sessions, setSessions] = useState<SessionMeta[]>([]);
   const [session, setSession] = useState<SessionRecord | null>(null);
+  const agentRun = useAgentRun(session?.id ?? null);
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<AgentStatus>("idle");
   const [usage, setUsage] = useState({ input: 0, output: 0 });
@@ -422,9 +423,18 @@ export function App() {
   };
 
   if (!settings) return null;
+
   const lang = resolveLang(preview?.language ?? settings.language, info?.systemLocale ?? navigator.language);
   const fontScale = preview?.fontScale ?? settings.fontScale;
   const { t } = makeI18n(lang);
+  // Activity-bar badge: running agents, highlighted while any waits for the user's approval.
+  const counts = agentCounts(agentRun);
+  const agentBadge =
+    counts.live > 0 ? (
+      <span className={`badge ${counts.waiting ? "warn" : ""}`} role="status" aria-label={t("agents.activity.badge", { live: counts.live, waiting: counts.waiting })}>
+        {counts.waiting || counts.live}
+      </span>
+    ) : null;
   tabTitleAll.current = t("tabs.allChanges");
   const stateWord = (state: string | undefined) => t(`common.status.${state ?? "off"}` as MessageKey);
   const provider = settings.providers.find((p) => p.id === settings.activeProviderId);
@@ -726,6 +736,7 @@ export function App() {
             onClick={() => openTab({ id: "agents", kind: "agents", title: t("tabs.agents") })}
           >
             <Icon name="cpu" size={20} />
+            {agentBadge}
           </button>
           <span className="spacer" />
           <button title={t("side.settings")} aria-label={t("side.settings")} onClick={() => setDialog("settings")}>
@@ -859,6 +870,7 @@ export function App() {
           onOpenDiff={(p) => void openDiff(p)}
           onRefreshGit={() => void refreshGit()}
           onStop={() => session && void king.sessions.cancel(session.id)}
+          agents={<AgentsActivity run={agentRun} onOpen={() => openTab({ id: "agents", kind: "agents", title: t("tabs.agents") })} />}
         />
         )}
       </div>

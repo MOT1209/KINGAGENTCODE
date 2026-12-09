@@ -1020,6 +1020,8 @@ export const en = {
   "agents.cancel": "Cancel",
   "agents.retry": "Retry",
   "agents.loading": "Loading…",
+  "agents.activity.open": "Open dashboard",
+  "agents.activity.badge": "{live} active, {waiting} waiting for your approval",
   "agents.empty": "(nothing)",
   "agents.event.run-started": "Run started",
   "agents.event.agent-created": "Agent created",

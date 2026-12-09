@@ -1022,6 +1022,8 @@ export const ar: Record<keyof typeof en, string> = {
   "agents.cancel": "إلغاء",
   "agents.retry": "إعادة المحاولة",
   "agents.loading": "جارٍ التحميل…",
+  "agents.activity.open": "فتح لوحة الوكلاء",
+  "agents.activity.badge": "{live} نشط، {waiting} بانتظار موافقتك",
   "agents.empty": "(لا شيء)",
   "agents.event.run-started": "بدأ التشغيل",
   "agents.event.agent-created": "أُنشئ وكيل",

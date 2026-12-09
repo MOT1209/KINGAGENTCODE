@@ -1024,6 +1024,8 @@ export const de: Record<keyof typeof en, string> = {
   "agents.cancel": "Abbrechen",
   "agents.retry": "Wiederholen",
   "agents.loading": "Wird geladen…",
+  "agents.activity.open": "Dashboard öffnen",
+  "agents.activity.badge": "{live} aktiv, {waiting} warten auf deine Freigabe",
   "agents.empty": "(nichts)",
   "agents.event.run-started": "Lauf gestartet",
   "agents.event.agent-created": "Agent erstellt",

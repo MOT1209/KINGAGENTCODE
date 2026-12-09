@@ -7,6 +7,7 @@
  * (pdf.js only runs it in a browser sandbox with scripting enabled, which is not used here).
  */
 import { parseRange, type DocSection, type DocumentContent } from "./document";
+import { fixArabicOrder, joinItems, stripUnmappedGlyphs, type PositionedItem } from "./pdfText";
 
 type PdfJs = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
 
@@ -22,25 +23,6 @@ export const MIN_PAGE_CHARS = 1;
 export const MAX_PAGES_PER_CALL = 100;
 
 export class PdfPasswordError extends Error {}
-
-interface TextItemLike {
-  str?: string;
-  hasEOL?: boolean;
-}
-
-function pageText(items: TextItemLike[]): string {
-  let s = "";
-  for (const it of items) {
-    if (typeof it.str !== "string") continue;
-    s += it.str;
-    if (it.hasEOL) s += "\n";
-    else if (it.str && !s.endsWith(" ")) s += " ";
-  }
-  return s
-    .replace(/[ \t]+\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
-}
 
 const INFO_KEYS: Record<string, string> = {
   Title: "title",
@@ -127,11 +109,17 @@ export async function readPdf(data: Uint8Array, opts: { pages?: string; password
 
     const sections: DocSection[] = [];
     const noText: number[] = [];
+    const unmapped: number[] = [];
+    const reordered: number[] = [];
     let annotations = 0;
     for (const n of wanted) {
       const page = await doc.getPage(n);
       const content = await page.getTextContent();
-      const text = pageText(content.items as TextItemLike[]);
+      const stripped = stripUnmappedGlyphs(joinItems(content.items as PositionedItem[]));
+      const ordered = fixArabicOrder(stripped.text);
+      const text = ordered.text;
+      if (stripped.removed) unmapped.push(n);
+      if (ordered.fixed) reordered.push(n);
       const annots = await page.getAnnotations().catch(() => []);
       const notes = annots
         .filter((a: { subtype?: string; contentsObj?: { str?: string } }) => a.subtype !== "Link" && a.subtype !== "Widget" && a.contentsObj?.str)
@@ -149,6 +137,8 @@ export async function readPdf(data: Uint8Array, opts: { pages?: string; password
         `${all ? "None of the pages read have" : `Pages ${noText.join(", ")} have`} a usable text layer: ${all ? "this looks like a scanned or image-only PDF" : "they are probably scanned or image-only"}. OCR is not available in this build, so their content cannot be read.`,
       );
     } else metadata.searchable = "yes";
+    if (unmapped.length) warnings.push(`Pages ${unmapped.join(", ")}: some glyphs have no Unicode mapping in the PDF's fonts; those characters were removed, so words may be missing there.`);
+    if (reordered.length) warnings.push(`Pages ${reordered.join(", ")}: Arabic text was stored in visual order and was put back into reading order; check punctuation and mixed Arabic/Latin lines.`);
     warnings.push("Text order follows the PDF's content stream; multi-column layouts and tables may read out of order. Images are not included.");
     return { format: "pdf", total, unit: "page", metadata, sections, warnings };
   } finally {

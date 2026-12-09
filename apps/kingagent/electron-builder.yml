@@ -13,6 +13,9 @@ files:
   - out/**
   - package.json
   - "!**/*.map"
+  # @napi-rs/canvas is an optional pdf.js dependency used only to render pages; KingAgent
+  # extracts text only (verified without it). Excluding it saves ~38 MB of native binaries.
+  - "!node_modules/@napi-rs/**"
 extraResources:
   - from: ../../LICENSE
     to: licenses/KINGAGENT-LICENSE.txt

@@ -11,7 +11,7 @@ State of **this build** (Gate 4O, step 4). "Yes" means a tool implements it and 
 | RTF | signature | encoding, lines | Raw markup only | No | As raw text | No |
 | PNG, JPEG, GIF, WEBP, BMP | signature | width, height | No (no image input to models yet) | No | No | Header only |
 | TIFF, ICO | signature | — | No | No | No | Signature only |
-| PDF | signature | version, encrypted, linearized, `%%EOF` present | **Yes — `read_document`** (Latin scripts verified on real files; **Arabic/RTL text unreliable**): text per page, metadata, outline, annotation text; page ranges; scanned pages reported (no OCR); password-protected not readable | No | No | Header/trailer only |
+| PDF | signature | version, encrypted, linearized, `%%EOF` present | **Yes — `read_document`** (verified on real German and Arabic PDFs; visually stored Arabic is reordered, unmapped glyphs removed with a warning): text per page, metadata, outline, annotation text; page ranges; scanned pages reported (no OCR); password-protected not readable | No | No | Header/trailer only |
 | DOCX, XLSX, PPTX, ODT, ODS, ODP | ZIP signature + extension | ZIP entry count | **Yes — `read_document`**: DOCX headings/lists/tables/headers/comments/footnotes; XLSX cells with formulas and saved values per sheet/row range; PPTX slide text, tables, notes; ODF basic. No images/charts | No | No | Container only |
 | DOC, XLS, PPT (legacy) | OLE2 signature + extension | — | Out of scope | No | No | No |
 | ZIP, JAR, APK, VSIX | signature | entry count, ZIP64 | **Listing — `list_archive`**: names, sizes, flags path traversal and compression ratio > 200:1 | No | Never modified | Central directory |

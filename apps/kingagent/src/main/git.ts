@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process";
+import { gitExecutable } from "./exeResolve";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -40,7 +41,8 @@ export function runGit(cwd: string, args: string[], opts: RunGitOptions | number
   const hookArgs = hooks ? [] : ["-c", `core.hooksPath=${NO_HOOKS_DIR}`];
   return new Promise((resolve) => {
     execFile(
-      "git",
+      // Resolved through PATH only: a git.exe inside the project must never run (see exeResolve.ts).
+      gitExecutable(),
       [...SAFE_GIT_CONFIG, ...hookArgs, ...args],
       { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs },
       (err, stdout, stderr) => {

@@ -8,6 +8,7 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import type { McpServerConfig, McpServerStatus, McpToolInfo, McpTransport, PermissionMode, Settings } from "../../shared/types";
 import { checkMcpUrl } from "../../shared/mcpRemote";
 import { scrubbedEnv } from "../childEnv";
+import { safeCommand } from "../exeResolve";
 import { tm } from "../i18n";
 import { KingOAuthProvider, hasStoredTokens, startLoopback, type LoopbackListener, type OAuthStore, type StaticOAuthClient } from "./oauth";
 
@@ -207,8 +208,17 @@ export class McpManager {
     // Inherited AI-provider credentials are removed; values configured for this server are added back.
     const env = scrubbedEnv();
     Object.assign(env, launch.env);
+    // The server starts in the project folder; on Windows a bare name ("npx") would be looked
+    // up there first, so it is resolved through PATH only (see exeResolve.ts).
+    const command = safeCommand(launch.command, { env });
+    if (!command) {
+      conn.state = "error";
+      conn.error = tm("main.exec.notFound", { command: launch.command });
+      this.emit();
+      return;
+    }
     const transport = new StdioClientTransport({
-      command: launch.command,
+      command,
       args: launch.args,
       env,
       cwd: this.cwd,

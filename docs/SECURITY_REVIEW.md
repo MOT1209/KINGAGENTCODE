@@ -149,3 +149,10 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 |---|---|
 | Packaged app accepted `--inspect` and `--remote-debugging-port`, exposing the main process / UI to other programs of the same user. | **Fixed.** Fuses `EnableNodeCliInspectArguments` and `EnableNodeOptionsEnvironmentVariable` off, `EnableCookieEncryption` on (`electron-builder.yml`, read back with `@electron/fuses` from a packaged build). `src/main/debugGuard.ts` makes a packaged build exit before any window when started with remote-debugging or inspect switches; verified on a packaged Linux build (exit 1 with both switches, normal start without). `KINGAGENT_DEVTOOLS=1` keeps them for support. Tests: `hardening.test.ts`. |
 | `RunAsNode` fuse on. | **Accepted.** Needed for the bundled REA server. The executable can serve as a Node runtime for code the user's own account runs anyway; it gives no access to a running KingAgent or its DPAPI-protected secrets. |
+
+## 14. Windows command execution (2026-12-09)
+
+| Finding | Severity | Status |
+|---|---|---|
+| Programs named without a path (git, powershell.exe, MCP `npx`, ACP agents, `claude` through cmd.exe) were looked up in the project folder before PATH, because Windows and `cross-spawn`/`which` search the working directory first. A planted `git.exe` ran on opening the project (the Git panel reads the status). | High | **Fixed.** `exeResolve.ts` resolves names through absolute PATH entries only and returns absolute paths; PowerShell and taskkill come from `%SystemRoot%\System32`; a missing program is an error, never a fallback to the bare name. Tests: `windowsExec.test.ts`, including a Windows-only test that plants real executables as `git.exe` and `powershell.exe`. |
+| PowerShell provider paths (`FileSystem::`, `HKCU:`, `Cert:`, `Env:`, `Variable:`, `-Path:value`) passed the read-only classifier, so Auto mode could read files anywhere and registry/certificate data without approval. | High | **Fixed.** Provider-qualified and provider-drive arguments make a command `normal` (approval needed). Tests: `windowsExec.test.ts`. A parser-based classifier (PowerShell AST) is planned. |

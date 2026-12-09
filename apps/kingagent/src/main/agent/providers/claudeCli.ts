@@ -2,6 +2,7 @@ import { spawn, execFile } from "node:child_process";
 import type { ProviderConfig, SessionMode } from "../../../shared/types";
 import { tm } from "../../i18n";
 import { isSafeCliPath } from "../../settings";
+import { safeCommand, taskkillPath } from "../../exeResolve";
 import { ProviderError, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
 
 interface CliState {
@@ -111,7 +112,11 @@ export class ClaudeCliSession implements ProviderSession {
 
   runTurn({ system, signal, cwd, cb, mode }: TurnArgs): Promise<TurnResult> {
     if (this.cfg.cliPath && !isSafeCliPath(this.cfg.cliPath)) throw new ProviderError(tm("main.provider.cliBadPath"));
-    const exe = cliCommand(this.cfg.cliPath || "claude", process.platform === "win32");
+    // cmd.exe would look for a bare "claude" in the project folder first: resolve it through PATH.
+    const located = safeCommand(this.cfg.cliPath || "claude");
+    if (!located) throw new ProviderError(tm("main.exec.notFound", { command: this.cfg.cliPath || "claude" }));
+    if (!isSafeCliPath(located)) throw new ProviderError(tm("main.provider.cliBadPath"));
+    const exe = cliCommand(located, process.platform === "win32");
     const args = ["-p", "--output-format", "stream-json", "--verbose"];
     const configured = this.cfg.cliPermissionMode;
     if (configured !== undefined && !CLI_MODES.has(configured)) throw new ProviderError(tm("main.provider.cliBadPath"));
@@ -137,7 +142,7 @@ export class ClaudeCliSession implements ProviderSession {
       let final: { isError: boolean; text: string } | undefined;
       const onAbort = () => {
         if (process.platform === "win32" && child.pid) {
-          execFile("taskkill", ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {});
+          execFile(taskkillPath(), ["/pid", String(child.pid), "/T", "/F"], { windowsHide: true }, () => {});
         } else child.kill("SIGKILL");
       };
       signal.addEventListener("abort", onAbort, { once: true });

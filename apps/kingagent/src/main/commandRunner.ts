@@ -1,6 +1,7 @@
 import { spawn, execFile } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
 import { scrubbedEnv } from "./childEnv";
+import { taskkillPath, windowsPowerShell } from "./exeResolve";
 
 export interface CommandResult {
   exitCode: number | null;
@@ -17,7 +18,7 @@ export const MAX_TIMEOUT_MS = 600_000;
 function killTree(pid: number | undefined): void {
   if (!pid) return;
   if (process.platform === "win32") {
-    execFile("taskkill", ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
+    execFile(taskkillPath(), ["/pid", String(pid), "/T", "/F"], { windowsHide: true }, () => {});
   } else {
     try {
       process.kill(-pid, "SIGKILL");
@@ -51,7 +52,8 @@ export function runShellCommand(
   // AI-provider credentials are not passed to agent commands (see childEnv.ts).
   const env = scrubbedEnv();
   const child = isWin
-    ? spawn("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command], {
+    ? // Full path: a bare "powershell.exe" would be looked up in the project folder first.
+      spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command], {
         cwd,
         windowsHide: true,
         env,

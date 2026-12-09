@@ -1,6 +1,7 @@
 import { createRequire } from "node:module";
 import type { IPty } from "@lydell/node-pty";
 import { tm } from "./i18n";
+import { windowsPowerShell } from "./exeResolve";
 
 type PtyModule = typeof import("@lydell/node-pty");
 
@@ -17,7 +18,7 @@ function loadPty(): PtyModule | null {
 }
 
 function defaultShell(): string {
-  if (process.platform === "win32") return "powershell.exe";
+  if (process.platform === "win32") return windowsPowerShell();
   return process.env.SHELL || "/bin/bash";
 }
 

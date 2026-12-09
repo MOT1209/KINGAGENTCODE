@@ -93,6 +93,7 @@ export const en = {
 
   /* ---------- center tabs ---------- */
   "tabs.agent": "Agent",
+  "tabs.list": "Open tabs",
   "tabs.allChanges": "Δ All changes",
   "tabs.toolError": " · tool reported an error",
 

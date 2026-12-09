@@ -12,6 +12,7 @@ import {
 import { errorText } from "./api";
 import { Icon } from "./brand";
 import { useT, type I18n } from "./i18n";
+import { pressable } from "./layout";
 
 const RENDER_CAP = 300;
 
@@ -30,7 +31,7 @@ function ModelRow({ m, selected, onSelect }: { m: FreeLlmModel; selected: boolea
   const i = useT();
   const { t } = i;
   return (
-    <div className={`list-item model-row ${selected ? "active" : ""}`} onClick={onSelect} title={m.description}>
+    <div className={`list-item model-row ${selected ? "active" : ""}`} {...pressable(onSelect)} title={m.description}>
       <div className="grow minw-0">
         <div className="model-id truncate" title={m.id}>
           {m.id}
@@ -164,7 +165,7 @@ export function ModelSelector({
       </div>
       <div className="route-grid mb-12">
         {routes.map((r) => (
-          <div key={r.id} className={`list-item model-row ${value === r.id ? "active" : ""}`} onClick={() => onSelect({ id: r.id })} title={r.description}>
+          <div key={r.id} className={`list-item model-row ${value === r.id ? "active" : ""}`} {...pressable(() => onSelect({ id: r.id }))} title={r.description}>
             <div className="grow minw-0">
               <div className="mono fs-sm">
                 {r.id}

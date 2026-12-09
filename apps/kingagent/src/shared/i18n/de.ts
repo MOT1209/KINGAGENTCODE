@@ -95,6 +95,7 @@ export const de: Record<keyof typeof en, string> = {
 
   /* ---------- center tabs ---------- */
   "tabs.agent": "Agent",
+  "tabs.list": "Geöffnete Tabs",
   "tabs.allChanges": "Δ Alle Änderungen",
   "tabs.toolError": " · Tool meldete einen Fehler",
 

@@ -95,6 +95,7 @@ export const ar: Record<keyof typeof en, string> = {
 
   /* ---------- center tabs ---------- */
   "tabs.agent": "الوكيل",
+  "tabs.list": "التبويبات المفتوحة",
   "tabs.allChanges": "Δ كل التغييرات",
   "tabs.toolError": " · أبلغت الأداة عن خطأ",
 

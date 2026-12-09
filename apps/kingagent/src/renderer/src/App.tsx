@@ -36,7 +36,7 @@ import { AgentsActivity, AgentsDashboard, agentCounts, useAgentRun } from "./age
 // catalog and MCP screens. Neither is needed to show the first window.
 const SettingsDialog = lazy(() => import("./settings").then((m) => ({ default: m.SettingsDialog })));
 const TerminalPanel = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalPanel })));
-import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery } from "./layout";
+import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery, pressable } from "./layout";
 
 type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs";
 type CenterTab =
@@ -381,6 +381,20 @@ export function App() {
     if (!narrow) setRightOverlay(false);
   }, [narrow]);
   const rightShown = narrow ? rightOverlay : layout.rightOpen;
+  // On small windows the side and activity panels are overlays: Escape closes them (after any
+  // popover, which handles Escape first and stops it; never while a dialog or approval is open).
+  const overlayOpen = (compact && side !== null) || (narrow && rightOverlay);
+  const modalOpen = dialog !== null || approvals.length > 0;
+  useEffect(() => {
+    if (!overlayOpen || modalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      setSide((v) => (compact ? null : v));
+      setRightOverlay(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [overlayOpen, modalOpen, compact]);
   const toggleRight = () => (narrow ? setRightOverlay((o) => !o) : setLayout({ rightOpen: !layout.rightOpen }));
   const toggleSide = () => setSide((s) => (s ? null : "explorer"));
 
@@ -758,9 +772,9 @@ export function App() {
           />
         )}
         <main className="center">
-          <div className="tabs">
+          <div className="tabs" role="tablist" aria-label={t("tabs.list")}>
             {tabs.map((tb) => (
-              <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} onClick={() => setActiveTab(tb.id)}>
+              <div key={tb.id} className={`tab ${tb.id === tab.id ? "active" : ""}`} {...pressable(() => setActiveTab(tb.id))} role="tab" aria-selected={tb.id === tab.id}>
                 <Icon name={tb.kind === "chat" ? "chat" : tb.kind === "diff" ? "diff" : tb.kind === "result" ? "rea" : tb.kind === "agents" ? "cpu" : "file"} size={14} />
                 <span className="label" dir="auto">{tb.kind === "chat" ? (session ? sessionTitle(session.title, t) : t("tabs.agent")) : tb.kind === "agents" ? t("tabs.agents") : tb.title}</span>
                 {tb.kind !== "chat" && (

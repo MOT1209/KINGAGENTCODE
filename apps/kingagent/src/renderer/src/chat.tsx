@@ -16,7 +16,7 @@ import { EXECUTION_MODES, isModeShortcut } from "../../shared/modes";
 import { stateDot } from "./mcp";
 import { ModeSelector } from "./modeSelector";
 import { Icon, LogoMark } from "./brand";
-import { useDismiss } from "./layout";
+import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
 import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
@@ -539,7 +539,7 @@ export function ActivityPanel(props: {
           ) : (
             <>
               {props.git.files.slice(0, 40).map((f) => (
-                <div key={f.path} className="tree-row" onClick={() => props.onOpenDiff(f.path)} title={t("activity.reviewDiff")}>
+                <div key={f.path} className="tree-row" {...pressable(() => props.onOpenDiff(f.path))} title={t("activity.reviewDiff")}>
                   <span className={`git-badge ${f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}`}>
                     {f.index === "?" ? "U" : (f.worktree.trim() || f.index).trim()}
                   </span>

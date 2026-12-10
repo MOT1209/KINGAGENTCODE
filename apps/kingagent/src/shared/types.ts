@@ -114,7 +114,51 @@ export interface McpServerConfig {
   startupTimeoutMs: number;
 }
 
+/** Remote control from a phone or browser (docs/REMOTE_CONTROL_PLAN.md). Off by default. */
+export interface RemoteSettings {
+  enabled: boolean;
+  /** local: this computer only (127.0.0.1); tailscale: 127.0.0.1 behind `tailscale serve`; lan: the home network. */
+  route: "local" | "tailscale" | "lan";
+  port: number;
+  /** Names a browser may use to reach the server (tailnet name, LAN address). */
+  hostNames: string[];
+}
+
+/** A paired phone or browser, as the desktop sees it. */
+export interface RemoteDeviceView {
+  id: string;
+  name: string;
+  scopes: Array<"sessions:read" | "chat:send" | "approvals:respond" | "mode:auto">;
+  createdAt: string;
+  lastSeenAt: string;
+  connected: boolean;
+}
+
+/** A device asking to pair: the desktop shows the code and Allow / Deny. */
+export interface RemotePairRequest {
+  id: string;
+  deviceName: string;
+  code: string;
+  from: string;
+  at: string;
+}
+
+export interface RemoteStatus {
+  enabled: boolean;
+  running: boolean;
+  route: RemoteSettings["route"];
+  port: number;
+  /** Addresses a device can open. */
+  urls: string[];
+  error: string | null;
+  devices: RemoteDeviceView[];
+  pending: RemotePairRequest[];
+  /** For tailscale: the command that publishes the server on the tailnet. */
+  serveCommand: string | null;
+}
+
 export interface Settings {
+  remote: RemoteSettings;
   theme: "dark" | "light";
   /** Interface language; "system" follows the OS locale. */
   language: "system" | "en" | "ar" | "de";

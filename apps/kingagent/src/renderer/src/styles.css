@@ -3334,3 +3334,77 @@ html[dir="rtl"] .picker-item-model {
 .context-ring.err .ring-fg {
   stroke: var(--err);
 }
+
+/* ---------- Settings → Phone & web ---------- */
+.remote-settings {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.remote-routes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+}
+.remote-routes .block,
+.remote-settings .block {
+  display: block;
+}
+.align-start {
+  align-items: flex-start;
+}
+.remote-status {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--panel-2);
+}
+.remote-status h4 {
+  margin: 8px 0 0;
+}
+.remote-cmd {
+  margin: 4px 0 0;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--panel-3);
+  user-select: all;
+}
+.remote-pair {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+}
+.remote-pair .qr {
+  flex: none;
+  border-radius: 8px;
+}
+.remote-link {
+  word-break: break-all;
+  user-select: all;
+}
+.remote-device {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--border);
+}
+.remote-scopes {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 4px 12px;
+}
+.remote-code-desktop {
+  margin: 8px 0;
+  font: 600 36px/1.2 var(--mono, monospace);
+  letter-spacing: 0.3em;
+  text-align: center;
+  color: var(--gold);
+}

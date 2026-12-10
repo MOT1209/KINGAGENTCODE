@@ -179,3 +179,18 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | A branch name is taken as a git option | Validated with `git check-ref-format --branch`, names starting with `-` refused, `--` before the name. |
 | `#` reads another project's conversation | Only sessions of the open project, never the session being sent to; ids validated; at most 3, 30,000 characters each, marked as data. |
 | `kingagent.json` scripts in a cloned project | Shown as "script" commands with their command line; choosing one only asks the agent to run it with `run_command`, which goes through the normal permission policy and approvals (the command is shown). Names validated, one line, ≤ 500 characters, file ≤ 64 KB read through the open file. |
+
+## 18. Remote control from a phone (Unreleased)
+
+| Risk | Handling |
+|---|---|
+| Anyone on the network reaches the agent | Off by default. The server binds 127.0.0.1 only; Tailscale publishes it to the user's own tailnet. No other bind address exists yet. |
+| A leaked or guessed pairing link | One-time 256-bit token, 5 minutes, single use; the phone then shows a 4-digit code that the user must allow on the computer (2 minutes). Five failed attempts per minute lock an address out (close 4029). |
+| A stolen device token | Only a SHA-256 hash is stored (`remote-devices.json`, mode 0600), compared in constant time; tokens expire after 30 idle days; Remove cuts the device off at once (open sockets are re-checked on every call). |
+| DNS rebinding / another web page talks to the server | WebSocket upgrades only on `/ws` with an allowed `Host` (127.0.0.1/localhost/[::1] plus the configured tailnet names) and a matching `Origin`; other hosts get 421. |
+| The phone calls any IPC handler | A fixed allowlist of 14 methods (conversations, send, stop, mode, plan, approvals, diff, file and command lists), each with a scope; settings, secrets, providers, MCP, Git, terminal and folders are not reachable. Session ids must belong to the project open on the computer. Auto mode needs the `mode:auto` scope. |
+| Approving dangerous actions from afar | `approvals:respond` is off for new devices; the desktop approval flow and policy stay the same. |
+| Floods | 60 calls per 10 s per connection, 20 MB message cap, 10 s to say hello. |
+| The phone page is served with the app | Only `remote.html`, its manifest, icons and hashed assets are served (no directory listing, no path traversal); strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. |
+| Accountability | Every call, pairing and refusal is appended to `logs/remote-audit.jsonl` (device, address, method; no message text). |
+

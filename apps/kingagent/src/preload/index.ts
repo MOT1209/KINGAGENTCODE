@@ -21,7 +21,7 @@ import type {
 import type { UpdateStatus } from "../shared/update";
 import type { AgentControl, AgentDashboard, AgentDetail } from "../shared/agents";
 import type { RegistrySearchResult } from "../shared/mcpRegistry";
-import type { RemoteInfo, TerminalProfileId, TerminalProfileInfo } from "../shared/types";
+import type { RemoteInfo, RemotePairRequest, RemoteStatus, TerminalProfileId, TerminalProfileInfo } from "../shared/types";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 import type { CustomCommand, SendPayload, SkillInfo } from "../shared/attachments";
@@ -39,6 +39,8 @@ interface EventMap {
   "menu:command": [string];
   "update:status": [UpdateStatus];
   "agents:changed": [];
+  "remote:changed": [];
+  "remote:pairRequest": [RemotePairRequest];
 }
 
 const api = {
@@ -103,6 +105,14 @@ const api = {
   },
   commands: {
     list: () => invoke<CustomCommand[]>("commands:list"),
+  },
+  remote: {
+    status: () => invoke<RemoteStatus>("remote:status"),
+    pairStart: () => invoke<{ link: string; expiresAt: string }>("remote:pairStart"),
+    pairDecide: (id: string, approved: boolean) => invoke<boolean>("remote:pairDecide", id, approved),
+    setScopes: (id: string, scopes: string[]) => invoke<boolean>("remote:setScopes", id, scopes),
+    revoke: (id: string) => invoke<boolean>("remote:revoke", id),
+    disconnectAll: () => invoke<void>("remote:disconnectAll"),
   },
   skills: {
     list: () => invoke<SkillInfo[]>("skills:list"),

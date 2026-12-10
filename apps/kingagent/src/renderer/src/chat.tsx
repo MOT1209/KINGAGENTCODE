@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type {
   AgentStatus,
   ExecutionMode,
@@ -20,6 +20,27 @@ import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
 import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
+import { ATTACH_LIMITS, isLongPaste, mentionAt, pastedName, slashAt, type CustomCommand, type SendPayload, type TranscriptAttachment } from "../../shared/attachments";
+import { king } from "./api";
+import {
+  AttachmentChips,
+  ImageViewer,
+  SuggestMenu,
+  allCommands,
+  builtinCommands,
+  commandPrompt,
+  hasAttachments,
+  imageSrc,
+  matchCommands,
+  menuKey,
+  parseSubmit,
+  prepareImage,
+  useFileSearch,
+  type BuiltinAction,
+  type DraftAttachments,
+  type MenuItem,
+  type SlashCommand,
+} from "./composer";
 
 export function toolSummary(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -97,6 +118,7 @@ function TranscriptView({ items }: { items: TranscriptItem[] }) {
           case "user":
             return (
               <div key={i} className="msg-user" dir="auto">
+                {item.attachments?.length ? <SentAttachments items={item.attachments} /> : null}
                 {item.text}
               </div>
             );
@@ -130,6 +152,38 @@ function TranscriptView({ items }: { items: TranscriptItem[] }) {
   );
 }
 
+/** Attachments of a sent message: image previews (open in the viewer), pasted texts and files. */
+function SentAttachments({ items }: { items: TranscriptAttachment[] }) {
+  const { t } = useT();
+  const [view, setView] = useState<number | null>(null);
+  const images = items.filter((a): a is Extract<TranscriptAttachment, { kind: "image" }> => a.kind === "image");
+  return (
+    <div className="attach-row sent">
+      {images.map((img, i) => (
+        <button key={`i${i}`} className="attach-thumb-btn" onClick={() => setView(i)} title={img.name} aria-label={t("composer.viewImage", { name: img.name })}>
+          <img src={img.preview} alt={img.name} />
+        </button>
+      ))}
+      {items.map((a, i) =>
+        a.kind === "text" ? (
+          <span key={`t${i}`} className="chip attach-chip">
+            <Icon name="doc" size={12} /> <span className="mono">{a.name}</span>
+          </span>
+        ) : a.kind === "file" ? (
+          <span key={`f${i}`} className={`chip attach-chip ${a.included ? "" : "warn"}`} title={a.note ?? a.path}>
+            <Icon name="file" size={12} />
+            <span className="mono truncate" dir="ltr">
+              {a.path}
+            </span>
+            {!a.included && <span className="faint">{t("composer.notIncluded")}</span>}
+          </span>
+        ) : null,
+      )}
+      {view !== null && <ImageViewer images={images.map((x) => ({ src: x.preview, name: x.name }))} start={view} onClose={() => setView(null)} />}
+    </div>
+  );
+}
+
 export interface ChatPanelProps {
   session: SessionRecord | null;
   running: boolean;
@@ -139,7 +193,11 @@ export interface ChatPanelProps {
   onPickProvider: (id: string) => void;
   permissions: ToolPermissions;
   onOpenSettings: (tab: "providers" | "permissions") => void;
-  onSend: (text: string) => void;
+  onSend: (payload: SendPayload) => void;
+  /** Toast for composer problems (an image that could not be read, a limit reached). */
+  onNotify: (text: string, error?: boolean) => void;
+  attachments: DraftAttachments;
+  setAttachments: (a: DraftAttachments) => void;
   onCancel: () => void;
   onSetMode: (mode: SessionMode) => void;
   /** Shift+Tab in the composer. */
@@ -180,11 +238,45 @@ export function ChatPanel(p: ChatPanelProps) {
   );
   const currentTool = [...taskTools].reverse().find((t) => t.status === "running");
 
+  const [customCommands, setCustomCommands] = useState<CustomCommand[]>([]);
+  const reloadCommands = useCallback(() => {
+    king.commands
+      .list()
+      .then(setCustomCommands)
+      .catch(() => setCustomCommands([]));
+  }, []);
+  useEffect(reloadCommands, [reloadCommands, p.session?.projectPath]);
+  const commands = useMemo(() => allCommands(builtinCommands(t), customCommands), [t, customCommands]);
+  const [modelMenuSignal, setModelMenuSignal] = useState(0);
+
+  const runAction = (a: BuiltinAction) => {
+    if (a.kind === "new") p.onNewSession();
+    else if (a.kind === "mode") p.onSetMode(a.mode);
+    else if (a.kind === "model") setModelMenuSignal((n) => n + 1);
+    else void king.app.openPath("commands").then(reloadCommands);
+  };
+
   const send = () => {
-    const text = p.draft.trim();
-    if (!text || p.running) return;
-    p.onSend(text);
+    if (p.running) return;
+    const draft = p.draft.trim();
+    const a = p.attachments;
+    if (!draft && !hasAttachments(a)) return;
+    const cmd = parseSubmit(draft, commands);
+    if (cmd?.command.action) {
+      runAction(cmd.command.action);
+      p.setDraft("");
+      return;
+    }
+    const text = cmd ? commandPrompt(cmd.command, cmd.args) : draft;
+    p.onSend({
+      text,
+      ...(cmd ? { display: draft } : {}),
+      ...(a.images.length ? { images: a.images } : {}),
+      ...(a.texts.length ? { texts: a.texts } : {}),
+      ...(a.files.length ? { files: a.files } : {}),
+    });
     p.setDraft("");
+    p.setAttachments({ images: [], texts: [], files: [] });
     stick.current = true;
   };
 
@@ -278,7 +370,7 @@ export function ChatPanel(p: ChatPanelProps) {
             </div>
           )}
           <div className="composer-box">
-            <Composer {...p} onSubmit={send} />
+            <Composer {...p} onSubmit={send} commands={commands} onAction={runAction} modelMenuSignal={modelMenuSignal} />
           </div>
           <div className="composer-foot faint">
             <span className="truncate">{t(`chat.modeDesc.${p.session.mode}`)}</span>
@@ -293,9 +385,23 @@ export function ChatPanel(p: ChatPanelProps) {
 
 /* ---------- composer ---------- */
 
-function Composer(p: ChatPanelProps & { onSubmit: () => void }) {
+type ComposerProps = ChatPanelProps & {
+  onSubmit: () => void;
+  commands: SlashCommand[];
+  onAction: (a: BuiltinAction) => void;
+  modelMenuSignal: number;
+};
+
+function Composer(p: ComposerProps) {
   const { t } = useT();
   const area = useRef<HTMLTextAreaElement>(null);
+  const [caret, setCaret] = useState(0);
+  const [active, setActive] = useState(0);
+  /** The menu trigger the user closed with Escape; it stays closed until the text changes. */
+  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [viewer, setViewer] = useState<number | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const plainPaste = useRef(false);
   // Grow with the text up to the CSS max-height, then scroll.
   useLayoutEffect(() => {
     const el = area.current;
@@ -304,38 +410,188 @@ function Composer(p: ChatPanelProps & { onSubmit: () => void }) {
     el.style.height = `${el.scrollHeight}px`;
   }, [p.draft]);
   const mode = p.session!.mode;
+  const a = p.attachments;
+
+  const slash = slashAt(p.draft, caret);
+  const mention = slash ? null : mentionAt(p.draft, caret);
+  const trigger = slash ? `/${slash.query}` : mention ? `@${mention.start}:${mention.query}` : null;
+  const menuOpen = trigger !== null && trigger !== dismissed;
+  const files = useFileSearch(menuOpen && mention ? mention.query : null, king.fs.findFiles);
+  const cmdMatches = useMemo(() => (slash ? matchCommands(p.commands, slash.query) : []), [slash?.query, p.commands]); // eslint-disable-line react-hooks/exhaustive-deps
+  const items: MenuItem[] = slash
+    ? cmdMatches.map((c) => ({
+        key: c.name,
+        label: `/${c.name}`,
+        detail: c.description,
+        icon: c.action ? "play" : "spark",
+        ...(c.source !== "builtin" ? { badge: t(c.source === "project" ? "composer.cmd.project" : "composer.cmd.user") } : {}),
+      }))
+    : files.map((f) => ({ key: f, label: f.slice(f.lastIndexOf("/") + 1), detail: f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "", icon: "file" }));
+  useEffect(() => setActive(0), [trigger]);
+
+  const setText = (text: string, at: number) => {
+    p.setDraft(text);
+    requestAnimationFrame(() => {
+      const el = area.current;
+      if (!el) return;
+      el.focus();
+      el.setSelectionRange(at, at);
+      setCaret(at);
+    });
+  };
+
+  const pick = (i: number) => {
+    if (slash) {
+      const c = cmdMatches[i];
+      if (!c) return;
+      if (c.action) {
+        p.onAction(c.action);
+        setText("", 0);
+      } else {
+        const rest = p.draft.slice(caret);
+        setText(`/${c.name} ${rest.trimStart()}`, c.name.length + 2);
+      }
+    } else if (mention) {
+      const f = files[i];
+      if (!f) return;
+      const before = p.draft.slice(0, mention.start);
+      const after = p.draft.slice(caret);
+      const insert = `@${f} `;
+      setText(before + insert + after.replace(/^\s+/, ""), before.length + insert.length);
+      if (!a.files.includes(f)) {
+        if (a.files.length >= ATTACH_LIMITS.files) p.onNotify(t("composer.tooManyFiles", { n: ATTACH_LIMITS.files }), true);
+        else p.setAttachments({ ...a, files: [...a.files, f] });
+      }
+    }
+  };
+
+  const addImages = async (blobs: Array<{ blob: Blob; name: string }>) => {
+    let images = a.images;
+    for (const { blob, name } of blobs) {
+      if (images.length >= ATTACH_LIMITS.images) {
+        p.onNotify(t("composer.tooManyImages", { n: ATTACH_LIMITS.images }), true);
+        break;
+      }
+      try {
+        images = [...images, await prepareImage(blob, name)];
+      } catch {
+        p.onNotify(t("composer.badImage", { name }), true);
+      }
+    }
+    p.setAttachments({ ...a, images });
+  };
+
+  const imageName = (n: number) => `image-${a.images.length + n + 1}.png`;
+  const takeFiles = (list: FileList | File[]) => {
+    const all = Array.from(list);
+    const imgs = all.filter((f) => f.type.startsWith("image/"));
+    if (imgs.length < all.length) p.onNotify(t("composer.onlyImages"), true);
+    if (imgs.length) void addImages(imgs.map((f, n) => ({ blob: f, name: f.name || imageName(n) })));
+  };
+
   return (
-    <>
-      <textarea
-        ref={area}
-        dir="auto"
-        data-ui="composer"
-        aria-label={t("chat.send")}
-        value={p.draft}
-        placeholder={p.running ? t("chat.working") : t("chat.placeholder")}
-        onChange={(e) => p.setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          // Never send while an input method (Arabic, CJK…) is composing.
-          if (e.nativeEvent.isComposing || e.keyCode === 229) return;
-          if (isModeShortcut({ ...e, isComposing: false, target: { isComposer: true } })) {
-            e.preventDefault();
-            p.onCycleMode();
-            return;
-          }
-          if (e.key === "Enter" && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
-            e.preventDefault();
-            p.onSubmit();
-          } else if (e.key === "Escape" && p.running) {
-            e.preventDefault();
-            p.onCancel();
-          }
-        }}
-        rows={2}
-      />
+    <div
+      className={`composer-drop ${dragging ? "dragging" : ""}`}
+      onDragOver={(e) => {
+        if (!Array.from(e.dataTransfer.types).includes("Files")) return;
+        e.preventDefault();
+        setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+      }}
+      onDrop={(e) => {
+        if (!e.dataTransfer.files.length) return;
+        e.preventDefault();
+        setDragging(false);
+        takeFiles(e.dataTransfer.files);
+      }}
+    >
+      <AttachmentChips value={a} onChange={p.setAttachments} onView={setViewer} />
+      <div className="composer-field">
+        {menuOpen && (slash ? items.length > 0 : true) && (
+          <SuggestMenu
+            items={items}
+            active={active}
+            onPick={pick}
+            onHover={setActive}
+            label={slash ? t("composer.commands") : t("composer.files")}
+            empty={mention ? (mention.query ? t("composer.noFiles") : t("composer.typeToSearch")) : undefined}
+          />
+        )}
+        <textarea
+          ref={area}
+          dir="auto"
+          data-ui="composer"
+          aria-label={t("chat.send")}
+          aria-autocomplete="list"
+          aria-expanded={menuOpen}
+          value={p.draft}
+          placeholder={p.running ? t("chat.working") : t("composer.placeholder")}
+          onChange={(e) => {
+            p.setDraft(e.target.value);
+            setCaret(e.target.selectionStart);
+            setDismissed(null);
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.some((f) => f.type.startsWith("image/"))) {
+              e.preventDefault();
+              takeFiles(files);
+              return;
+            }
+            const text = e.clipboardData.getData("text/plain");
+            const inline = plainPaste.current;
+            plainPaste.current = false;
+            if (!inline && isLongPaste(text)) {
+              e.preventDefault();
+              if (a.texts.length >= ATTACH_LIMITS.texts) {
+                p.onNotify(t("composer.tooManyTexts", { n: ATTACH_LIMITS.texts }), true);
+                return;
+              }
+              p.setAttachments({ ...a, texts: [...a.texts, { name: pastedName(a.texts.map((x) => x.name)), text }] });
+              p.onNotify(t("composer.pastedAsFile"));
+            }
+          }}
+          onKeyDown={(e) => {
+            // Never act while an input method (Arabic, CJK…) is composing.
+            if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+            if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "v") plainPaste.current = true;
+            if (menuOpen && menuKey(e, items.length, active, setActive, pick, () => setDismissed(trigger))) return;
+            if (isModeShortcut({ ...e, isComposing: false, target: { isComposer: true } })) {
+              e.preventDefault();
+              p.onCycleMode();
+              return;
+            }
+            if (e.key === "Enter" && (!e.shiftKey || e.ctrlKey || e.metaKey)) {
+              e.preventDefault();
+              p.onSubmit();
+            } else if (e.key === "Escape" && p.running) {
+              e.preventDefault();
+              p.onCancel();
+            }
+          }}
+          rows={2}
+        />
+      </div>
       <div className="composer-controls">
+        <label className="btn ghost sm attach-btn" title={t("composer.attachImage")} aria-label={t("composer.attachImage")}>
+          <Icon name="image" size={14} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            multiple
+            hidden
+            onChange={(e) => {
+              if (e.target.files) takeFiles(e.target.files);
+              e.target.value = "";
+            }}
+          />
+        </label>
         {/* The mode can change while the agent works; the next operation uses the new mode. */}
         <ModeSelector mode={mode} onChange={p.onSetMode} />
-        <ModelPicker {...p} />
+        <ModelPicker {...p} openSignal={p.modelMenuSignal} />
         <PermissionChip permissions={p.permissions} onOpen={() => p.onOpenSettings("permissions")} />
         <span className="spacer" />
         {p.running ? (
@@ -343,19 +599,24 @@ function Composer(p: ChatPanelProps & { onSubmit: () => void }) {
             <Icon name="stop" size={14} /> {t("chat.stop")}
           </button>
         ) : (
-          <button className="btn primary" onClick={p.onSubmit} disabled={!p.draft.trim()} data-ui="send" title={t("chat.shortcuts")}>
+          <button className="btn primary" onClick={p.onSubmit} disabled={!p.draft.trim() && !hasAttachments(a)} data-ui="send" title={t("chat.shortcuts")}>
             <Icon name="send" size={14} className="flip-rtl" /> {t("chat.send")}
           </button>
         )}
       </div>
-    </>
+      {viewer !== null && <ImageViewer images={a.images.map((x) => ({ src: imageSrc(x), name: x.name }))} start={viewer} onClose={() => setViewer(null)} />}
+    </div>
   );
 }
 
 /** Switches the active provider. Uses the same settings field the old top-bar select did. */
-function ModelPicker(p: ChatPanelProps) {
+function ModelPicker(p: ChatPanelProps & { openSignal?: number }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
+  // /model opens the menu.
+  useEffect(() => {
+    if (p.openSignal) setOpen(true);
+  }, [p.openSignal]);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, open, () => setOpen(false));
   const active = p.providers.find((x) => x.id === p.activeProviderId);

@@ -20,7 +20,8 @@ import type { SessionStore } from "../sessions";
 import type { ToolLog } from "../toolLog";
 import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
-import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult } from "./providers/types";
+import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type UserImage } from "./providers/types";
+import type { TranscriptAttachment } from "../../shared/attachments";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -376,19 +377,41 @@ export class AgentManager {
     return l.provider;
   }
 
-  async send(id: string, text: string): Promise<void> {
+  /**
+   * Throws when the session's provider cannot take images, so the user is told before the
+   * message is added (called by the IPC handler, which does not wait for `send`).
+   */
+  assertImageInput(id: string): void {
+    const l = this.get(id);
+    let provider: ProviderSession;
+    try {
+      provider = this.ensureProvider(l);
+    } catch {
+      return; // a configuration problem is reported by the turn itself
+    }
+    if (!provider.imageInput) throw new Error(tm("main.attach.noImages"));
+  }
+
+  /**
+   * Sends a user message. `extra.display` is what the transcript shows when it differs from the
+   * text the model gets (a slash command, attachments added by the composer).
+   */
+  async send(id: string, text: string, extra: { images?: UserImage[]; attachments?: TranscriptAttachment[]; display?: string } = {}): Promise<void> {
     const l = this.get(id);
     if (l.abort) throw new Error(tm("main.agent.busy"));
     const abort = new AbortController();
     l.abort = abort;
     const signal = abort.signal;
-    if (l.record.title === "New session") l.record.title = text.replace(/\s+/g, " ").slice(0, 60);
-    this.push(l, { kind: "user", text, at: now() });
+    const shown = extra.display ?? text;
+    const titleSource = shown.trim() || extra.attachments?.map((a) => (a.kind === "file" ? a.path : a.name)).join(", ") || "";
+    if (l.record.title === "New session" && titleSource) l.record.title = titleSource.replace(/\s+/g, " ").slice(0, 60);
+    this.push(l, { kind: "user", text: shown, at: now(), ...(extra.attachments?.length ? { attachments: extra.attachments } : {}) });
     this.status(l, "thinking");
     let reason = "completed";
     try {
       const provider = this.ensureProvider(l);
-      provider.addUserMessage(text);
+      if (extra.images?.length && !provider.imageInput) throw new ProviderError(tm("main.attach.noImages"));
+      provider.addUserMessage(text, extra.images ?? []);
       const summary = await summarizeProject(l.record.projectPath);
       const instructions = await readProjectInstructions(l.record.projectPath);
 

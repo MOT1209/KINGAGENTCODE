@@ -20,6 +20,8 @@ import { ReaPanel } from "../../rea/renderer/ReaPanel";
 import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
+import { NO_ATTACHMENTS, type DraftAttachments } from "./composer";
+import type { SendPayload } from "../../shared/attachments";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
 import type { SettingsTab } from "./settings";
 import { I18nProvider, makeI18n, sessionTitle } from "./i18n";
@@ -105,6 +107,7 @@ export function App() {
   const [terminalOpen, setTerminalOpen] = useState(false);
   const [toast, setToast] = useState<{ text: string; error: boolean } | null>(null);
   const [draft, setDraft] = useState("");
+  const [attachments, setAttachments] = useState<DraftAttachments>(NO_ATTACHMENTS);
   /** Unsaved General-tab values previewed while the Settings dialog is open. */
   const [preview, setPreview] = useState<Partial<Settings> | null>(null);
   const [layout, setLayout] = useLayoutPrefs();
@@ -242,7 +245,7 @@ export function App() {
     setSessions(await king.sessions.list());
     return rec;
   };
-  const send = async (text: string, target?: SessionRecord) => {
+  const send = async (text: SendPayload | string, target?: SessionRecord) => {
     const s = target ?? session;
     if (!s) return;
     setRunningIds((r) => new Set(r).add(s.id));
@@ -812,7 +815,10 @@ export function App() {
                   setSettingsTab(tab);
                   setDialog("settings");
                 }}
-                onSend={(t) => void send(t)}
+                onSend={(payload) => void send(payload)}
+                onNotify={notify}
+                attachments={attachments}
+                setAttachments={setAttachments}
                 onCancel={() => session && void king.sessions.cancel(session.id)}
                 onSetMode={(m) => void setMode(m)}
                 onCycleMode={cycleMode}

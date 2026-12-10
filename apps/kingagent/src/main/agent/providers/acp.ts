@@ -5,7 +5,7 @@ import { createTwoFilesPatch } from "diff";
 import type { ProviderConfig } from "../../../shared/types";
 import { tm } from "../../i18n";
 import { safeCommand, taskkillPath } from "../../exeResolve";
-import { ProviderError, type ExternalApproval, type ProviderSession, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, type ExternalApproval, type ProviderSession, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
 /**
  * Agent Client Protocol (https://agentclientprotocol.com): JSON-RPC 2.0 over the
@@ -211,6 +211,10 @@ interface AcpState {
 export class AcpAgentSession implements ProviderSession {
   readonly kind = "acp-agent" as const;
   readonly runsOwnTools = true;
+  /** Checked against the agent's promptCapabilities.image when a turn starts. */
+  readonly imageInput = true;
+  private pendingImages: UserImage[] = [];
+  private agentTakesImages = false;
   private readonly state: AcpState;
   private pendingPrompt = "";
   private child: ChildProcessWithoutNullStreams | null = null;
@@ -233,8 +237,9 @@ export class AcpAgentSession implements ProviderSession {
     return this.state;
   }
 
-  addUserMessage(text: string): void {
+  addUserMessage(text: string, images: UserImage[] = []): void {
     this.pendingPrompt = text;
+    this.pendingImages = images;
   }
 
   addToolResults(): void {
@@ -302,7 +307,8 @@ export class AcpAgentSession implements ProviderSession {
       }),
       exited,
     ]);
-    const caps = (init?.agentCapabilities ?? {}) as { loadSession?: boolean };
+    const caps = (init?.agentCapabilities ?? {}) as { loadSession?: boolean; promptCapabilities?: { image?: boolean } };
+    this.agentTakesImages = caps.promptCapabilities?.image === true;
 
     try {
       if (this.state.sessionId && caps.loadSession) {
@@ -403,7 +409,10 @@ export class AcpAgentSession implements ProviderSession {
     // KingAgent's workflow instructions lead the first prompt of an agent session.
     const isFirst = !hadSession || lostContext;
     const text = isFirst ? `${system}\n\n---\n\n${this.pendingPrompt}` : this.pendingPrompt;
+    const images = this.pendingImages;
     this.pendingPrompt = "";
+    this.pendingImages = [];
+    if (images.length && !this.agentTakesImages) throw new ProviderError(tm("main.attach.agentNoImages", { agent: this.agentName() }));
     this.turn = args;
     const onAbort = () => {
       peer.notify("session/cancel", { sessionId });
@@ -414,7 +423,7 @@ export class AcpAgentSession implements ProviderSession {
     };
     signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const res = await peer.request<{ stopReason?: string }>("session/prompt", { sessionId, prompt: [{ type: "text", text }] }, null);
+      const res = await peer.request<{ stopReason?: string }>("session/prompt", { sessionId, prompt: [...images.map((img) => ({ type: "image", mimeType: img.mediaType, data: img.data })), { type: "text", text }] }, null);
       for (const id of [...this.openTools]) {
         this.openTools.delete(id);
         cb.onExternalTool?.({ phase: "end", id, name: "", output: "", isError: false });

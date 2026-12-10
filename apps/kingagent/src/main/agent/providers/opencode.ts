@@ -7,7 +7,7 @@ import { tm } from "../../i18n";
 import { AnthropicSession } from "./anthropic";
 import { OpenAICompatibleSession } from "./openaiCompatible";
 import { OpenAIResponsesSession } from "./openaiResponses";
-import { ProviderError, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
 type Wire = NonNullable<CatalogModel["wire"]>;
 
@@ -27,11 +27,12 @@ interface SavedState {
  */
 export class OpenCodeSession implements ProviderSession {
   readonly runsOwnTools = false;
+  readonly imageInput = true;
   readonly kind: "opencode-zen" | "opencode-go";
   private readonly service: OpenCodeService;
   private inner: ProviderSession | null = null;
   private wire: Wire | null = null;
-  private readonly pending: string[] = [];
+  private readonly pending: Array<{ text: string; images: UserImage[] }> = [];
   private restored: SavedState | null;
   private warned = false;
 
@@ -56,9 +57,9 @@ export class OpenCodeSession implements ProviderSession {
     return this.restored;
   }
 
-  addUserMessage(text: string): void {
-    if (this.inner) this.inner.addUserMessage(text);
-    else this.pending.push(text);
+  addUserMessage(text: string, images: UserImage[] = []): void {
+    if (this.inner) this.inner.addUserMessage(text, images);
+    else this.pending.push({ text, images });
   }
 
   addToolResults(results: ToolResult[]): void {
@@ -107,7 +108,7 @@ export class OpenCodeSession implements ProviderSession {
     }
     this.wire = wire;
     this.restored = null;
-    for (const text of this.pending.splice(0)) this.inner.addUserMessage(text);
+    for (const m of this.pending.splice(0)) this.inner.addUserMessage(m.text, m.images);
   }
 
   async runTurn(args: TurnArgs): Promise<TurnResult> {

@@ -2856,3 +2856,155 @@ html[dir="rtl"] .picker-item-model {
   gap: var(--sp-1);
   margin-inline-end: var(--sp-3);
 }
+
+/* ---------- composer: / and @ menus, attachments, image viewer ---------- */
+.composer-drop {
+  position: relative;
+  border-radius: var(--r-md);
+}
+.composer-drop.dragging::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px dashed var(--gold);
+  border-radius: var(--r-lg);
+  background: var(--gold-soft);
+  pointer-events: none;
+}
+.composer-field {
+  position: relative;
+}
+.suggest-menu {
+  bottom: calc(100% + 6px);
+  inset-inline-start: 0;
+  width: min(560px, 100%);
+  max-width: none;
+}
+.suggest-item {
+  min-width: 0;
+}
+.suggest-item.selected {
+  background: var(--panel-3);
+}
+.suggest-label {
+  flex: none;
+  font-size: var(--fs-sm);
+}
+.suggest-detail {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+.suggest-badge {
+  flex: none;
+  font-size: var(--fs-xs);
+}
+.suggest-empty {
+  padding: 6px var(--sp-2);
+}
+.attach-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 6px;
+}
+.attach-row.sent {
+  padding: 0 0 6px;
+}
+.attach-thumb {
+  position: relative;
+}
+.attach-thumb-btn {
+  display: block;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--panel-3);
+  cursor: zoom-in;
+}
+.attach-thumb-btn img {
+  display: block;
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+}
+.attach-row.sent .attach-thumb-btn img {
+  width: 96px;
+  height: 72px;
+}
+.attach-x {
+  position: absolute;
+  top: -6px;
+  inset-inline-end: -6px;
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: 50%;
+  background: var(--panel);
+  cursor: pointer;
+}
+.attach-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 320px;
+}
+.attach-chip.warn {
+  border-color: var(--warn, var(--border-strong));
+}
+.attach-chip-x {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  opacity: 0.7;
+}
+.attach-chip-x:hover {
+  opacity: 1;
+}
+.attach-btn {
+  cursor: pointer;
+}
+.viewer {
+  grid-template-columns: auto 1fr auto;
+  gap: var(--sp-3);
+  padding: 48px 24px 24px;
+}
+.viewer-figure {
+  grid-column: 2;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.viewer-figure img {
+  max-width: min(1400px, 86vw);
+  max-height: 80vh;
+  object-fit: contain;
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow);
+}
+.viewer-close {
+  position: absolute;
+  top: 12px;
+  inset-inline-end: 12px;
+}
+.viewer-nav {
+  font-size: 28px;
+  line-height: 1;
+}
+.viewer-nav.prev {
+  grid-column: 1;
+}
+.viewer-nav.next {
+  grid-column: 3;
+}

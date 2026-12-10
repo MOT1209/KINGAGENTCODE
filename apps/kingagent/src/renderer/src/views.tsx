@@ -131,7 +131,12 @@ function inline(text: string, keyBase: string): ReactNode[] {
       const label = tok.slice(1, tok.indexOf("]"));
       const url = m[5]!;
       out.push(
-        <a key={key} title={url} onClick={() => url.startsWith("https://") && void king.app.openExternal(url)}>
+        <a key={key} title={url} onClick={() => {
+          if (!url.startsWith("https://")) return;
+          // On the phone page there is no desktop API: open in a new tab.
+          if (king) void king.app.openExternal(url);
+          else window.open(url, "_blank", "noopener,noreferrer");
+        }}>
           {label}
         </a>,
       );

@@ -35,7 +35,7 @@ Scope: the KingAgent application code in `apps/kingagent` at revision `db3c5f9` 
 | Accidental approval | Focus lands on the dialog, not on Approve; real Enter key presses do nothing | Live |
 | Approvals across reloads | Pending requests restored after a renderer reload; dialogs close when settled by cancellation | Test + Live |
 | Cancellation | Aborts the model call, denies pending approvals, kills command process trees | Test |
-| Git | Discard and commit only on explicit user action; KingAgent never pushes. Git calls run with hooks off and `log.showSignature=false`; a repository-local `gpg.program` is refused; repository commit hooks run only when the user picks *Commit and run hooks* (0.3.2) | Test (`review.test.ts`) |
+| Git | Discard, commit, push and new branches only on explicit user action in the Git panel (push asks first); the agent itself never pushes. Git calls run with hooks off and `log.showSignature=false`; a repository-local `gpg.program` is refused; repository commit hooks run only when the user picks *Commit and run hooks* (0.3.2) | Test (`review.test.ts`) |
 | **Exception: Claude Code CLI provider** | Claude Code runs its own tools, so KingAgent's dialogs do not apply. Since 0.3.3 its `--permission-mode` follows the session mode, capped by the provider setting (the more restrictive wins; Plan → `plan`, Manual → `default`, Accept Edits/Auto → `acceptEdits`, never `bypassPermissions`). | Test |
 
 ## 4. Workspace restrictions
@@ -169,3 +169,13 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Images inflate the token estimate and push useful history out | `estimateTokens` counts each image as a fixed 1,600 tokens instead of its base64 length. |
 | A cloned project ships skills (`.kingagent/skills`, `.claude/skills`) | A skill's text is sent only when the user picks it with `$`; it is marked "project" in the menu; names are validated, SKILL.md is read through the open file (no symlinks, ≤ 50 KB), symlinked skill folders are skipped. The model is told the user chose it. |
 | Automatic titles send the first message again | Only to the provider the session already uses, only after a completed first turn, never for local agents; at most 24 output tokens. |
+
+## 17. Git push, pull requests, referenced conversations, project scripts (Unreleased)
+
+| Risk | Handling |
+|---|---|
+| Push sends code somewhere unexpected | Only from the Git panel after a confirmation naming the branch; always `origin`, the current branch (`HEAD:refs/heads/<branch>`); no terminal prompt (`GIT_TERMINAL_PROMPT=0`), the user's credential helper or SSH agent is used; pre-push hooks stay off. The agent has no push tool. |
+| "Create PR" opens a URL chosen by the renderer | The main process builds the page from origin's URL: only `https://github.com/<owner>/<repo>` and `https://gitlab.com/<path>`, look-alike hosts and `..` refused, credentials in the remote URL never reach the page URL; the branch is URL-encoded. |
+| A branch name is taken as a git option | Validated with `git check-ref-format --branch`, names starting with `-` refused, `--` before the name. |
+| `#` reads another project's conversation | Only sessions of the open project, never the session being sent to; ids validated; at most 3, 30,000 characters each, marked as data. |
+| `kingagent.json` scripts in a cloned project | Shown as "script" commands with their command line; choosing one only asks the agent to run it with `run_command`, which goes through the normal permission policy and approvals (the command is shown). Names validated, one line, ≤ 500 characters, file ≤ 64 KB read through the open file. |

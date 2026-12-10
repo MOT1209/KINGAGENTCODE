@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createTwoFilesPatch } from "diff";
-import type { GitCommit, GitStatus } from "../shared/types";
+import type { GitCommit, GitStatus, RemoteInfo } from "../shared/types";
 import { resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
 import { readTextIfExists } from "./workspace";
 
@@ -32,19 +32,21 @@ const SAFE_GIT_CONFIG = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=
 
 export interface RunGitOptions {
   timeoutMs?: number;
+  /** Extra environment (merged over the app's). */
+  env?: NodeJS.ProcessEnv;
   /** Let the repository's hooks run (only for a commit the user confirmed). Default: off. */
   hooks?: boolean;
 }
 
 export function runGit(cwd: string, args: string[], opts: RunGitOptions | number = {}): Promise<GitResult> {
-  const { timeoutMs = 30_000, hooks = false } = typeof opts === "number" ? { timeoutMs: opts } : opts;
+  const { timeoutMs = 30_000, hooks = false, env } = typeof opts === "number" ? { timeoutMs: opts } : opts;
   const hookArgs = hooks ? [] : ["-c", `core.hooksPath=${NO_HOOKS_DIR}`];
   return new Promise((resolve) => {
     execFile(
       // Resolved through PATH only: a git.exe inside the project must never run (see exeResolve.ts).
       gitExecutable(),
       [...SAFE_GIT_CONFIG, ...hookArgs, ...args],
-      { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs },
+      { cwd, windowsHide: true, maxBuffer: 32 * 1024 * 1024, timeout: timeoutMs, ...(env ? { env: { ...process.env, ...env } } : {}) },
       (err, stdout, stderr) => {
         const rawCode = (err as { code?: unknown } | null)?.code;
         const code = err ? (typeof rawCode === "number" ? rawCode : 1) : 0;
@@ -193,4 +195,65 @@ export async function gitCommitAll(root: string, message: string, opts: { runHoo
   const add = await runGit(root, ["add", "-A"]);
   if (add.code !== 0) return add;
   return runGit(root, ["commit", "-m", message], { hooks: opts.runHooks === true });
+}
+
+/* ---------- branches, push, pull requests ---------- */
+
+export type { RemoteInfo };
+
+/** A branch name git accepts (checked by git itself, never passed as an option). */
+export async function validBranchName(root: string, name: string): Promise<boolean> {
+  if (!name || name.length > 200 || name.startsWith("-")) return false;
+  const r = await runGit(root, ["check-ref-format", "--branch", name]);
+  return r.code === 0;
+}
+
+/** Creates a branch from HEAD and switches to it; uncommitted changes come along. */
+export async function gitCreateBranch(root: string, name: string): Promise<GitResult> {
+  await assertSafeRepo(root);
+  if (!(await validBranchName(root, name))) return { code: 1, stdout: "", stderr: `"${name}" is not a valid branch name.` };
+  return runGit(root, ["switch", "-c", name, "--"]);
+}
+
+/**
+ * Pushes the current branch to `origin` and sets it as upstream. Never asks for a password
+ * on a terminal (GIT_TERMINAL_PROMPT=0): the user's credential helper or SSH agent is used.
+ * Pre-push hooks stay off, like every git command KingAgent runs on its own.
+ */
+export async function gitPush(root: string): Promise<GitResult> {
+  await assertSafeRepo(root);
+  const branch = (await runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim();
+  if (!branch) return { code: 1, stdout: "", stderr: "Not on a branch (detached HEAD)." };
+  return runGit(root, ["push", "--porcelain", "-u", "origin", `HEAD:refs/heads/${branch}`], {
+    timeoutMs: 120_000,
+    env: { GIT_TERMINAL_PROMPT: "0", GCM_INTERACTIVE: "never" },
+  });
+}
+
+
+/** owner/repo page of a GitHub or GitLab remote (https, ssh or scp-like), or null. */
+export function remoteWebUrl(remote: string): { host: "github" | "gitlab"; url: string } | null {
+  const r = remote.trim();
+  const m =
+    /^https:\/\/(?:[^@/]+@)?(github\.com|gitlab\.com)\/([\w.-]+(?:\/[\w.-]+)+?)(?:\.git)?\/?$/i.exec(r) ??
+    /^(?:ssh:\/\/)?git@(github\.com|gitlab\.com)[:/]([\w.-]+(?:\/[\w.-]+)+?)(?:\.git)?\/?$/i.exec(r);
+  if (!m) return null;
+  const host = m[1]!.toLowerCase() === "github.com" ? "github" : "gitlab";
+  const path = m[2]!.replace(/\.git$/i, "");
+  if (host === "github" && path.split("/").length !== 2) return null;
+  if (path.split("/").some((p) => p === "." || p === "..")) return null;
+  return { host, url: `https://${m[1]!.toLowerCase()}/${path}` };
+}
+
+export function pullRequestUrl(web: { host: "github" | "gitlab"; url: string }, branch: string): string {
+  const b = encodeURIComponent(branch);
+  return web.host === "github" ? `${web.url}/compare/${b}?expand=1` : `${web.url}/-/merge_requests/new?merge_request%5Bsource_branch%5D=${b}`;
+}
+
+export async function gitRemoteInfo(root: string): Promise<RemoteInfo> {
+  await assertSafeRepo(root);
+  const branch = (await runGit(root, ["symbolic-ref", "--quiet", "--short", "HEAD"])).stdout.trim() || null;
+  const url = await runGit(root, ["remote", "get-url", "origin"]);
+  const web = url.code === 0 ? remoteWebUrl(url.stdout) : null;
+  return { host: web?.host ?? null, webUrl: web?.url ?? null, prUrl: web && branch ? pullRequestUrl(web, branch) : null, branch };
 }

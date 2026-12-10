@@ -3124,3 +3124,20 @@ html[dir="rtl"] .picker-item-model {
   font-size: var(--fs-sm);
   color: var(--muted);
 }
+.worked-wrap {
+  margin: 2px 0;
+}
+.worked-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 2px 2px;
+}
+.worked-file {
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-sm);
+}
+.attach-chip.conversation {
+  border-color: var(--info);
+}

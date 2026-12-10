@@ -31,3 +31,25 @@ export function formatDuration(ms: number): string {
   const m = Math.floor(s / 60);
   return `${m}m ${Math.round(s - m * 60)}s`;
 }
+
+const EDIT_TOOLS = new Set(["write_file", "edit_file"]);
+
+/** Files a turn's tools wrote or edited successfully (in order, once each). */
+export function turnFiles(items: TranscriptItem[], workedIndex: number): string[] {
+  let start = 0;
+  for (let i = workedIndex - 1; i >= 0; i--) {
+    const k = items[i]!.kind;
+    if (k === "user" || k === "worked") {
+      start = i + 1;
+      break;
+    }
+  }
+  const out: string[] = [];
+  for (let i = start; i < workedIndex; i++) {
+    const it = items[i]!;
+    if (it.kind !== "tool" || !EDIT_TOOLS.has(it.name) || it.status !== "ok") continue;
+    const p = (it.input as { path?: unknown } | null)?.path;
+    if (typeof p === "string" && p && !out.includes(p)) out.push(p);
+  }
+  return out;
+}

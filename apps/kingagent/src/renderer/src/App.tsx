@@ -157,6 +157,10 @@ export function App() {
         if (ev.type === "transcript" || ev.type === "delta") {
           setSession((s) => (s && s.id === ev.sessionId ? applyEvent(s, ev) : s));
         }
+        if (ev.type === "title") {
+          setSession((s) => (s && s.id === ev.sessionId ? { ...s, title: ev.title } : s));
+          setSessions((list) => list.map((x) => (x.id === ev.sessionId ? { ...x, title: ev.title } : x)));
+        }
         if (ev.type === "done") {
           setRunningIds((r) => {
             const n = new Set(r);

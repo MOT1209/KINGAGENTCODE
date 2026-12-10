@@ -2,7 +2,7 @@
 
 Date: 2026-12-09 · Branch: `feat/gate-4m-ui` · Base: `main` at `9af7cbb` (multi-agent mode, #22)
 
-This audit comes before any change, as Gate 4M requires. It builds on Gate 4L (`docs/archive/GATE4L_UI_AUDIT.md` and `GATE4L_FINAL_REPORT.md`) and Gate 4K (`docs/GATE4K_FINAL_REPORT.md`). Most of what Gate 4M lists as targets (tokens, resizable and collapsible panels, persisted layout, markdown and code copy, tool cards, German UI, focus traps) was **already delivered by Gate 4L**. This audit records what is still missing or what later work broke. It does not plan a redesign.
+This audit comes before any change, as Gate 4M requires. It builds on Gate 4L (`docs/archive/GATE4L_UI_AUDIT.md` and `GATE4L_FINAL_REPORT.md`) and Gate 4K (`docs/archive/GATE4K_FINAL_REPORT.md`). Most of what Gate 4M lists as targets (tokens, resizable and collapsible panels, persisted layout, markdown and code copy, tool cards, German UI, focus traps) was **already delivered by Gate 4L**. This audit records what is still missing or what later work broke. It does not plan a redesign.
 
 Method: every renderer file was read or searched; the numbers below come from `grep` and `awk` over `apps/kingagent/src/renderer/src`. No screenshots were taken in this gate (see §9).
 

@@ -10,7 +10,7 @@ Gate 4L had already delivered most of what Gate 4M lists: the tokens; resizable,
 
 | Gate | Commit | Result |
 | --- | --- | --- |
-| A, audit | `89d00c3` | `docs/GATE4M_UI_AUDIT.md`; findings later refined where the evidence disagreed with the first count |
+| A, audit | `89d00c3` | `docs/archive/GATE4M_UI_AUDIT.md`; findings later refined where the evidence disagreed with the first count |
 | B, design system | `f066f71` | 64 raw font sizes and radii mapped to tokens (`--r-xs` added); static inline type and colour styles replaced by classes |
 | C/E, agent visibility | `0f66406` | Live agent summary in the right activity panel; activity-bar badge with the live count, in the warning colour while an agent waits for approval |
 | I, accessibility | `c8b7569` | Keyboard access for 10 list rows and the tabs; `tablist`/`tab` semantics; named MCP controls; Escape closes compact overlays |

@@ -167,3 +167,5 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Attached text or files steer the model | Attachments are wrapped in `<attachment>` / `<file>` tags with escaped names, followed by a note that they are data, not instructions. |
 | A cloned project ships slash commands | Project commands in `.kingagent/commands/` run only when the user picks them, cannot replace built-in commands, are limited to 20 KB, symlinks are skipped, and they are marked "project" in the menu. |
 | Images inflate the token estimate and push useful history out | `estimateTokens` counts each image as a fixed 1,600 tokens instead of its base64 length. |
+| A cloned project ships skills (`.kingagent/skills`, `.claude/skills`) | A skill's text is sent only when the user picks it with `$`; it is marked "project" in the menu; names are validated, SKILL.md is read through the open file (no symlinks, ≤ 50 KB), symlinked skill folders are skipped. The model is told the user chose it. |
+| Automatic titles send the first message again | Only to the provider the session already uses, only after a completed first turn, never for local agents; at most 24 output tokens. |

@@ -247,7 +247,9 @@ export type TranscriptItem =
       /** How the permission policy settled this call. */
       permission?: PermissionRecord;
     }
-  | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string };
+  | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string }
+  /** End of a turn: how long it took. The chat folds the turn's tool calls behind it. */
+  | { kind: "worked"; ms: number; at: string };
 
 export interface SessionMeta {
   id: string;
@@ -274,7 +276,8 @@ export type AgentEvent =
   | { type: "transcript"; sessionId: string; item: TranscriptItem; index: number }
   | { type: "delta"; sessionId: string; index: number; text: string }
   | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number }
-  | { type: "done"; sessionId: string; reason: string };
+  | { type: "done"; sessionId: string; reason: string }
+  | { type: "title"; sessionId: string; title: string };
 
 export interface ToolLogEntry {
   id: string;

@@ -8,6 +8,10 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **Slash commands.** Type `/` in the message box: `/new`, `/review` (review the uncommitted changes), `/init` (write KINGAGENT.md), `/model`, `/plan`, `/manual`, `/accept-edits`, `/auto`, `/commands`. Your own commands are Markdown files in `.kingagent/commands/` (project) or your commands folder, with `$ARGUMENTS` for what you type after the name.
 - **@ files.** Type `@` to search the project's files; the chosen files are attached to the message (up to 100 KB each). Credential and binary files are named but not sent.
 - **Images.** Attach, paste or drag images into the message box; they are scaled to 1568 px and sent to the model. Click a preview to open it in the viewer (arrow keys move between images). Works with Anthropic, OpenAI-compatible, FreeLLMAPI and OpenCode providers and with ACP agents that accept images.
+- **Draw on images before sending.** In the image viewer, the pencil opens an editor with Draw, Arrow, Text and Erase, six colors and Undo (Ctrl+Z); Done replaces the attachment with the marked-up image.
+- **`$` skills.** Type `$` to pick a skill: a folder with a `SKILL.md` (Claude-compatible) in `.kingagent/skills/` or `.claude/skills/` of the project, or in your skills folder (`/skills` opens it). The skill's instructions go with that message.
+- **Automatic conversation titles.** After the first answer, the session's model names the conversation in a few words (one small extra request; not for Claude Code CLI or ACP agents, which keep the first words of the message).
+- **"Worked for 7.4s".** A finished turn folds its tool calls and reasoning behind one line; click it to show them. Answers, warnings and errors stay visible.
 - **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
 
 ## [0.3.4] — 2026-12-09

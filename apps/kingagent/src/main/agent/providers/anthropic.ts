@@ -3,7 +3,7 @@ import type { AnthropicFeatures, ProviderConfig } from "../../../shared/types";
 import { ANTHROPIC_FULL } from "../../../shared/providerCatalog";
 import { statusFromHttp } from "../../../shared/modelCatalog";
 import { tm } from "../../i18n";
-import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
 
@@ -45,6 +45,7 @@ export function clientOptions(cfg: ProviderConfig, apiKey: string | undefined): 
 export class AnthropicSession implements ProviderSession {
   readonly kind = "anthropic" as const;
   readonly runsOwnTools = false;
+  readonly imageInput = true;
   private messages: MessageParam[];
   private readonly client: Anthropic;
   private readonly features: AnthropicFeatures;
@@ -66,7 +67,7 @@ export class AnthropicSession implements ProviderSession {
     return { messages: this.messages };
   }
 
-  addUserMessage(text: string): void {
+  addUserMessage(text: string, images: UserImage[] = []): void {
     const pending = this.unansweredToolUses();
     const content: Anthropic.Beta.BetaContentBlockParam[] = pending.map((id) => ({
       type: "tool_result" as const,
@@ -74,7 +75,8 @@ export class AnthropicSession implements ProviderSession {
       content: "Cancelled before this tool ran.",
       is_error: true,
     }));
-    content.push({ type: "text", text });
+    for (const img of images) content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
+    if (text) content.push({ type: "text", text });
     this.messages.push({ role: "user", content });
   }
 

@@ -6,6 +6,7 @@ import type {
   McpServerStatus,
   PermissionMode,
   PermissionRecord,
+  Effort,
   ProviderConfig,
   SessionMeta,
   SessionMode,
@@ -16,6 +17,7 @@ import type {
 import { EXECUTION_MODES, isModeShortcut } from "../../shared/modes";
 import { stateDot } from "./mcp";
 import { ModeSelector } from "./modeSelector";
+import { ContextRing, ModelPicker } from "./modelPicker";
 import { Icon, LogoMark } from "./brand";
 import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
@@ -275,6 +277,10 @@ export interface ChatPanelProps {
   permissions: ToolPermissions;
   onOpenSettings: (tab: "providers" | "permissions") => void;
   onSend: (payload: SendPayload) => void;
+  onPickModel: (providerId: string, model: string) => void;
+  onPickEffort: (providerId: string, effort: Effort | undefined) => void;
+  /** Input tokens of the latest request: how full the context is. */
+  contextUsed: number;
   /** Opens the diff of a file (the "Worked for" line lists the files a turn changed). */
   onOpenDiff?: (path?: string) => void;
   /** Toast for composer problems (an image that could not be read, a limit reached). */
@@ -463,14 +469,7 @@ export function ChatPanel(p: ChatPanelProps) {
               </button>
             </div>
           )}
-          <div className="composer-box">
-            <Composer {...p} onSubmit={send} commands={commands} skills={skills} onAction={runAction} modelMenuSignal={modelMenuSignal} />
-          </div>
-          <div className="composer-foot faint">
-            <span className="truncate">{t(`chat.modeDesc.${p.session.mode}`)}</span>
-            <span className="spacer" />
-            <span className="composer-keys">{t("chat.shortcuts")}</span>
-          </div>
+          <Composer {...p} onSubmit={send} commands={commands} skills={skills} onAction={runAction} modelMenuSignal={modelMenuSignal} />
         </div>
       </div>
     </div>
@@ -498,6 +497,7 @@ function Composer(p: ComposerProps) {
   const [editing, setEditing] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const plainPaste = useRef(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   // Grow with the text up to the CSS max-height, then scroll.
   useLayoutEffect(() => {
     const el = area.current;
@@ -647,6 +647,7 @@ function Composer(p: ComposerProps) {
         takeFiles(e.dataTransfer.files);
       }}
     >
+      <div className="composer-box">
       <AttachmentChips value={a} onChange={p.setAttachments} onView={setViewer} />
       <div className="composer-field">
         {menuOpen && (slash ? items.length > 0 : true) && (
@@ -712,37 +713,56 @@ function Composer(p: ComposerProps) {
               p.onCancel();
             }
           }}
-          rows={2}
+          rows={1}
         />
-      </div>
-      <div className="composer-controls">
-        <label className="btn ghost sm attach-btn" title={t("composer.attachImage")} aria-label={t("composer.attachImage")}>
-          <Icon name="image" size={14} />
-          <input
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            multiple
-            hidden
-            onChange={(e) => {
-              if (e.target.files) takeFiles(e.target.files);
-              e.target.value = "";
-            }}
-          />
-        </label>
-        {/* The mode can change while the agent works; the next operation uses the new mode. */}
-        <ModeSelector mode={mode} onChange={p.onSetMode} />
-        <ModelPicker {...p} openSignal={p.modelMenuSignal} />
-        <PermissionChip permissions={p.permissions} onOpen={() => p.onOpenSettings("permissions")} />
-        <span className="spacer" />
         {p.running ? (
-          <button className="btn danger" onClick={p.onCancel} data-ui="stop" title="Esc">
-            <Icon name="stop" size={14} /> {t("chat.stop")}
+          <button className="send-btn stop" onClick={p.onCancel} data-ui="stop" title={`${t("chat.stop")} (Esc)`} aria-label={t("chat.stop")}>
+            <span className="stop-square" />
           </button>
         ) : (
-          <button className="btn primary" onClick={p.onSubmit} disabled={!p.draft.trim() && !hasAttachments(a)} data-ui="send" title={t("chat.shortcuts")}>
-            <Icon name="send" size={14} className="flip-rtl" /> {t("chat.send")}
+          <button className="send-btn" onClick={p.onSubmit} disabled={!p.draft.trim() && !hasAttachments(a)} data-ui="send" title={`${t("chat.send")} · ${t("chat.shortcuts")}`} aria-label={t("chat.send")}>
+            <Icon name="arrow" size={15} className="send-arrow" />
           </button>
         )}
+      </div>
+      </div>
+      <input
+        ref={fileInput}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        multiple
+        hidden
+        onChange={(e) => {
+          if (e.target.files) takeFiles(e.target.files);
+          e.target.value = "";
+        }}
+      />
+      <div className="composer-bar">
+        <PlusMenu
+          onImages={() => fileInput.current?.click()}
+          onInsert={(ch) => {
+            const d = p.draft;
+            const text = ch === "/" ? `/${d.replace(/^\/\S*\s?/, "")}` : `${d}${d && !/\s$/.test(d) ? " " : ""}${ch}`;
+            setText(text, ch === "/" ? 1 : text.length);
+            setDismissed(null);
+          }}
+          onPermissions={() => p.onOpenSettings("permissions")}
+          permissions={p.permissions}
+        />
+        <span className="spacer" />
+        <ModelPicker
+          providers={p.providers}
+          activeProviderId={p.activeProviderId}
+          running={p.running}
+          openSignal={p.modelMenuSignal}
+          onPickProvider={p.onPickProvider}
+          onPickModel={p.onPickModel}
+          onPickEffort={p.onPickEffort}
+          onManage={() => p.onOpenSettings("providers")}
+        />
+        {/* The mode can change while the agent works; the next operation uses the new mode. */}
+        <ModeSelector mode={mode} onChange={p.onSetMode} compact />
+        <ContextRing used={p.contextUsed} limit={p.providers.find((x) => x.id === p.activeProviderId)?.contextLimit ?? 0} />
       </div>
       {viewer !== null && (
         <ImageViewer
@@ -770,99 +790,62 @@ function Composer(p: ComposerProps) {
 }
 
 /** Switches the active provider. Uses the same settings field the old top-bar select did. */
-function ModelPicker(p: ChatPanelProps & { openSignal?: number }) {
+const PERM_SHORT: Record<PermissionMode, MessageKey> = { ask: "chat.perm.short.ask", allow: "chat.perm.short.allow", deny: "chat.perm.short.deny" };
+
+/** Read-only summary of the permission settings; enforcement lives in the main process. */
+/** The "+" under the message box: images, the / @ $ # menus, and the permissions (with a summary). */
+function PlusMenu(p: { onImages: () => void; onInsert: (ch: "/" | "@" | "$" | "#") => void; onPermissions: () => void; permissions: ToolPermissions }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
-  // /model opens the menu.
-  useEffect(() => {
-    if (p.openSignal) setOpen(true);
-  }, [p.openSignal]);
   const box = useRef<HTMLDivElement>(null);
   useDismiss(box, open, () => setOpen(false));
-  const active = p.providers.find((x) => x.id === p.activeProviderId);
+  const risky = p.permissions.writeFiles === "allow" || p.permissions.runCommands === "allow";
+  const pick = (f: () => void) => () => {
+    setOpen(false);
+    f();
+  };
+  const items: Array<{ icon: string; label: string; hint?: string; run: () => void }> = [
+    { icon: "image", label: t("composer.plus.images"), run: p.onImages },
+    { icon: "file", label: t("composer.plus.files"), hint: "@", run: () => p.onInsert("@") },
+    { icon: "play", label: t("composer.plus.commands"), hint: "/", run: () => p.onInsert("/") },
+    { icon: "spark", label: t("composer.plus.skills"), hint: "$", run: () => p.onInsert("$") },
+    { icon: "chat", label: t("composer.plus.conversations"), hint: "#", run: () => p.onInsert("#") },
+  ];
   return (
     <div className="picker" ref={box}>
       <button
-        className="picker-btn"
-        data-ui="model-picker"
-        aria-haspopup="listbox"
+        className={`plus-btn ${risky ? "risky" : ""}`}
+        data-ui="plus"
+        aria-haspopup="menu"
         aria-expanded={open}
-        aria-label={t("chat.model.label")}
-        title={p.running ? t("chat.model.busy") : t("chat.model.label")}
-        disabled={p.running}
+        aria-label={t("composer.plus.label")}
+        title={risky ? t("composer.plus.risky") : t("composer.plus.label")}
         onClick={() => setOpen((o) => !o)}
       >
-        <Icon name="cpu" size={13} />
-        <span className="truncate" dir="auto">
-          {active ? active.label : t("status.noProvider")}
-        </span>
-        {active?.model && (
-          <span className="picker-model truncate" dir="ltr">
-            {active.model}
-          </span>
-        )}
-        <Icon name="chevron-down" size={12} />
+        <Icon name="plus" size={16} />
       </button>
       {open && (
-        <div className="popover picker-menu" role="listbox" aria-label={t("chat.model.label")}>
-          {p.providers.map((x) => {
-            const disabled = Boolean(x.disabled) && x.id !== p.activeProviderId;
-            return (
-              <button
-                key={x.id}
-                role="option"
-                aria-selected={x.id === p.activeProviderId}
-                className={`picker-item ${x.id === p.activeProviderId ? "active" : ""}`}
-                disabled={disabled}
-                onClick={() => {
-                  setOpen(false);
-                  if (x.id !== p.activeProviderId) p.onPickProvider(x.id);
-                }}
-              >
-                <span className={`dot ${x.id === p.activeProviderId ? "ok" : ""}`} />
-                <span className="grow minw-0">
-                  <span className="picker-item-label truncate" dir="auto">
-                    {x.label} {x.disabled && <span className="faint">{t("topbar.providerDisabled")}</span>}
-                  </span>
-                  <span className="picker-item-model truncate mono" dir="ltr">
-                    {x.model || t("chat.model.none")}
-                  </span>
-                </span>
-                {x.id === p.activeProviderId && <Icon name="check" size={14} />}
-              </button>
-            );
-          })}
+        <div className="popover picker-menu plus-menu" role="menu">
+          {items.map((it) => (
+            <button key={it.label} role="menuitem" className="picker-item" onClick={pick(it.run)}>
+              <Icon name={it.icon} size={14} />
+              <span className="grow">{it.label}</span>
+              {it.hint && <kbd className="mono">{it.hint}</kbd>}
+            </button>
+          ))}
           <div className="popover-sep" />
-          <button
-            className="picker-item"
-            onClick={() => {
-              setOpen(false);
-              p.onOpenSettings("providers");
-            }}
-          >
-            <Icon name="settings" size={14} />
-            <span className="grow">{t("chat.model.manage")}</span>
+          <button role="menuitem" className="picker-item" data-ui="permissions" onClick={pick(p.onPermissions)}>
+            <Icon name="shield" size={14} />
+            <span className="grow minw-0">
+              <span className="picker-item-label">{t("chat.perm.label")}</span>
+              <span className={`picker-item-model truncate ${risky ? "warn-text" : ""}`}>
+                {t("chat.perm.edits", { mode: t(PERM_SHORT[p.permissions.writeFiles]) })} · {t("chat.perm.commands", { mode: t(PERM_SHORT[p.permissions.runCommands]) })}
+              </span>
+            </span>
           </button>
         </div>
       )}
     </div>
-  );
-}
-
-const PERM_SHORT: Record<PermissionMode, MessageKey> = { ask: "chat.perm.short.ask", allow: "chat.perm.short.allow", deny: "chat.perm.short.deny" };
-
-/** Read-only summary of the permission settings; enforcement lives in the main process. */
-function PermissionChip({ permissions, onOpen }: { permissions: ToolPermissions; onOpen: () => void }) {
-  const { t } = useT();
-  const risky = permissions.writeFiles === "allow" || permissions.runCommands === "allow";
-  const detail = (["readFiles", "writeFiles", "runCommands", "mcpTools", "git"] as const).map((k) => `${t(`perm.${k}`)}: ${t(PERM_SHORT[permissions[k]])}`).join("\n");
-  return (
-    <button className={`perm-chip ${risky ? "risky" : ""}`} data-ui="permissions" onClick={onOpen} title={`${detail}\n\n${t("chat.perm.open")}`} aria-label={`${t("chat.perm.label")}. ${detail.replace(/\n/g, ", ")}`}>
-      <Icon name="shield" size={13} />
-      <span className="perm-chip-text">
-        {t("chat.perm.edits", { mode: t(PERM_SHORT[permissions.writeFiles]) })} · {t("chat.perm.commands", { mode: t(PERM_SHORT[permissions.runCommands]) })}
-      </span>
-    </button>
   );
 }
 

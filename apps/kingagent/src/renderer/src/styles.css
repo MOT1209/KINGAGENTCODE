@@ -3141,3 +3141,196 @@ html[dir="rtl"] .picker-item-model {
 .attach-chip.conversation {
   border-color: var(--info);
 }
+
+/* ---------- composer design: box + bar (send square, +, model, mode, context ring) ---------- */
+.composer-box {
+  border-radius: 16px;
+  padding: 8px 8px 8px 12px;
+  border-color: var(--border-strong);
+}
+.composer-box:focus-within {
+  border-color: var(--border-strong);
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+.composer-field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+}
+.composer-field textarea {
+  flex: 1;
+  min-height: 30px;
+  padding: 5px 2px;
+}
+.send-btn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 9px;
+  background: var(--text);
+  color: var(--bg);
+  cursor: pointer;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+.send-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+.send-arrow {
+  transform: rotate(-45deg);
+}
+.stop-square {
+  width: 11px;
+  height: 11px;
+  border-radius: 2px;
+  background: var(--bg);
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 4px 0;
+}
+.plus-btn,
+.bar-btn,
+.mode-trigger.compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  cursor: pointer;
+  border-radius: 8px;
+}
+.plus-btn {
+  position: relative;
+  justify-content: center;
+  width: 30px;
+  padding: 0;
+}
+.plus-btn.risky::after {
+  content: "";
+  position: absolute;
+  top: 4px;
+  inset-inline-end: 4px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--warn);
+}
+.bar-btn {
+  max-width: 260px;
+  padding: 0 8px;
+}
+.plus-btn:hover,
+.bar-btn:hover:not(:disabled),
+.mode-trigger.compact:hover {
+  background: var(--panel-3);
+}
+.bar-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.mode-trigger.compact {
+  padding: 0 8px;
+  border: none;
+  box-shadow: none;
+}
+.mode-trigger.compact .mode-chevron {
+  display: none;
+}
+.composer-bar .picker-menu {
+  bottom: calc(100% + 6px);
+  top: auto;
+}
+.plus-menu {
+  inset-inline-start: 0;
+  min-width: 240px;
+}
+.plus-menu kbd {
+  font-size: var(--fs-xs);
+  opacity: 0.7;
+}
+.warn-text {
+  color: var(--warn);
+}
+.model-picker .picker-menu {
+  inset-inline-end: 0;
+  inset-inline-start: auto;
+  width: 340px;
+  max-height: min(460px, 60vh);
+  display: flex;
+  flex-direction: column;
+}
+.menu-title {
+  padding: 4px 8px 6px;
+  font-size: var(--fs-xs);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.model-menu-head {
+  gap: 6px;
+  padding: 2px 2px 6px;
+}
+.rot180 {
+  transform: rotate(180deg);
+}
+.model-search {
+  margin: 0 2px 6px;
+}
+.effort-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 6px;
+}
+.effort-chip {
+  cursor: pointer;
+  font: inherit;
+  font-size: var(--fs-xs);
+}
+.effort-chip.active {
+  border-color: var(--gold);
+  color: var(--text);
+}
+.model-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+.pad-8 {
+  padding: 8px;
+}
+.context-ring {
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 30px;
+}
+.context-ring .ring-bg {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 2.5;
+}
+.context-ring .ring-fg {
+  fill: none;
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke: var(--gold);
+}
+.context-ring.warn .ring-fg {
+  stroke: var(--warn);
+}
+.context-ring.err .ring-fg {
+  stroke: var(--err);
+}

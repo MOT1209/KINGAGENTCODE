@@ -272,6 +272,8 @@ export interface SessionMeta {
 }
 
 export interface SessionRecord extends SessionMeta {
+  /** Input tokens of the latest request (how full the context window is). */
+  contextTokens?: number;
   transcript: TranscriptItem[];
   /** Token usage accumulated over the whole session. */
   usage?: { input: number; output: number };

@@ -28,4 +28,4 @@ The read/write role lists of the multi-agent system (`orchestrator/roles.ts`) ar
 
 ## Not yet implemented
 
-PDF and Office content, archive listing, image input to models, OCR, previews, binary editing with working copies and backups. Their order and the dependencies they need: [GATE4O_DEPENDENCY_DECISION.md](GATE4O_DEPENDENCY_DECISION.md) and §11 of [GATE4O_AGENT_TOOLS_AUDIT.md](GATE4O_AGENT_TOOLS_AUDIT.md).
+PDF and Office content, archive listing, image input to models, OCR, previews, binary editing with working copies and backups. Their order and the dependencies they need: [GATE4O_DEPENDENCY_DECISION.md](archive/GATE4O_DEPENDENCY_DECISION.md) and §11 of [GATE4O_AGENT_TOOLS_AUDIT.md](archive/GATE4O_AGENT_TOOLS_AUDIT.md).

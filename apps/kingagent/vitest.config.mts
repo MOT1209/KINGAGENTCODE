@@ -1,6 +1,32 @@
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
+
+/**
+ * electron-vite builds `import f from "./x?nodeWorker"` into a worker-thread factory. Vitest
+ * cannot run TypeScript in worker threads, so here the worker module's `handle` runs in
+ * process instead (tests/support/inProcessWorker.ts). Timeouts and memory limits are tested
+ * with real worker threads separately.
+ */
+function nodeWorkerInProcess(): Plugin {
+  const PREFIX = "\0node-worker-in-process:";
+  return {
+    name: "node-worker-in-process",
+    enforce: "pre",
+    async resolveId(id, importer) {
+      if (!id.endsWith("?nodeWorker")) return null;
+      const resolved = await this.resolve(id.slice(0, -"?nodeWorker".length), importer, { skipSelf: true });
+      return resolved ? PREFIX + resolved.id : null;
+    },
+    load(id) {
+      if (!id.startsWith(PREFIX)) return null;
+      const target = JSON.stringify(id.slice(PREFIX.length));
+      const support = JSON.stringify(new URL("./tests/support/inProcessWorker.ts", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+      return `import { handle } from ${target};\nimport { inProcessWorkerFactory } from ${support};\nexport default inProcessWorkerFactory(handle);\n`;
+    },
+  };
+}
 
 export default defineConfig({
+  plugins: [nodeWorkerInProcess()],
   test: {
     include: ["tests/**/*.test.ts"],
     environment: "node",

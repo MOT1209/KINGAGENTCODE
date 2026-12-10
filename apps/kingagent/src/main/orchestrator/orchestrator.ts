@@ -1026,7 +1026,12 @@ export class Orchestrator {
     const rt = run.agents.get(id);
     if (!rt?.workspace) return err("That agent has no workspace yet.");
     // After integration the worktree is removed; the branch still has the work.
-    const diff = fs.existsSync(rt.workspace.path) ? await run.worktrees.diff(rt.workspace) : await run.worktrees.branchDiff(rt.workspace.baseCommit, rt.workspace.branch);
+    let diff: string;
+    try {
+      diff = fs.existsSync(rt.workspace.path) ? await run.worktrees.diff(rt.workspace) : await run.worktrees.branchDiff(rt.workspace.baseCommit, rt.workspace.branch);
+    } catch (e) {
+      return err(`Could not read the agent's diff: ${(e as Error).message}`);
+    }
     if (!diff.trim()) return ok("(no changes)");
     return ok(diff.length > DIFF_LIMIT ? `${diff.slice(0, DIFF_LIMIT)}\n… (diff truncated)` : diff);
   }

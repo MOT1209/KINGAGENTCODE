@@ -1,6 +1,15 @@
 # Remote control from phone and web — design plan
 
-Status: **proposal, nothing built yet.** Decisions marked **(D1–D4)** need the owner's answer before work starts.
+Status: **decided 2026-12-10, R1a in progress.**
+
+| Decision | Answer |
+|---|---|
+| D1 Route | **Tailscale and same Wi-Fi (LAN)** in v1; no hosted relay |
+| D2 Client | **Web app (PWA)** served by the desktop |
+| D3 Approvals from the phone | **Per device, off until the user turns it on** |
+| D4 Push notifications | **Later**; in-app alerts only in v1 |
+
+LAN with a web app: phone browsers do not trust the desktop's self-signed certificate, so the first visit shows a warning that the user accepts by hand, and the app cannot be installed to the home screen over that route. The desktop shows the certificate's fingerprint so the user can compare it in the browser before accepting. Tailscale has a real certificate and is the recommended route.
 
 ## 1. Goal
 
@@ -71,7 +80,7 @@ A client that reconnects asks for the current state (`sessions:load`, pending ap
 | Route | Works from | HTTPS | Cost / setup | Proposal |
 |---|---|---|---|---|
 | **A. Tailscale** | anywhere the phone is on the user's tailnet | yes, real certificate via `tailscale serve` | free for personal use; install Tailscale on both | **v1** |
-| **B. Same Wi-Fi (LAN)** | home / office network only | self-signed; the phone must trust a pinned fingerprint from the QR code | none | v1, only with the native app (browsers warn on self-signed certificates) |
+| **B. Same Wi-Fi (LAN)** | home / office network only | self-signed; the browser warns once, the user compares the fingerprint shown on the desktop | none | v1 (decided), Tailscale recommended |
 | **C. Hosted relay / tunnel** (like T3 Connect) | anywhere, no setup | yes | needs a server or Cloudflare account and an account system; it is a service to run | later, separate decision |
 
 Default for all routes: the server listens on `127.0.0.1` only. LAN means the user picks one network interface; Tailscale means binding to the tailnet interface (100.x / fd7a:…) only.

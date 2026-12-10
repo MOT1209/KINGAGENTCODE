@@ -96,6 +96,7 @@ export function App() {
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<AgentStatus>("idle");
   const [usage, setUsage] = useState({ input: 0, output: 0 });
+  const [contextUsed, setContextUsed] = useState(0);
   const [git, setGit] = useState<GitStatus | null>(null);
   const [mcp, setMcp] = useState<McpServerStatus[]>([]);
   const [logs, setLogs] = useState<ToolLogEntry[]>([]);
@@ -153,6 +154,7 @@ export function App() {
         if (ev.type === "status" && ev.sessionId === sessionRef.current?.id) setStatus(ev.status);
         if (ev.type === "usage" && ev.sessionId === sessionRef.current?.id) {
           setUsage((u) => ({ input: u.input + ev.inputTokens, output: u.output + ev.outputTokens }));
+          if (ev.inputTokens > 0) setContextUsed(ev.inputTokens);
         }
         if (ev.type === "transcript" || ev.type === "delta") {
           setSession((s) => (s && s.id === ev.sessionId ? applyEvent(s, ev) : s));
@@ -197,6 +199,7 @@ export function App() {
       setProject(p);
       setSession(null);
       setUsage({ input: 0, output: 0 });
+      setContextUsed(0);
       setTabs([{ id: "chat", kind: "chat" }]);
       setActiveTab("chat");
       void refreshGit();
@@ -228,6 +231,7 @@ export function App() {
     const { record, running } = await king.sessions.load(id);
     setSession(record);
     setUsage(record.usage ?? { input: 0, output: 0 });
+    setContextUsed(record.contextTokens ?? 0);
     // A task may still be running (e.g. after a reload): keep the Stop button available.
     setRunningIds((r) => {
       const n = new Set(r);
@@ -244,6 +248,7 @@ export function App() {
     const rec = await king.sessions.create(mode);
     setSession(rec);
     setUsage({ input: 0, output: 0 });
+    setContextUsed(0);
     setStatus("idle");
     setActiveTab("chat");
     setSessions(await king.sessions.list());
@@ -814,6 +819,13 @@ export function App() {
                 providers={settings.providers}
                 activeProviderId={settings.activeProviderId}
                 onPickProvider={(id) => void saveSettings({ ...settings, activeProviderId: id })}
+                onPickModel={(id, model) =>
+                  void saveSettings({ ...settings, activeProviderId: id, providers: settings.providers.map((x) => (x.id === id ? { ...x, model } : x)) })
+                }
+                onPickEffort={(id, effort) =>
+                  void saveSettings({ ...settings, providers: settings.providers.map((x) => (x.id === id ? { ...x, effort } : x)) })
+                }
+                contextUsed={contextUsed}
                 permissions={settings.permissions}
                 onOpenSettings={(tab) => {
                   setSettingsTab(tab);

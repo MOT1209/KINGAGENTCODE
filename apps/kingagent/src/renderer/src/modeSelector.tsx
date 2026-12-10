@@ -9,7 +9,7 @@ import { useT } from "./i18n";
  * Keyboard: Enter/Space/ArrowUp/ArrowDown open; arrows, Home/End move; Enter selects;
  * Escape or Tab closes.
  */
-export function ModeSelector({ mode, onChange, disabled }: { mode: SessionMode; onChange: (m: SessionMode) => void; disabled?: boolean }) {
+export function ModeSelector({ mode, onChange, disabled, compact }: { mode: SessionMode; onChange: (m: SessionMode) => void; disabled?: boolean; compact?: boolean }) {
   const { t } = useT();
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(() => SESSION_MODES.indexOf(mode));
@@ -58,12 +58,12 @@ export function ModeSelector({ mode, onChange, disabled }: { mode: SessionMode; 
       <button
         ref={buttonRef}
         type="button"
-        className={`mode-trigger mode-${mode}`}
+        className={`mode-trigger mode-${mode} ${compact ? "compact" : ""}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={`${id}-list`}
         aria-label={`${t("chat.modeMenu")}: ${t(`chat.mode.${mode}`)}`}
-        title={t("chat.modeHint")}
+        title={compact ? `${t(`chat.modeDesc.${mode}`)}\n${t("chat.modeHint")}` : t("chat.modeHint")}
         disabled={disabled}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={(e) => {

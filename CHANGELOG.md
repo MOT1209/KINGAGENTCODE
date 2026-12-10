@@ -16,6 +16,8 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **`#` earlier conversations.** Type `#` to pick another conversation of this project; the agent reads its user and assistant messages (up to 30,000 characters each) with your message.
 - **Project scripts in `kingagent.json`.** `{"scripts": {"test": "npm test"}}` adds `/test`: the agent runs the script with `run_command` (through the usual approvals) and reports the result.
 - **Files changed per turn.** The "Worked for" line lists the files the turn wrote or edited; click one to see its diff.
+- **New message box design.** A rounded box with a square send button (stop while the agent works); below it "+" (images, project file @, command /, skill $, earlier conversation #, and the permissions with a warning dot when edits or commands run without asking), the model, the mode and a ring showing how full the context is.
+- **Model picker by provider.** The model button opens the providers; an API provider opens its model list (search, context size, refresh) and Anthropic shows the effort levels; FreeLLMAPI, Claude Code CLI and ACP agents are chosen with one click (FreeLLMAPI routes with `auto` when no model is set).
 - **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
 
 ## [0.3.4] — 2026-12-09

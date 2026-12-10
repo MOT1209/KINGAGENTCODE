@@ -490,6 +490,8 @@ export class AgentManager {
             onUsage: (inputTokens, outputTokens) => {
               const u = l.record.usage ?? { input: 0, output: 0 };
               l.record.usage = { input: u.input + inputTokens, output: u.output + outputTokens };
+              // The latest request's input is how full the context is (the ring under the message box).
+              if (inputTokens > 0) l.record.contextTokens = inputTokens;
               this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens });
             },
             onNotice: (level, noticeText) => this.notice(l, level, noticeText),

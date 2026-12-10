@@ -108,4 +108,3 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - Approvals from the phone and auto mode are off for every new device; turn them on per device in Settings → Remote control. Without them the phone shows "waiting for approval on the computer".
 - A device that is not used for 30 days must be paired again. The pairing link works once, for 5 minutes; the computer must allow the code within 2 minutes.
 - "Add to home screen" needs HTTPS (Tailscale route).
-

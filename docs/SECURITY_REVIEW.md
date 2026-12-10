@@ -193,4 +193,3 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Floods | 60 calls per 10 s per connection, 20 MB message cap, 10 s to say hello. |
 | The phone page is served with the app | Only `remote.html`, its manifest, icons and hashed assets are served (no directory listing, no path traversal); strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. |
 | Accountability | Every call, pairing and refusal is appended to `logs/remote-audit.jsonl` (device, address, method; no message text). |
-

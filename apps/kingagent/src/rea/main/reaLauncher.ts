@@ -10,12 +10,21 @@ export interface LaunchSpec {
   env: Record<string, string>;
 }
 
+/**
+ * In the packaged app, require.resolve answers with a path inside app.asar even for files that
+ * electron-builder unpacked. REA runs as its own Node process and loads its dependencies from
+ * disk, so it must start from app.asar.unpacked, where it and its dependencies really are.
+ */
+export function unpackedPath(p: string): string {
+  return p.replace(/([\\/])app\.asar([\\/])/, "$1app.asar.unpacked$2");
+}
+
 /** Path to the bundled REA CLI entry point, or null if the package is missing. */
 export function bundledReaEntry(): string | null {
   try {
     const req = createRequire(__filename);
     const pkgJson = req.resolve(`${REA_PACKAGE}/package.json`);
-    const entry = path.join(path.dirname(pkgJson), "scripts", "rea.mjs");
+    const entry = unpackedPath(path.join(path.dirname(pkgJson), "scripts", "rea.mjs"));
     return fs.existsSync(entry) ? entry : null;
   } catch {
     return null;

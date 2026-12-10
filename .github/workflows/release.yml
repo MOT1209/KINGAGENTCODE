@@ -76,7 +76,7 @@ jobs:
       - name: Build and publish the installer and latest.yml
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: npm run build && npx electron-builder --win --config electron-builder.yml --publish always
+        run: npm run build && npx electron-builder --win --config electron-builder.config.cjs --publish always
 
       - name: Keep the installer as a workflow artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

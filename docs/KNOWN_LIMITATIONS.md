@@ -34,7 +34,7 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 
 - **Windows only** has been built and tested.
 - **Installer is unsigned** → SmartScreen warning.
-- **Installer size ≈ 199 MB** because `asar` is disabled (REA runs bridge scripts from its package folder). The app has ≈12,300 files, so installing takes several minutes on machines with real-time antivirus scanning, and the first start takes ~30–40 s.
+- **Installer size ≈ 199 MB and ≈7,800 files.** The app itself is packed into `app.asar`, but REA and the packages it depends on (≈7,800 files) stay unpacked because REA runs as its own Node process and starts bridge scripts from its package folder. On machines with real-time antivirus scanning, installing can still take a few minutes (earlier versions had ≈12,800 files).
 - **Separated from the earlier "KingAgent" v0.5.7** (MOT1209/KingAgent), which uses `%APPDATA%\KingAgent`, `%LOCALAPPDATA%\Programs\KingAgent` and the shortcut `KingAgent.lnk`. Gate 4F found the 0.1.0 build clashing on all three; since then KingAgent stores data in `%APPDATA%\KingAgent-Alking`, installs to `%LOCALAPPDATA%\Programs\KingAgent-Alking` and uses the shortcut "KingAgent (Alking.ai)". Data written by earlier development builds to `%APPDATA%\KingAgent` is **not migrated** (that folder is shared with the other app); re-enter provider keys once.
 - **Clone on Windows:** `--recurse-submodules` fails because of a file name in REA's nested `unblob` submodule; use `git submodule update --init rea` (see README).
 - **Building the installer** needs the `rea/` submodule for two license files.

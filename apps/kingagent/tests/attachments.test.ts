@@ -332,3 +332,19 @@ describe("slash commands in the composer", async () => {
     expect(commandPrompt(review.command, review.args)).toContain("Do not change any files.");
   });
 });
+
+describe("file reads do not follow swaps or links", () => {
+  it.skipIf(process.platform === "win32")("skips a symlinked command file and a FIFO without hanging", async () => {
+    const root = tmp();
+    const outside = tmp();
+    fs.writeFileSync(path.join(outside, "secret.md"), "outside");
+    const pdir = path.join(root, ".kingagent", "commands");
+    fs.mkdirSync(pdir, { recursive: true });
+    fs.symlinkSync(path.join(outside, "secret.md"), path.join(pdir, "link.md"));
+    expect(listCustomCommands(root, path.join(root, "none"))).toEqual([]);
+    const { execFileSync } = await import("node:child_process");
+    execFileSync("mkfifo", [path.join(root, "pipe")]);
+    const out = await readMentionedFiles(root, ["pipe"]);
+    expect(out[0]!.note).toMatch(/not a file|could not be read/);
+  });
+});

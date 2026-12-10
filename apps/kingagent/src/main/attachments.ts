@@ -98,33 +98,38 @@ export async function readMentionedFiles(root: string, rels: string[]): Promise<
       continue;
     }
     try {
-      const st = await fsp.stat(abs);
-      if (!st.isFile()) {
-        out.push({ path: shown, note: "not a file" });
-        continue;
-      }
-      const room = Math.min(ATTACH_LIMITS.fileBytes, ATTACH_LIMITS.filesTotalBytes - total);
-      if (room <= 0) {
-        out.push({ path: shown, note: "not included: the attached files are already large; use read_file" });
-        continue;
-      }
-      const handle = await fsp.open(abs, "r");
+      // Open first and check the open file (not the path), so the file cannot be swapped
+      // between the check and the read. O_NONBLOCK: opening a FIFO must not hang.
+      const handle = await fsp.open(abs, fs.constants.O_RDONLY | (fs.constants.O_NONBLOCK ?? 0));
       let buf: Buffer;
+      let size: number;
       try {
-        buf = Buffer.alloc(Math.min(st.size, room));
-        await handle.read(buf, 0, buf.length, 0);
+        const st = await handle.stat();
+        if (!st.isFile()) {
+          out.push({ path: shown, note: "not a file" });
+          continue;
+        }
+        size = st.size;
+        const room = Math.min(ATTACH_LIMITS.fileBytes, ATTACH_LIMITS.filesTotalBytes - total);
+        if (room <= 0) {
+          out.push({ path: shown, note: "not included: the attached files are already large; use read_file" });
+          continue;
+        }
+        buf = Buffer.alloc(Math.min(size, room));
+        const { bytesRead } = await handle.read(buf, 0, buf.length, 0);
+        buf = buf.subarray(0, bytesRead);
       } finally {
         await handle.close();
       }
       if (looksBinary(buf)) {
-        out.push({ path: shown, note: `binary file (${st.size} bytes); not included` });
+        out.push({ path: shown, note: `binary file (${size} bytes); not included` });
         continue;
       }
       total += buf.length;
-      const cut = st.size > buf.length;
+      const cut = size > buf.length;
       // A cut may end inside a UTF-8 character; drop the broken tail.
-      const content = buf.toString("utf8").replace(/�+$/, "");
-      out.push({ path: shown, content, ...(cut ? { note: `first ${buf.length} of ${st.size} bytes; use read_file for the rest` } : {}) });
+      const content = buf.toString("utf8").replace(/\uFFFD+$/, "");
+      out.push({ path: shown, content, ...(cut ? { note: `first ${buf.length} of ${size} bytes; use read_file for the rest` } : {}) });
     } catch {
       out.push({ path: shown, note: "could not be read" });
     }
@@ -149,6 +154,25 @@ export async function findProjectFiles(root: string, query: string, limit = 50):
 const COMMAND_FILE_BYTES = 20_000;
 export const PROJECT_COMMANDS_DIR = path.join(".kingagent", "commands");
 
+/**
+ * A command file's text, or null for a symlink, a non-file or a file over the size limit.
+ * The checks are made on the open file, so it cannot be swapped between check and read
+ * (O_NOFOLLOW refuses symlinks where the OS has it; elsewhere the lstat after opening does).
+ */
+function readCommandFile(full: string): string | null {
+  const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
+  const fd = fs.openSync(full, flags);
+  try {
+    const st = fs.fstatSync(fd);
+    if (!st.isFile() || st.size > COMMAND_FILE_BYTES || fs.lstatSync(full).isSymbolicLink()) return null;
+    const buf = Buffer.alloc(st.size);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return buf.subarray(0, n).toString("utf8");
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
 function readCommandDir(dir: string, source: CustomCommand["source"]): CustomCommand[] {
   let names: string[];
   try {
@@ -162,10 +186,8 @@ function readCommandDir(dir: string, source: CustomCommand["source"]): CustomCom
     const name = file.slice(0, -3).toLowerCase();
     if (!COMMAND_NAME.test(name)) continue;
     try {
-      const full = path.join(dir, file);
-      const st = fs.lstatSync(full);
-      if (!st.isFile() || st.size > COMMAND_FILE_BYTES) continue; // no symlinks, no huge files
-      out.push(parseCommandFile(name, fs.readFileSync(full, "utf8"), source));
+      const text = readCommandFile(path.join(dir, file));
+      if (text !== null) out.push(parseCommandFile(name, text, source));
     } catch {
       /* unreadable: skipped */
     }

@@ -12,6 +12,10 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **`$` skills.** Type `$` to pick a skill: a folder with a `SKILL.md` (Claude-compatible) in `.kingagent/skills/` or `.claude/skills/` of the project, or in your skills folder (`/skills` opens it). The skill's instructions go with that message.
 - **Automatic conversation titles.** After the first answer, the session's model names the conversation in a few words (one small extra request; not for Claude Code CLI or ACP agents, which keep the first words of the message).
 - **"Worked for 7.4s".** A finished turn folds its tool calls and reasoning behind one line; click it to show them. Answers, warnings and errors stay visible.
+- **Push and pull requests from the Git panel.** New branch (your changes come along), Push (asks first; uses your Git sign-in) and Create PR (pushes, then opens GitHub's or GitLab's new pull request page). The agent itself still never pushes.
+- **`#` earlier conversations.** Type `#` to pick another conversation of this project; the agent reads its user and assistant messages (up to 30,000 characters each) with your message.
+- **Project scripts in `kingagent.json`.** `{"scripts": {"test": "npm test"}}` adds `/test`: the agent runs the script with `run_command` (through the usual approvals) and reports the result.
+- **Files changed per turn.** The "Worked for" line lists the files the turn wrote or edited; click one to see its diff.
 - **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
 
 ## [0.3.4] — 2026-12-09

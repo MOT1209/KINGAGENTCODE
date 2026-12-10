@@ -97,3 +97,6 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Image markup** is burned into the image when you press Done (the original is not kept). Text is placed rightwards from the click in every language.
 - **Skills**: at most 5 per message, 50 KB per SKILL.md. Only SKILL.md itself is sent; other files of the skill are read by the agent with its normal tools (inside the project), so the files of a skill in your own skills folder are not reachable by the agent's file tools.
 - **Automatic titles** use one small request to the session's model (at most 24 output tokens), not counted in the session's token totals. A title you see before the answer is the first 60 characters of your message.
+- **Push / Create PR**: always to `origin` and the current branch. Create PR knows GitHub and GitLab (gitlab.com); for other hosts push and open the pull request on the site. Push never asks for a password: sign in to Git once (credential manager or SSH key) in a terminal. Pre-push hooks do not run.
+- **`#` conversations** send the text of user and assistant messages only (no tool output), the newest 30,000 characters of each.
+- **`kingagent.json`**: only `scripts` is read for now. A script name that matches a built-in or a Markdown command is not shown.

@@ -23,7 +23,7 @@ import { isApiKind, keyForDraft, parseProviderDraft, testConnection, testSelecte
 import { testResultFromError } from "./opencode";
 import type { AgentManager } from "./agent/manager";
 import type { ApprovalBroker } from "./approvals";
-import { commitHooks, gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus } from "./git";
+import { commitHooks, gitCommitAll, gitDiff, gitDiscard, gitLog, gitStatus, gitCreateBranch, gitPush, gitRemoteInfo } from "./git";
 import type { McpManager } from "./mcp/manager";
 import { canonicalize } from "./pathGuard";
 import { searchRegistry } from "./mcp/registry";
@@ -34,7 +34,7 @@ import type { TerminalProfileId } from "../shared/types";
 import { TERMINAL_PROFILE_IDS } from "./terminalProfiles";
 import type { ToolLog } from "./toolLog";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
-import { AttachmentError, findProjectFiles, listCustomCommands, listSkills, loadSkills, readMentionedFiles, validatePayload } from "./attachments";
+import { AttachmentError, findProjectFiles, listCustomCommands, listSkills, loadConversations, loadSkills, readMentionedFiles, validatePayload } from "./attachments";
 import { composeMessage, type MentionedFile, type SendPayload, type TranscriptAttachment } from "../shared/attachments";
 import { tm } from "./i18n";
 
@@ -321,6 +321,23 @@ export function registerIpc(d: IpcDeps): void {
     if (r.code !== 0) throw new Error(r.stderr || r.stdout || tm("main.ipc.commitFailed"));
     return r.stdout;
   });
+  handle("git:remote", () => gitRemoteInfo(requireRoot()));
+  handle("git:createBranch", async (nameRaw: unknown) => {
+    const r = await gitCreateBranch(requireRoot(), str(nameRaw, "branch name", 200).trim());
+    if (r.code !== 0) throw new Error(r.stderr.trim() || tm("main.ipc.branchFailed"));
+  });
+  handle("git:push", async () => {
+    const r = await gitPush(requireRoot());
+    if (r.code !== 0) throw new Error((r.stderr || r.stdout).trim() || tm("main.ipc.pushFailed"));
+    return r.stdout;
+  });
+  // The page is computed here from origin's URL; the renderer cannot pass a URL to open.
+  handle("git:openPullRequest", async () => {
+    const info = await gitRemoteInfo(requireRoot());
+    if (!info.prUrl) throw new Error(tm("main.ipc.noPullRequestHost"));
+    await shell.openExternal(info.prUrl);
+    return info.prUrl;
+  });
   handle("git:discard", async (rel: unknown) => {
     const r = await gitDiscard(requireRoot(), str(rel, "path"));
     if (r.code !== 0) throw new Error(r.stderr || tm("main.ipc.discardFailed"));
@@ -355,9 +372,12 @@ export function registerIpc(d: IpcDeps): void {
         : await readMentionedFiles(requireRoot(), payload.files)
       : [];
     const skills = payload.skills?.length ? loadSkills(root, skillsDir(), payload.skills) : [];
-    const text = composeMessage(payload.text, payload.texts, mentioned, skills);
+    // Earlier conversations: only this project's, never the one being sent to.
+    const conversations = loadConversations((cid) => d.sessions.load(cid), root, payload.conversations ?? [], sessionId);
+    const text = composeMessage(payload.text, payload.texts, mentioned, skills, conversations);
     const attachments: TranscriptAttachment[] = [
       ...skills.map((k) => ({ kind: "skill" as const, name: k.name })),
+      ...conversations.map((c) => ({ kind: "conversation" as const, id: c.id, title: c.title })),
       ...images.map((i) => ({ kind: "image" as const, name: i.name, preview: i.preview })),
       ...(payload.texts ?? []).map((t) => ({ kind: "text" as const, name: t.name, chars: t.text.length })),
       ...mentioned.map((f) => ({ kind: "file" as const, path: f.path, included: f.content !== undefined, ...(f.note ? { note: f.note } : {}) })),

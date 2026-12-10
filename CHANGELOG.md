@@ -4,6 +4,9 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+### Changed
+- **Faster installation: about 40% fewer files.** The app is now packed into `app.asar`; only REA and the packages it depends on stay as separate files, because REA runs as its own process. Type definitions, TypeScript sources and README/CHANGELOG files of dependencies are no longer shipped. The installed app has ≈7,800 files instead of ≈12,800, so Windows Defender has far fewer files to scan. Build with `electron-builder --config electron-builder.config.cjs`.
+
 ## [0.3.4] — 2026-12-09
 
 ### Added

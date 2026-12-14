@@ -65,3 +65,9 @@ jobs:
         env:
           KINGAGENT_REA_TEST: "1"
         run: npx vitest run tests/rea.runtime.test.ts
+
+      - name: Package the app (unpacked folder, no installer)
+        run: npx electron-builder --win --dir --publish never --config electron-builder.config.cjs
+
+      - name: Packaged app smoke test (REA from app.asar.unpacked, node-pty from app.asar)
+        run: node scripts/check-packaged.mjs release/win-unpacked

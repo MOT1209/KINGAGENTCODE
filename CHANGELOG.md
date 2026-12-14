@@ -21,6 +21,14 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
 - **Control KingAgent from your phone (preview).** Settings → Remote control starts a small server on this computer; scan the QR code with your phone to open a web page that lists this project's conversations, starts new ones, sends messages, stops the agent and shows the work live. Each phone is paired once: it shows a 4-digit code and you allow it on the computer. Approvals and auto mode are off for a phone until you allow them per device; devices can be removed at any time and every call is logged in `logs/remote-audit.jsonl`. Routes: this computer only, through Tailscale (`tailscale serve`), or **home Wi-Fi**: HTTPS with a certificate this computer makes for its own addresses (Settings shows its fingerprint to compare on the phone; the browser warns once), and only devices on a private network can connect. New dependencies: `ws` 8.23.2 (MIT) and `qrcode-generator` 2.0.4 (MIT).
 
+### Changed
+- Gate 4K, 4M and 4O reports moved to `docs/archive/`.
+- **Faster installation: about 40% fewer files.** The app is now packed into `app.asar`; only REA and the packages it depends on stay as separate files, because REA runs as its own process. Type definitions, TypeScript sources and README/CHANGELOG files of dependencies are no longer shipped. The installed app has ≈7,800 files instead of ≈12,800, so Windows Defender has far fewer files to scan. Build with `electron-builder --config electron-builder.config.cjs`.
+
+### Security
+- **Documents are parsed in a separate worker thread.** A crafted PDF or Office file can no longer freeze the app: `read_document` and `list_archive` run in a worker with a 30-second and 1 GB limit, and a document that exceeds them is reported as unreadable.
+- **Multi-agent integration re-reads the git config.** An agent could add a git filter or diff driver to the repository config after its workspace was created; git would then run that program while KingAgent read or merged the agent's work. The config (including a worktree's own `config.worktree`) is now checked before every such git call and again right before the merge, and the step is refused if a risky key is present.
+
 ## [0.3.4] — 2026-12-09
 
 ### Added

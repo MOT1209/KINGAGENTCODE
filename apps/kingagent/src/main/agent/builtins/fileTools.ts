@@ -11,9 +11,8 @@ import { resolveInWorkspace, toWorkspaceRelative } from "../../pathGuard";
 import { detectFileType } from "../../files/detect";
 import type { DocumentContent } from "../../files/document";
 import { inspectFile } from "../../files/inspect";
-import { readDocx, readOdf, readPptx, readXlsx } from "../../files/office";
-import { PdfPasswordError, readPdf } from "../../files/pdf";
-import { listZip, SUSPICIOUS_RATIO, ZipLimitError } from "../../files/zip";
+import { runDocumentJob } from "../../files/documentRunner";
+import { SUSPICIOUS_RATIO } from "../../files/zip";
 import { defineTool, type BuiltinTool, type ToolHelpers } from "../toolRegistry";
 import type { ToolContext } from "../tools";
 
@@ -109,37 +108,21 @@ const readDocumentTool = defineTool({
     if ("error" in loaded) return h.fail(loaded.error);
     const { target, data } = loaded;
     const type = detectFileType(data.subarray(0, 4096), target);
-    try {
-      let doc: DocumentContent;
-      switch (type.format) {
-        case "pdf":
-          doc = await readPdf(data, { pages: input.pages });
-          break;
-        case "docx":
-          doc = readDocx(data);
-          break;
-        case "xlsx":
-          doc = readXlsx(data, { sheet: input.sheet, rows: input.rows });
-          break;
-        case "pptx":
-          doc = readPptx(data, { slides: input.pages });
-          break;
-        case "odt":
-        case "ods":
-        case "odp":
-          doc = readOdf(data, type.format, { pages: input.pages, sheet: input.sheet, rows: input.rows });
-          break;
-        default:
-          return h.fail(
-            `${target} is detected as ${type.format} (${type.category}), which read_document does not read.${type.category === "text" || type.category === "code" || type.category === "data" || type.category === "markup" ? " Use read_file." : " Use inspect_file to see what KingAgent can do with it."}`,
-          );
-      }
-      if (type.extensionMismatch) doc.warnings.unshift(`The file extension does not match its content (${type.extensionMismatch}).`);
-      return h.ok(renderDocument(target, doc));
-    } catch (err) {
-      if (err instanceof PdfPasswordError || err instanceof ZipLimitError) return h.fail(`${target}: ${err.message}`);
-      return h.fail(`${target} could not be read as ${type.format}: ${(err as Error).message}`);
+    if (!["pdf", "docx", "xlsx", "pptx", "odt", "ods", "odp"].includes(type.format)) {
+      return h.fail(
+        `${target} is detected as ${type.format} (${type.category}), which read_document does not read.${type.category === "text" || type.category === "code" || type.category === "data" || type.category === "markup" ? " Use read_file." : " Use inspect_file to see what KingAgent can do with it."}`,
+      );
     }
+    // Parsed in a worker thread with time and memory limits: a heavy or hostile file cannot freeze the app.
+    const res = await runDocumentJob({ op: "document", format: type.format, data, pages: input.pages, sheet: input.sheet, rows: input.rows });
+    if (!res.ok) {
+      if (res.kind === "password" || res.kind === "limit") return h.fail(`${target}: ${res.message}`);
+      return h.fail(`${target} could not be read as ${type.format}: ${res.message}`);
+    }
+    if (!("doc" in res)) return h.fail(`${target} could not be read as ${type.format}.`);
+    const doc: DocumentContent = res.doc;
+    if (type.extensionMismatch) doc.warnings.unshift(`The file extension does not match its content (${type.extensionMismatch}).`);
+    return h.ok(renderDocument(target, doc));
   },
 });
 
@@ -171,12 +154,9 @@ const listArchiveTool = defineTool({
     if (!data.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && !data.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x05, 0x06]))) {
       return h.fail(`${target} is a ${type.format} archive; only ZIP-family archives can be listed in this build.`);
     }
-    let entries;
-    try {
-      entries = listZip(data);
-    } catch (err) {
-      return h.fail(`${target} is not a readable ZIP archive: ${(err as Error).message}`);
-    }
+    const res = await runDocumentJob({ op: "list", data });
+    if (!res.ok || !("entries" in res)) return h.fail(`${target} is not a readable ZIP archive: ${res.ok ? "no entries" : res.message}`);
+    const entries = res.entries;
     const f = input.filter?.toLowerCase();
     const shown = f ? entries.filter((e) => e.name.toLowerCase().includes(f)) : entries;
     const total = entries.reduce((s, e) => s + e.size, 0);

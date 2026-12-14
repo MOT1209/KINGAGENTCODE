@@ -25,6 +25,9 @@ import { sessionTitle, useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
 import { ATTACH_LIMITS, conversationAt, isLongPaste, mentionAt, pastedName, skillAt, slashAt, type CustomCommand, type SendPayload, type SkillInfo, type TranscriptAttachment } from "../../shared/attachments";
 import { king } from "./api";
+import { classifyDeterministic } from "../../shared/classifier";
+import { DOMAIN_WORKSPACE, type TaskDomain } from "../../shared/task";
+import { TaskDomainBadge } from "./taskDomain";
 import { AnnotateDialog } from "./annotate";
 import { foldTurns, formatDuration, turnFiles } from "./transcriptFold";
 import {
@@ -496,6 +499,8 @@ function Composer(p: ComposerProps) {
   const [viewer, setViewer] = useState<number | null>(null);
   const [editing, setEditing] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [domainOverride, setDomainOverride] = useState<TaskDomain | null>(null);
+  const classification = useMemo(() => classifyDeterministic(p.draft), [p.draft]);
   const plainPaste = useRef(false);
   const fileInput = useRef<HTMLInputElement>(null);
   // Grow with the text up to the CSS max-height, then scroll.
@@ -749,6 +754,14 @@ function Composer(p: ComposerProps) {
           onPermissions={() => p.onOpenSettings("permissions")}
           permissions={p.permissions}
         />
+        {p.draft.trim() ? (
+          <TaskDomainBadge
+            domain={domainOverride ?? classification.domain}
+            secondaryDomains={classification.secondaryDomains}
+            workspaceType={DOMAIN_WORKSPACE[domainOverride ?? classification.domain]}
+            onCorrect={setDomainOverride}
+          />
+        ) : null}
         <span className="spacer" />
         <ModelPicker
           providers={p.providers}

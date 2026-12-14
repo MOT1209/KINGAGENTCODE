@@ -14,4 +14,4 @@ Issue #24 («في اخطاء بل قسم نشط الوكيل») has a one-line b
 - Regression test: `tests/activity.test.ts` seeds a running external tool, ends the task in error, and asserts the item settles to `error` and the session is not running.
 
 ## Not verified
-Live Electron UI on Windows (NOT VERIFIED in this Linux environment); the exact symptom the reporter saw is unknown because the issue body is one line — if it persists, a screenshot/steps are needed.
+Live Electron UI on Windows was NOT VERIFIED manually (this work ran in a Linux environment); the regression test passed locally and in the green Windows CI on PR #42 (merged to `main` at `ee02e54`). The exact symptom the reporter saw is unknown because the issue body is one line — if it persists, a screenshot/steps are needed. See the Issue #24 recommendation in `reports/PHASE_0_1_CLOSEOUT.md`.

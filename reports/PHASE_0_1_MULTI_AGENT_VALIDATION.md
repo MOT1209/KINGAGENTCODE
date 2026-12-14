@@ -14,4 +14,4 @@ Worktree mutations serialized per repository (CI root-cause fix). No architectur
 3 integration tests + 1 worktree test assert refusal when an agent adds a git filter to config. In this sandbox `/usr/bin/git` is a wrapper (`hatch-git`) that strips untrusted config keys on write, so the risky key never lands and `riskyRepoConfig` correctly returns []. These tests pass on Windows CI (only 1 unrelated failure in run 49362503889).
 
 ## NOT VERIFIED
-Windows 11 Electron multi-agent run; worktree cleanup under antivirus file locking.
+Manual multi-agent run inside Electron on Windows 11, and worktree cleanup under real antivirus file locking, were not done. Automated coverage is verified: the orchestrator suites, including the concurrent-worktree regression, passed on Windows CI for PR #42 (merged to `main` at `ee02e54`).

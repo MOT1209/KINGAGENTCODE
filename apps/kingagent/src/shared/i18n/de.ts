@@ -1216,5 +1216,11 @@ export const de: Record<keyof typeof en, string> = {
   "terminal.profile.pwsh": "PowerShell 7",
   "terminal.profile.powershell": "Windows PowerShell",
   "terminal.profile.cmd": "Eingabeaufforderung (cmd)",
+  "task.domain": "Aufgabentyp",
+  "task.domain.coding": "Programmieren", "task.domain.research": "Recherche", "task.domain.documents": "Dokumente",
+  "task.domain.data_analysis": "Datenanalyse", "task.domain.browser": "Browser (Fundament)",
+  "task.domain.computer_use": "Computer (Freigabe nötig)", "task.domain.automation": "Automatisierung", "task.domain.general": "Allgemein",
+  "task.correct": "Aufgabentyp korrigieren", "task.workspace": "Arbeitsbereich", "task.capabilities": "Fähigkeiten",
+  "task.foundationOnly": "Nur Fundament — noch nicht verfügbar",
   "terminal.profile.gitbash": "Git Bash",
 };

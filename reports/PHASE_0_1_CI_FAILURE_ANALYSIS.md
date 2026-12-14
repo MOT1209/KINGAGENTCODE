@@ -13,4 +13,4 @@
 - Shared test `waitFor` timeout raised 15 s → 30 s (test timeout is 90 s), because serialized creation makes the second agent legitimately wait for the first one's git processes. No assertion was weakened.
 
 ## Local reproduction (Linux, Node 24.22.1)
-The recovery suite passes locally before and after the fix (13/13), including the cancel/cancel-all test. The Windows lock contention itself is **NOT VERIFIED** locally; CI on the PR is the verification.
+The recovery suite passes locally before and after the fix (13/13), including the cancel/cancel-all test. The Windows lock contention itself was not reproduced locally; verification was Windows CI on PR #42, which was green (typecheck/test/build and CodeQL passed, CodeRabbit skipped) and the fix merged to `main` at `ee02e54`.

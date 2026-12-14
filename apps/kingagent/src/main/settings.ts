@@ -1,7 +1,9 @@
 import fs from "node:fs";
 import { normalizeSessionMode } from "../shared/modes";
 import path from "node:path";
-import type { McpServerConfig, PermissionMode, ProviderConfig, RemoteSettings, Settings, ToolPermissions } from "../shared/types";
+import type { CoreSettings, McpServerConfig, PermissionMode, ProviderConfig, RemoteSettings, Settings, ToolPermissions } from "../shared/types";
+import { DEFAULT_CORE_SETTINGS } from "../shared/types";
+import { isWorkspaceType } from "../shared/task";
 import { cleanHeaders } from "../shared/mcpRemote";
 import type { StoredOAuth } from "./mcp/oauth";
 import { tm } from "./i18n";
@@ -157,6 +159,20 @@ export function normalizeMcpServer(raw: unknown): McpServerConfig | null {
   return out;
 }
 
+/** Backward-compatible core migration: unknown fields tolerated, no permission expansion. */
+export function normalizeCoreSettings(raw: unknown): CoreSettings {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<CoreSettings>;
+  const roots: CoreSettings["workspaceRoots"] = {};
+  if (r.workspaceRoots && typeof r.workspaceRoots === "object")
+    for (const [k, v] of Object.entries(r.workspaceRoots))
+      if (isWorkspaceType(k) && typeof v === "string" && v.trim()) roots[k] = v.trim().slice(0, 1024);
+  return {
+    classificationEnabled: r.classificationEnabled !== false,
+    showTaskDomain: r.showTaskDomain !== false,
+    workspaceRoots: roots,
+  };
+}
+
 export function defaultSettings(): Settings {
   return {
     theme: "dark",
@@ -177,6 +193,7 @@ export function defaultSettings(): Settings {
     recentProjects: [],
     agents: { ...DEFAULT_AGENT_SETTINGS },
     remote: { ...DEFAULT_REMOTE },
+    core: { ...DEFAULT_CORE_SETTINGS },
   };
 }
 
@@ -238,6 +255,7 @@ export function normalizeSettings(raw: unknown): Settings {
     recentProjects: stringList(r.recentProjects, 12),
     agents: normalizeAgentSettings(r.agents),
     remote: normalizeRemote(r.remote),
+    core: normalizeCoreSettings(r.core),
   };
   if (!settings.providers.some((p) => p.id === settings.activeProviderId)) {
     settings.activeProviderId = settings.providers[0]!.id;

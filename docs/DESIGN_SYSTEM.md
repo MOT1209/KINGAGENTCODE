@@ -49,7 +49,7 @@ All visual decisions live in one stylesheet, `apps/kingagent/src/renderer/src/st
 | `.btn` | `.primary`, `.ghost`, `.danger`, `.sm`, `.block` | one primary action per area |
 | `.icon-btn` | `.active`, `:disabled` | always give `aria-label` or `title` |
 | inputs, `select`, `textarea` | | shared look, accent focus ring |
-| `.segmented` | `button.active` | mode switches (Plan / Build, theme, font scale) |
+| `.segmented` | `button.active` | switches (theme, font scale) |
 | `.chip` | `.ok`, `.warn`, `.err`, `.gold` | pill status / label |
 | `.badge-ok/-warn/-err/-info/-muted` | | compact square badges (pricing, kinds, git status) |
 | `.dot` | `.ok`, `.err`, `.busy` | status dot; `.busy` pulses |
@@ -60,6 +60,10 @@ All visual decisions live in one stylesheet, `apps/kingagent/src/renderer/src/st
 | `.panel-head`, `.panel-head-sub`, `.section`, `.section-label` | | panel chrome |
 | `.dialog*`, `.overlay`, `.toast` | | modal and toast surfaces |
 | `.empty` | | empty states |
+| `.composer-box`, `.composer-field`, `.composer-bar`, `.composer-foot` | `.composer-drop` while dragging | message box: rounded field with the square send/stop button; the bar below holds the `+` menu, `.model-picker`, the mode button and the context ring |
+| `.worked-line`, `.worked-files`, `.worked-file` | | the folded "Worked for …" line of a finished turn and its changed files |
+| `.annotate*` | | the image annotation editor (canvas, tool bar, colours, text input) |
+| `.remote-*` | | Settings → Phone & web: routes, status, QR pairing, certificate fingerprint (`.remote-fp`), devices and their permissions |
 
 ### Utilities
 
@@ -82,3 +86,7 @@ The terminal reads `--term-*` and `--font-mono` through `getComputedStyle`. A `M
 - `html[dir="rtl"]` is set from the UI language.
 - Use logical properties. Mirror direction icons with `.flip-rtl`.
 - Letter-spacing is removed for Arabic labels (`.panel-head`, `.section-label`).
+
+## Phone page
+
+The phone page (`remote.html`, dark theme) loads the desktop stylesheet (`styles.css`, so the same tokens and components) and adds `renderer/remote/remote.css` for a single column: safe areas, touch targets of at least 44 px, 16 px text in the message box (no zoom on iPhone), and approval cards with a warning border (`.remote-approval`, `.risk-high` in the error colour). The back arrow is mirrored in Arabic with `.flip-rtl`.

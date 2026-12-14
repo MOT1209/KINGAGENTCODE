@@ -11,19 +11,25 @@ KINGAGENTCODE/
 │   ├── src/main/           Electron main process (Node)
 │   │   ├── index.ts        App lifecycle, windows, splash, menu, wiring
 │   │   ├── ipc.ts          The only renderer↔system bridge; paths confined to the workspace
-│   │   ├── agent/          Agent loop, tools, system prompt, providers/
-│   │   ├── mcp/manager.ts  MCP client connections (stdio) for every server
+│   │   ├── agent/          Agent loop, tools, tool registry, system prompt, titles, providers/
+│   │   ├── attachments.ts  Composer payloads: images, @ files, / commands, $ skills, # conversations, kingagent.json
+│   │   ├── files/          File intelligence: type detection, PDF/Office/archive parsing in a worker thread
+│   │   ├── mcp/            MCP clients (stdio + Streamable HTTP), OAuth sign-in, MCP Registry search
+│   │   ├── orchestrator/   Multi-agent mode: registry, task graph, worktrees, integration, run store
+│   │   ├── remote/         Remote control: server, devices, pairing, scopes, certificate (phone & web)
 │   │   ├── settings.ts     Settings + DPAPI-encrypted secrets
 │   │   ├── approvals.ts    Approval broker (main waits for the user)
 │   │   ├── pathGuard.ts    Workspace confinement (realpath-based)
 │   │   ├── workspace.ts    Listing, reading, search, project summary
-│   │   ├── git.ts          Status, diff, log, discard, local commit
+│   │   ├── git.ts          Status, diff, log, discard, commit, new branch, push, pull-request link
 │   │   ├── commandRunner.ts PowerShell command execution with timeout/cancel
 │   │   ├── terminal.ts     Interactive terminals (node-pty / ConPTY)
 │   │   ├── sessions.ts     Session history (JSON per session)
+│   │   ├── updater.ts      In-app updates from GitHub Releases
 │   │   └── toolLog.ts      Tool execution log (JSONL)
 │   ├── src/preload/        contextBridge API exposed as window.king
-│   ├── src/renderer/       React UI (welcome, explorer, chat, activity, git, MCP, logs, dialogs)
+│   ├── src/renderer/       React UI (welcome, explorer, chat, composer, activity, git, MCP, agents, settings)
+│   │   ├── remote.html     The phone page (served by the remote server; its code is in remote/)
 │   ├── scripts/ui-capture.cjs  Dev-only visual check of the real Electron app (throw-away profile)
 │   ├── src/rea/            Everything REA-specific, in one folder
 │   │   ├── shared/reaConfig.ts   Server definition, core tool set, guided-analysis prompts
@@ -53,8 +59,14 @@ KINGAGENTCODE/
 
 ### Modes
 
-- **Plan** — read-only tools only (list, read, search, overview, git status/diff). Write tools are not even offered; MCP tools needing approval are refused.
-- **Build** — adds `write_file`, `edit_file`, `run_command`. Each still goes through the permission gate.
+Each session has a mode, switched beside the composer (Shift+Tab) and enforced in main:
+
+- **Plan** — read-only tools only (list, read, search, overview, git status/diff). Write tools are not even offered; MCP tools needing approval are refused. The plan is approved (or rejected with feedback) before anything changes.
+- **Manual** — every write, command and MCP tool asks (the default permissions).
+- **Accept Edits** — workspace edits are applied without asking; commands and MCP tools still ask.
+- **Auto** — also runs read-only inspection commands without asking.
+
+Credential files, CI configs, deletions and high-risk commands always ask, in every mode.
 
 ### Permission gate
 
@@ -80,7 +92,7 @@ The **provider catalog** (`src/shared/providerCatalog.ts`) holds ~50 researched 
 
 ## MCP and REA
 
-`McpManager` owns all MCP client connections (official SDK, stdio transport). It reconciles with settings (connect new/changed, close removed/disabled), keeps tool lists, stderr tails and state, and exposes enabled tools to the agent as `mcp__<server>__<tool>` (≤ 64 chars).
+`McpManager` owns all MCP client connections (official SDK; stdio for local servers, Streamable HTTP with OAuth sign-in for remote ones; `mcp/registry.ts` searches the official MCP Registry). It reconciles with settings (connect new/changed, close removed/disabled), keeps tool lists, stderr tails and state, and exposes enabled tools to the agent as `mcp__<server>__<tool>` (≤ 64 chars).
 
 REA is a built-in server whose command is the sentinel `kingagent:bundled-rea`. `reaLauncher.resolveLaunch` turns it into `process.execPath scripts/rea.mjs mcp` with `ELECTRON_RUN_AS_NODE=1`, i.e. REA runs on Electron's embedded Node 24.23 — which satisfies REA's engine requirement even when the system Node is older. Users can point the server at `npx -y rea-agents@latest mcp` instead.
 
@@ -91,6 +103,32 @@ Because REA has ~270 tools:
 
 The REA panel offers guided analyses (application overview, Electron/JS app, feature trace, website, reimplementation plan) that hand a prepared, evidence-focused prompt to the agent, and a console to run any REA tool once with JSON arguments (logged like agent calls).
 
+## Composer (message box)
+
+The message box (`renderer/src/composer.tsx`, `modelPicker.tsx`, `annotate.tsx`) sends a `SendPayload`; main re-checks all of it in `attachments.ts` (`validatePayload`) before it reaches the agent:
+
+| Trigger | What it adds | Where it is resolved |
+|---|---|---|
+| `/` | Built-in commands and the project's `.kingagent/commands/*.md`; `kingagent.json` scripts as `/run <name>` | `listCustomCommands`, `readProjectConfig` |
+| `@` | Project files, read through `resolveInWorkspace` | `findProjectFiles`, `readMentionedFiles` |
+| `$` | Skills: folders with a `SKILL.md` (project or user) | `listSkills`, `loadSkills` |
+| `#` | An earlier conversation of the same project: its user and assistant turns, newest part kept | `loadConversations`, `conversationText` |
+| Images | Pasted, dropped or attached; drawn on in the annotation editor; ≤ 5 MB, re-checked by bytes | `validatePayload` |
+| Long pastes | Become a text attachment from 3,000 characters or 60 lines | `shared/attachments.ts` (`LONG_PASTE`) |
+
+Attachments are wrapped in tagged blocks with escaped names so their text cannot pose as instructions. After the first answer `agent/titles.ts` names the conversation; a finished turn folds into a "Worked for …" line with the files it changed (`transcriptFold.ts`). The model button opens providers, then that provider's models (FreeLLMAPI uses `auto`).
+
+## Remote control (phone & web)
+
+`src/main/remote/` lets a paired phone or browser use KingAgent; everything still runs on the computer. Off by default (Settings → Phone & web). Design and decisions: [REMOTE_CONTROL_PLAN.md](REMOTE_CONTROL_PLAN.md).
+
+- **Transport:** one HTTP(S) server with a WebSocket on `/ws` (`server.ts`, `ws`). It also serves the phone page (`remote.html` and its hashed assets only) from the built renderer, from inside `app.asar` in installed builds.
+- **Routes** (`controller.ts`): *this computer* and *Tailscale* listen on 127.0.0.1 (`tailscale serve` publishes it on the tailnet with HTTPS); *home Wi-Fi* listens on all addresses over HTTPS with a self-signed ECDSA certificate made by `cert.ts` with `node:crypto`, drops peers outside private networks before TLS, and restarts when the computer's addresses change.
+- **Pairing** (`pairing.ts`): a one-time link in a QR code (5 min) → the phone shows a 4-digit code → the user allows it on the computer. **Devices** (`devices.ts`) are stored as SHA-256 token hashes with per-device scopes and a 30-day idle expiry.
+- **Calls** (`rpc.ts`): an allowlist of 14 IPC methods, each with a scope (`sessions:read`, `chat:send`, `approvals:respond`, `mode:auto`), limited to the project open on the computer. They run the same handlers as the desktop window (`registerIpc` returns them); events are forwarded per scope.
+- **Checks:** Host and Origin allowlists (DNS rebinding), rate limits, lockout after failed attempts, and an audit log.
+- **Phone page:** `renderer/remote/` (`RemoteApp.tsx`, `client.ts`) — conversations, new conversation, send/stop, mode, live transcript and approval cards; Arabic, English and German.
+
 ## Persistence (userData = `%APPDATA%\KingAgent-Alking`)
 
 | File | Content |
@@ -99,10 +137,15 @@ The REA panel offers guided analyses (application overview, Electron/JS app, fea
 | `secrets.json` | `{ providerId: base64(DPAPI ciphertext) }` — refuses to store when OS encryption is unavailable |
 | `sessions/<uuid>.json` | Session metadata, transcript, provider-native history |
 | `logs/tool-log.jsonl` | One line per tool execution: time, source, server, tool, input, ok, approved, output (≤ 4 KB), duration |
+| `model-catalog.json` | Cached model lists per provider (model discovery) |
+| `agent-runs/` | Multi-agent run state for restart recovery |
+| `remote-devices.json` | Paired devices: name, scopes, SHA-256 hash of the token (mode 0600) |
+| `remote-tls.json` | Home Wi-Fi certificate and its private key (mode 0600) |
+| `logs/remote-audit.jsonl` | One line per remote call, pairing and refusal (device, address, method; no message text) |
 
 ## Build and packaging
 
-- `electron-vite` builds main (CJS), preload (CJS, sandbox-compatible) and renderer (React).
+- `electron-vite` builds main (CJS, plus the document worker as its own file), preload (CJS, sandbox-compatible) and renderer (React; `index.html`, `splash.html` and the phone page `remote.html`).
 - `electron-builder` produces an NSIS installer (the app in `app.asar`; REA and its dependencies in `app.asar.unpacked`, computed in `electron-builder.config.cjs`) with KingAgent icons, Start-menu/desktop shortcuts, a branded license page, and REA/third-party notices under `resources/licenses/`.
 - Icons are generated by `scripts/make-icons.mjs` (pure Node) from the crown mark.
 

@@ -1,8 +1,8 @@
 # Multi-agent orchestration (Gate 4N)
 
-Status: **phases 1–2 complete — engine, delegation, review/integration, checkpoints and report; no UI yet.**
+Status: **released in 0.3.4 — engine, delegation, review/integration, checkpoints, report, the Agents tab and Settings → Agents.**
 Everything is off by default (`Settings.agents.enabled = false`), so KingAgent behaves exactly as before.
-There is no settings screen yet: to try it, set `"agents": { "enabled": true }` in `settings.json` (userData).
+Turn it on in **Settings → Multi-agent** (see [Dashboard and settings](#dashboard-and-settings-ui)).
 
 ## Hierarchy (hard limits)
 1 main orchestrator → 1–4 primary agents → 0–2 subagents each, at most 13 agents. Settings can lower the limits, never raise them (`src/shared/agents.ts`). Subagents cannot spawn.
@@ -55,7 +55,7 @@ The main model (or the user, through it) then decides with `retry_agent {id}`: i
 ## Dashboard and settings (UI)
 - **Agents tab** (activity-bar button, CPU icon): progress, active agents (x / 13), tokens (shown only where the provider reports them, else "Unavailable"), checkpoints; the **hierarchy tree** (expand/collapse), **agent cards** (status, role, model/provider, task, tokens, Details / Cancel / Retry), the **activity timeline**, and a **detail view** per agent (task, owned files, dependencies, attempts, branch, changed files, output, workspace diff, log with events and the tail of its own conversation). It updates live from main-process change notifications (`agents:changed`, throttled to ~4/s).
 - **Controls**: *Pause* (no new agent starts; running agents are **not** interrupted), *Resume*, *Cancel* (agent + its subtree), *Cancel all* (asks to click twice), *Retry* (failed/cancelled agents, max 3 restarts), *Report* (the final report as JSON). There is deliberately **no Start button**: agents start by themselves when their dependencies are done; pausing before delegating is the way to hold them.
-- **Settings → Agents**: enable, primary agents (1–4), subagents on/off and per primary (0–2), execution mode, simultaneous model requests (1–8), time limit per task, automatic retries (0–5), token budget, allowed providers. Invalid entries are rejected inline and never applied; values are clamped again by `normalizeAgentSettings` on save. Strings exist in English, Arabic and German (checked by `tests/i18n.test.ts`).
+- **Settings → Multi-agent**: enable, primary agents (1–4), subagents on/off and per primary (0–2), execution mode, simultaneous model requests (1–8), time limit per task, automatic retries (0–5), token budget, allowed providers. Invalid entries are rejected inline and never applied; values are clamped again by `normalizeAgentSettings` on save. Strings exist in English, Arabic and German (checked by `tests/i18n.test.ts`).
 - IPC: `agents:dashboard`, `agents:detail`, `agents:report`, `agents:control` (arguments validated in `main/ipc.ts`).
 
 `maxContextChars` is enforced on the instructions and brief handed to each agent (cut with a notice); it does not limit what an agent reads later with its tools. `perProviderConcurrency` is enforced by the scheduler but only editable in `settings.json`.

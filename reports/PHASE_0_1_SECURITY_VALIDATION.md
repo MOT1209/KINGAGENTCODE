@@ -11,4 +11,4 @@ No security boundary was changed in this phase. Existing suites passed on Linux:
 - Denied operations remain denied; integration refuses policy-denied files and read-only agents that changed files.
 
 ## Known environment limitation
-The 9 git-config refusal tests (review/orchestrator/integration) cannot pass in this sandbox because its git wrapper strips the risky config keys the tests plant. The refusal code path is unchanged and covered on Windows CI. DPAPI secret storage and PowerShell AST hardening are Windows-only: **NOT VERIFIED** here (their tests skip off Windows).
+The 9 git-config refusal tests (review/orchestrator/integration) cannot pass in this sandbox because its git wrapper strips the risky config keys the tests plant. The refusal code path is unchanged and covered on Windows CI. DPAPI secret storage and PowerShell AST hardening are Windows-only (their tests skip off Windows); they are covered by the Windows CI suite, which was green on PR #42. Manual verification inside the packaged Electron app remains NOT VERIFIED.

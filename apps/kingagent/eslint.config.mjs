@@ -6,7 +6,8 @@ import reactHooks from "eslint-plugin-react-hooks";
 import globals from "globals";
 
 export default tseslint.config(
-  { ignores: ["out/**", "release/**", "node_modules/**", "tests/fixtures/**"] },
+  // skills/** is vendored third-party skill content (see skills/ATTRIBUTION.md), kept verbatim.
+  { ignores: ["out/**", "release/**", "node_modules/**", "tests/fixtures/**", "skills/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

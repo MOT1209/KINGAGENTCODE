@@ -12,9 +12,12 @@ import {
   COMMAND_NAME,
   IMAGE_TYPES,
   parseCommandFile,
+  parseSkillFile,
   rankPaths,
   sniffImageType,
   type CustomCommand,
+  type LoadedSkill,
+  type SkillInfo,
   type ImageAttachment,
   type MentionedFile,
   type SendPayload,
@@ -72,8 +75,10 @@ export function validatePayload(raw: unknown): SendPayload {
     return { name: safeName(v.name, "attachment name"), text: t };
   });
   const files = [...new Set(list(raw.files, "files", ATTACH_LIMITS.files).map((v) => str(v, "file path", 1000)))];
+  const skills = [...new Set(list(raw.skills, "skills", ATTACH_LIMITS.skills).map((v) => str(v, "skill name", 64)))];
+  for (const k of skills) if (!COMMAND_NAME.test(k)) throw new AttachmentError("Invalid skill name.");
   if (!text.trim() && !images.length && !texts.length && !files.length) throw new AttachmentError("The message is empty.");
-  return { text, ...(display !== undefined ? { display } : {}), images, texts, files };
+  return { text, ...(display !== undefined ? { display } : {}), images, texts, files, skills };
 }
 
 /**
@@ -159,12 +164,12 @@ export const PROJECT_COMMANDS_DIR = path.join(".kingagent", "commands");
  * The checks are made on the open file, so it cannot be swapped between check and read
  * (O_NOFOLLOW refuses symlinks where the OS has it; elsewhere the lstat after opening does).
  */
-function readCommandFile(full: string): string | null {
+function readCommandFile(full: string, maxBytes = COMMAND_FILE_BYTES): string | null {
   const flags = fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW ?? 0) | (fs.constants.O_NONBLOCK ?? 0);
   const fd = fs.openSync(full, flags);
   try {
     const st = fs.fstatSync(fd);
-    if (!st.isFile() || st.size > COMMAND_FILE_BYTES || fs.lstatSync(full).isSymbolicLink()) return null;
+    if (!st.isFile() || st.size > maxBytes || fs.lstatSync(full).isSymbolicLink()) return null;
     const buf = Buffer.alloc(st.size);
     const n = fs.readSync(fd, buf, 0, buf.length, 0);
     return buf.subarray(0, n).toString("utf8");
@@ -204,4 +209,64 @@ export function listCustomCommands(root: string | null, userDir: string): Custom
   const project = root ? readCommandDir(path.join(root, PROJECT_COMMANDS_DIR), "project") : [];
   const user = readCommandDir(userDir, "user").filter((u) => !project.some((p) => p.name === u.name));
   return [...project, ...user];
+}
+
+/** Skill folders: the project's own and Claude-compatible ones, then the user's. */
+export function skillDirs(root: string | null, userDir: string): Array<{ dir: string; source: SkillInfo["source"] }> {
+  return [
+    ...(root ? [path.join(root, ".kingagent", "skills"), path.join(root, ".claude", "skills")].map((dir) => ({ dir, source: "project" as const })) : []),
+    { dir: userDir, source: "user" as const },
+  ];
+}
+
+interface FoundSkill extends SkillInfo {
+  dir: string;
+  body: string;
+}
+
+function readSkills(root: string | null, userDir: string): FoundSkill[] {
+  const out: FoundSkill[] = [];
+  for (const { dir, source } of skillDirs(root, userDir)) {
+    let names: string[];
+    try {
+      names = fs.readdirSync(dir).sort();
+    } catch {
+      continue;
+    }
+    for (const folder of names) {
+      if (!COMMAND_NAME.test(folder.toLowerCase())) continue;
+      try {
+        const skillDir = path.join(dir, folder);
+        if (fs.lstatSync(skillDir).isSymbolicLink()) continue;
+        const text = readCommandFile(path.join(skillDir, "SKILL.md"), ATTACH_LIMITS.skillBytes);
+        if (text === null) continue;
+        const parsed = parseSkillFile(folder.toLowerCase(), text);
+        const name = COMMAND_NAME.test(parsed.name) ? parsed.name : folder.toLowerCase();
+        if (out.some((s) => s.name === name)) continue; // the first folder wins (project before user)
+        out.push({ name, description: parsed.description, source, dir: skillDir, body: parsed.body });
+      } catch {
+        /* missing or unreadable SKILL.md: not a skill */
+      }
+    }
+  }
+  return out;
+}
+
+/** Skills for the $ menu (no bodies). */
+export function listSkills(root: string | null, userDir: string): SkillInfo[] {
+  return readSkills(root, userDir).map(({ name, description, source }) => ({ name, description, source }));
+}
+
+/** The chosen skills' instructions, read again at send time. Unknown names are skipped. */
+export function loadSkills(root: string | null, userDir: string, names: string[]): LoadedSkill[] {
+  const all = readSkills(root, userDir);
+  return names.flatMap((n) => {
+    const k = all.find((s) => s.name === n);
+    return k ? [{ name: k.name, dir: root ? toWorkspaceRelativeOrAbsolute(root, k.dir) : k.dir, body: k.body }] : [];
+  });
+}
+
+function toWorkspaceRelativeOrAbsolute(root: string, abs: string): string {
+  const rel = path.relative(root, abs);
+  return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : abs;
 }

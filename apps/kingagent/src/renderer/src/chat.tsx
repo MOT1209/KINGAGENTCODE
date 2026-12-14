@@ -20,8 +20,10 @@ import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
 import { useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
-import { ATTACH_LIMITS, isLongPaste, mentionAt, pastedName, slashAt, type CustomCommand, type SendPayload, type TranscriptAttachment } from "../../shared/attachments";
+import { ATTACH_LIMITS, isLongPaste, mentionAt, pastedName, skillAt, slashAt, type CustomCommand, type SendPayload, type SkillInfo, type TranscriptAttachment } from "../../shared/attachments";
 import { king } from "./api";
+import { AnnotateDialog } from "./annotate";
+import { foldTurns, formatDuration } from "./transcriptFold";
 import {
   AttachmentChips,
   ImageViewer,
@@ -109,47 +111,89 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> })
   );
 }
 
+function WorkedLine({ ms, steps, open, onToggle }: { ms: number; steps: number; open: boolean; onToggle: () => void }) {
+  const { t } = useT();
+  const label = t("chat.worked", { time: formatDuration(ms) });
+  if (!steps) return <div className="worked-line static">{label}</div>;
+  return (
+    <button className="worked-line" aria-expanded={open} onClick={onToggle}>
+      {label}
+      <span className="faint">· {t("chat.workedSteps", { n: steps })}</span>
+      <Icon name="chevron" size={12} className={open ? "rot90" : "flip-rtl"} />
+    </button>
+  );
+}
+
 function TranscriptView({ items }: { items: TranscriptItem[] }) {
   const { t } = useT();
+  const { lineAt, folded } = useMemo(() => foldTurns(items), [items]);
+  const [open, setOpen] = useState<Set<number>>(new Set());
+  const toggle = (w: number) =>
+    setOpen((o) => {
+      const n = new Set(o);
+      if (n.has(w)) n.delete(w);
+      else n.add(w);
+      return n;
+    });
   return (
     <>
       {items.map((item, i) => {
-        switch (item.kind) {
-          case "user":
-            return (
-              <div key={i} className="msg-user" dir="auto">
-                {item.attachments?.length ? <SentAttachments items={item.attachments} /> : null}
-                {item.text}
-              </div>
-            );
-          case "assistant":
-            return (
-              <div key={i} className="msg-assistant" dir="auto">
-                <div className="who">
-                  <LogoMark size={14} /> KingAgent
-                </div>
-                <Markdown text={item.text} />
-              </div>
-            );
-          case "thinking":
-            return item.text.trim() ? (
-              <details key={i} className="msg-thinking">
-                <summary>{t("chat.reasoning")}</summary>
-                <div className="body-text" dir="auto">{item.text}</div>
-              </details>
-            ) : null;
-          case "tool":
-            return <ToolCard key={item.id || i} item={item} />;
-          case "notice":
-            return (
-              <div key={i} className={`notice ${item.level}`} dir="auto">
-                {item.text}
-              </div>
-            );
-        }
+        const w = lineAt.get(i);
+        const line =
+          w === undefined ? null : (
+            <WorkedLine
+              key={`w${w}`}
+              ms={(items[w] as Extract<TranscriptItem, { kind: "worked" }>).ms}
+              steps={[...folded.values()].filter((x) => x === w).length}
+              open={open.has(w)}
+              onToggle={() => toggle(w)}
+            />
+          );
+        const fw = folded.get(i);
+        if (fw !== undefined && !open.has(fw)) return line;
+        const body = renderItem(item, i, t);
+        return line ? [line, body] : body;
       })}
     </>
   );
+}
+
+function renderItem(item: TranscriptItem, i: number, t: ReturnType<typeof useT>["t"]): ReactNode {
+  switch (item.kind) {
+    case "user":
+      return (
+        <div key={i} className="msg-user" dir="auto">
+          {item.attachments?.length ? <SentAttachments items={item.attachments} /> : null}
+          {item.text}
+        </div>
+      );
+    case "assistant":
+      return (
+        <div key={i} className="msg-assistant" dir="auto">
+          <div className="who">
+            <LogoMark size={14} /> KingAgent
+          </div>
+          <Markdown text={item.text} />
+        </div>
+      );
+    case "thinking":
+      return item.text.trim() ? (
+        <details key={i} className="msg-thinking">
+          <summary>{t("chat.reasoning")}</summary>
+          <div className="body-text" dir="auto">{item.text}</div>
+        </details>
+      ) : null;
+    case "tool":
+      return <ToolCard key={item.id || i} item={item} />;
+    case "notice":
+      return (
+        <div key={i} className={`notice ${item.level}`} dir="auto">
+          {item.text}
+        </div>
+      );
+    case "worked":
+      return null;
+  }
 }
 
 /** Attachments of a sent message: image previews (open in the viewer), pasted texts and files. */
@@ -168,6 +212,10 @@ function SentAttachments({ items }: { items: TranscriptAttachment[] }) {
         a.kind === "text" ? (
           <span key={`t${i}`} className="chip attach-chip">
             <Icon name="doc" size={12} /> <span className="mono">{a.name}</span>
+          </span>
+        ) : a.kind === "skill" ? (
+          <span key={`s${i}`} className="chip attach-chip skill">
+            <Icon name="spark" size={12} /> <span className="mono">${a.name}</span>
           </span>
         ) : a.kind === "file" ? (
           <span key={`f${i}`} className={`chip attach-chip ${a.included ? "" : "warn"}`} title={a.note ?? a.path}>
@@ -245,7 +293,15 @@ export function ChatPanel(p: ChatPanelProps) {
       .then(setCustomCommands)
       .catch(() => setCustomCommands([]));
   }, []);
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const reloadSkills = useCallback(() => {
+    king.skills
+      .list()
+      .then(setSkills)
+      .catch(() => setSkills([]));
+  }, []);
   useEffect(reloadCommands, [reloadCommands, p.session?.projectPath]);
+  useEffect(reloadSkills, [reloadSkills, p.session?.projectPath]);
   const commands = useMemo(() => allCommands(builtinCommands(t), customCommands), [t, customCommands]);
   const [modelMenuSignal, setModelMenuSignal] = useState(0);
 
@@ -253,6 +309,7 @@ export function ChatPanel(p: ChatPanelProps) {
     if (a.kind === "new") p.onNewSession();
     else if (a.kind === "mode") p.onSetMode(a.mode);
     else if (a.kind === "model") setModelMenuSignal((n) => n + 1);
+    else if (a.kind === "openSkills") void king.app.openPath("skills").then(reloadSkills);
     else void king.app.openPath("commands").then(reloadCommands);
   };
 
@@ -274,9 +331,10 @@ export function ChatPanel(p: ChatPanelProps) {
       ...(a.images.length ? { images: a.images } : {}),
       ...(a.texts.length ? { texts: a.texts } : {}),
       ...(a.files.length ? { files: a.files } : {}),
+      ...(a.skills.length ? { skills: a.skills } : {}),
     });
     p.setDraft("");
-    p.setAttachments({ images: [], texts: [], files: [] });
+    p.setAttachments({ images: [], texts: [], files: [], skills: [] });
     stick.current = true;
   };
 
@@ -370,7 +428,7 @@ export function ChatPanel(p: ChatPanelProps) {
             </div>
           )}
           <div className="composer-box">
-            <Composer {...p} onSubmit={send} commands={commands} onAction={runAction} modelMenuSignal={modelMenuSignal} />
+            <Composer {...p} onSubmit={send} commands={commands} skills={skills} onAction={runAction} modelMenuSignal={modelMenuSignal} />
           </div>
           <div className="composer-foot faint">
             <span className="truncate">{t(`chat.modeDesc.${p.session.mode}`)}</span>
@@ -388,6 +446,7 @@ export function ChatPanel(p: ChatPanelProps) {
 type ComposerProps = ChatPanelProps & {
   onSubmit: () => void;
   commands: SlashCommand[];
+  skills: SkillInfo[];
   onAction: (a: BuiltinAction) => void;
   modelMenuSignal: number;
 };
@@ -400,6 +459,7 @@ function Composer(p: ComposerProps) {
   /** The menu trigger the user closed with Escape; it stays closed until the text changes. */
   const [dismissed, setDismissed] = useState<string | null>(null);
   const [viewer, setViewer] = useState<number | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
   const [dragging, setDragging] = useState(false);
   const plainPaste = useRef(false);
   // Grow with the text up to the CSS max-height, then scroll.
@@ -414,11 +474,15 @@ function Composer(p: ComposerProps) {
 
   const slash = slashAt(p.draft, caret);
   const mention = slash ? null : mentionAt(p.draft, caret);
-  const trigger = slash ? `/${slash.query}` : mention ? `@${mention.start}:${mention.query}` : null;
+  const skill = slash || mention ? null : skillAt(p.draft, caret);
+  const trigger = slash ? `/${slash.query}` : mention ? `@${mention.start}:${mention.query}` : skill ? `$${skill.start}:${skill.query}` : null;
   const menuOpen = trigger !== null && trigger !== dismissed;
   const files = useFileSearch(menuOpen && mention ? mention.query : null, king.fs.findFiles);
   const cmdMatches = useMemo(() => (slash ? matchCommands(p.commands, slash.query) : []), [slash?.query, p.commands]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items: MenuItem[] = slash
+  const skillMatches = skill ? p.skills.filter((k) => k.name.includes(skill.query) && !a.skills.includes(k.name)).sort((x, y) => Number(!x.name.startsWith(skill.query)) - Number(!y.name.startsWith(skill.query))) : [];
+  const items: MenuItem[] = skill
+    ? skillMatches.map((k) => ({ key: k.name, label: `$${k.name}`, detail: k.description, icon: "spark", badge: t(k.source === "project" ? "composer.cmd.project" : "composer.cmd.user") }))
+    : slash
     ? cmdMatches.map((c) => ({
         key: c.name,
         label: `/${c.name}`,
@@ -451,6 +515,14 @@ function Composer(p: ComposerProps) {
         const rest = p.draft.slice(caret);
         setText(`/${c.name} ${rest.trimStart()}`, c.name.length + 2);
       }
+    } else if (skill) {
+      const k = skillMatches[i];
+      if (!k) return;
+      const before = p.draft.slice(0, skill.start);
+      const after = p.draft.slice(caret).replace(/^\s+/, "");
+      setText(before + after, before.length);
+      if (a.skills.length >= ATTACH_LIMITS.skills) p.onNotify(t("composer.tooManySkills", { n: ATTACH_LIMITS.skills }), true);
+      else p.setAttachments({ ...a, skills: [...a.skills, k.name] });
     } else if (mention) {
       const f = files[i];
       if (!f) return;
@@ -515,8 +587,8 @@ function Composer(p: ComposerProps) {
             active={active}
             onPick={pick}
             onHover={setActive}
-            label={slash ? t("composer.commands") : t("composer.files")}
-            empty={mention ? (mention.query ? t("composer.noFiles") : t("composer.typeToSearch")) : undefined}
+            label={slash ? t("composer.commands") : skill ? t("composer.skills") : t("composer.files")}
+            empty={skill ? t("composer.noSkills") : mention ? (mention.query ? t("composer.noFiles") : t("composer.typeToSearch")) : undefined}
           />
         )}
         <textarea
@@ -604,7 +676,27 @@ function Composer(p: ComposerProps) {
           </button>
         )}
       </div>
-      {viewer !== null && <ImageViewer images={a.images.map((x) => ({ src: imageSrc(x), name: x.name }))} start={viewer} onClose={() => setViewer(null)} />}
+      {viewer !== null && (
+        <ImageViewer
+          images={a.images.map((x) => ({ src: imageSrc(x), name: x.name }))}
+          start={viewer}
+          onClose={() => setViewer(null)}
+          onEdit={(i) => {
+            setViewer(null);
+            setEditing(i);
+          }}
+        />
+      )}
+      {editing !== null && a.images[editing] && (
+        <AnnotateDialog
+          image={a.images[editing]}
+          onCancel={() => setEditing(null)}
+          onDone={(img) => {
+            p.setAttachments({ ...a, images: a.images.map((x, j) => (j === editing ? img : x)) });
+            setEditing(null);
+          }}
+        />
+      )}
     </div>
   );
 }

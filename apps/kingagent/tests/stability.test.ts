@@ -497,7 +497,7 @@ describe("agent sessions", () => {
     // A fresh manager simulates restarting KingAgent.
     const second = setup(sessionsDir, settingsFor());
     const restored = second.load(s.id);
-    expect(restored.transcript.map((t) => t.kind)).toEqual(["user", "assistant"]);
+    expect(restored.transcript.map((t) => t.kind)).toEqual(["user", "assistant", "worked"]);
     expect(restored.title).toBe("hello");
     await second.send(s.id, "again");
     const msgs = (bodies.at(-1)!.messages as Array<{ role: string; content: string }>).map((m) => `${m.role}:${m.content}`);
@@ -518,7 +518,8 @@ describe("agent sessions", () => {
     replies = 0;
     chatReply();
     await agent.send(s.id, "retry");
-    expect(agent.load(s.id).transcript.at(-1)).toMatchObject({ kind: "assistant", text: "reply#1" });
+    expect(agent.load(s.id).transcript.at(-2)).toMatchObject({ kind: "assistant", text: "reply#1" });
+    expect(agent.load(s.id).transcript.at(-1)).toMatchObject({ kind: "worked" });
   });
 
   it("rejects a second message while the agent is working", async () => {

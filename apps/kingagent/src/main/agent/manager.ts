@@ -20,6 +20,7 @@ import type { SessionStore } from "../sessions";
 import type { ToolLog } from "../toolLog";
 import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
+import { canTitle, generateTitle } from "./titles";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type UserImage } from "./providers/types";
 import type { TranscriptAttachment } from "../../shared/attachments";
 import { buildSystemPrompt } from "./systemPrompt";
@@ -58,6 +59,8 @@ interface Live {
   abort: AbortController | null;
   /** Pending debounced save of a running session. */
   saveTimer?: NodeJS.Timeout;
+  /** The title taken from the first message; replaced by a model-written title once. */
+  autoTitle?: string;
 }
 
 export interface AgentDeps {
@@ -69,6 +72,8 @@ export interface AgentDeps {
   /** OS locale, for the "system" interface language (defaults to English). */
   systemLocale?: () => string;
   getSecret: (providerId: string) => string | undefined;
+  /** Ask the model for a short title after a session's first answer (off in tests: it is an extra request). */
+  autoTitles?: boolean;
   /** FreeLLMAPI: cached catalog entry of the provider's selected model (capabilities). */
   freeLlmModel?: (cfg: ProviderConfig) => FreeLlmModel | undefined;
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
@@ -404,7 +409,11 @@ export class AgentManager {
     const signal = abort.signal;
     const shown = extra.display ?? text;
     const titleSource = shown.trim() || extra.attachments?.map((a) => (a.kind === "file" ? a.path : a.name)).join(", ") || "";
-    if (l.record.title === "New session" && titleSource) l.record.title = titleSource.replace(/\s+/g, " ").slice(0, 60);
+    if (l.record.title === "New session" && titleSource) {
+      l.record.title = titleSource.replace(/\s+/g, " ").slice(0, 60);
+      if (!l.child) l.autoTitle = l.record.title;
+    }
+    const started = Date.now();
     this.push(l, { kind: "user", text: shown, at: now(), ...(extra.attachments?.length ? { attachments: extra.attachments } : {}) });
     this.status(l, "thinking");
     let reason = "completed";
@@ -585,6 +594,8 @@ export class AgentManager {
         this.notice(l, "error", (err as Error).message || String(err));
       }
     } finally {
+      // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
+      this.push(l, { kind: "worked", ms: Date.now() - started, at: now() });
       l.abort = null;
       this.cancelSave(l);
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };
@@ -593,6 +604,33 @@ export class AgentManager {
       l.lastReason = reason;
       this.status(l, reason === "error" ? "error" : "idle");
       this.deps.emit({ type: "done", sessionId: id, reason });
+    }
+    if (this.deps.autoTitles && reason === "completed" && l.autoTitle && l.autoTitle === l.record.title) void this.writeTitle(l, text);
+  }
+
+  /** Asks the session's model for a short title after the first answer (once per session). */
+  private async writeTitle(l: Live, message: string): Promise<void> {
+    const expected = l.autoTitle;
+    l.autoTitle = undefined;
+    const settings = this.deps.getSettings();
+    const cfg = settings.providers.find((p) => p.id === (l.record.providerId ?? settings.activeProviderId));
+    if (!cfg || cfg.disabled || !canTitle(cfg)) return;
+    try {
+      const title = await generateTitle({
+        cfg,
+        apiKey: this.deps.getSecret(cfg.id),
+        message,
+        cwd: l.record.projectPath,
+        openCodeModel: this.deps.openCodeModel ? (signal) => this.deps.openCodeModel!(cfg, signal) : undefined,
+        freeLlmModel: this.deps.freeLlmModel ? () => this.deps.freeLlmModel!(cfg) : undefined,
+      });
+      // Not while a new turn runs, not over a title changed meanwhile, not for a deleted session.
+      if (!title || l.record.title !== expected || l.abort || this.live.get(l.record.id) !== l) return;
+      l.record.title = title.slice(0, 60);
+      this.deps.sessions.save(l.record);
+      this.deps.emit({ type: "title", sessionId: l.record.id, title: l.record.title });
+    } catch {
+      /* the message-based title stays */
     }
   }
 }

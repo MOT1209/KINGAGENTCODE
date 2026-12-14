@@ -24,7 +24,7 @@ import type { RegistrySearchResult } from "../shared/mcpRegistry";
 import type { TerminalProfileId, TerminalProfileInfo } from "../shared/types";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
-import type { CustomCommand, SendPayload } from "../shared/attachments";
+import type { CustomCommand, SendPayload, SkillInfo } from "../shared/attachments";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -45,7 +45,7 @@ const api = {
   app: {
     info: () => invoke<AppInfo>("app:info"),
     openExternal: (url: string) => invoke<void>("app:openExternal", url),
-    openPath: (which: "logs" | "userData" | "licenses" | "commands") => invoke<void>("app:openPath", which),
+    openPath: (which: "logs" | "userData" | "licenses" | "commands" | "skills") => invoke<void>("app:openPath", which),
   },
   updates: {
     status: () => invoke<UpdateStatus>("update:status"),
@@ -99,6 +99,9 @@ const api = {
   },
   commands: {
     list: () => invoke<CustomCommand[]>("commands:list"),
+  },
+  skills: {
+    list: () => invoke<SkillInfo[]>("skills:list"),
   },
   sessions: {
     list: () => invoke<SessionMeta[]>("sessions:list"),

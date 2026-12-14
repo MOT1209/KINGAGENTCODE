@@ -144,6 +144,11 @@ const paths: Record<string, ReactNode> = {
       <path d="M21 16l-5-5-8 8" />
     </>
   ),
+  pencil: <path d="M4 20l4-1 11-11-3-3L5 16zM14 6l3 3" />,
+  arrow: <path d="M5 19L19 5M10 5h9v9" />,
+  text: <path d="M5 6V4h14v2M12 4v16M9 20h6" />,
+  eraser: <path d="M8 20h12M4 15l9-9 6 6-7 7H8z" />,
+  undo: <path d="M9 7L4 12l5 5M4 12h11a5 5 0 0 1 0 10h-3" />,
   gear: (
     <>
       <circle cx="12" cy="12" r="3" />

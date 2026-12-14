@@ -34,7 +34,7 @@ import type { TerminalProfileId } from "../shared/types";
 import { TERMINAL_PROFILE_IDS } from "./terminalProfiles";
 import type { ToolLog } from "./toolLog";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
-import { AttachmentError, findProjectFiles, listCustomCommands, readMentionedFiles, validatePayload } from "./attachments";
+import { AttachmentError, findProjectFiles, listCustomCommands, listSkills, loadSkills, readMentionedFiles, validatePayload } from "./attachments";
 import { composeMessage, type MentionedFile, type SendPayload, type TranscriptAttachment } from "../shared/attachments";
 import { tm } from "./i18n";
 
@@ -131,9 +131,9 @@ export function registerIpc(d: IpcDeps): void {
     throw new Error(tm("main.ipc.httpsOnly"));
   });
   handle("app:openPath", (whichRaw: unknown) => {
-    const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses", "commands"] as const);
-    if (which === "commands") {
-      const dir = path.join(app.getPath("userData"), "commands");
+    const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses", "commands", "skills"] as const);
+    if (which === "commands" || which === "skills") {
+      const dir = path.join(app.getPath("userData"), which);
       fs.mkdirSync(dir, { recursive: true });
       return shell.openPath(dir);
     }
@@ -336,6 +336,7 @@ export function registerIpc(d: IpcDeps): void {
   });
   handle("sessions:delete", (id: unknown) => d.agent.delete(str(id, "session id", 100)));
   handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
+  const skillsDir = () => path.join(app.getPath("userData"), "skills");
   handle("sessions:send", async (id: unknown, payloadRaw: unknown) => {
     const sessionId = str(id, "session id", 100);
     let payload: SendPayload;
@@ -353,8 +354,10 @@ export function registerIpc(d: IpcDeps): void {
         ? payload.files.map((p) => ({ path: p, note: "reading files is turned off in KingAgent's permissions" }))
         : await readMentionedFiles(requireRoot(), payload.files)
       : [];
-    const text = composeMessage(payload.text, payload.texts, mentioned);
+    const skills = payload.skills?.length ? loadSkills(root, skillsDir(), payload.skills) : [];
+    const text = composeMessage(payload.text, payload.texts, mentioned, skills);
     const attachments: TranscriptAttachment[] = [
+      ...skills.map((k) => ({ kind: "skill" as const, name: k.name })),
       ...images.map((i) => ({ kind: "image" as const, name: i.name, preview: i.preview })),
       ...(payload.texts ?? []).map((t) => ({ kind: "text" as const, name: t.name, chars: t.text.length })),
       ...mentioned.map((f) => ({ kind: "file" as const, path: f.path, included: f.content !== undefined, ...(f.note ? { note: f.note } : {}) })),
@@ -368,6 +371,7 @@ export function registerIpc(d: IpcDeps): void {
   });
   handle("fs:findFiles", (query: unknown) => findProjectFiles(requireRoot(), str(query ?? "", "search", 200)));
   handle("commands:list", () => listCustomCommands(root, path.join(app.getPath("userData"), "commands")));
+  handle("skills:list", () => listSkills(root, skillsDir()));
   handle("agents:dashboard", (id: unknown) => d.orchestrator()?.dashboard(str(id, "session id", 100)) ?? { enabled: false, run: null });
   handle("agents:detail", (id: unknown, agentId: unknown) => d.orchestrator()?.detail(str(id, "session id", 100), str(agentId, "agent id", 100)));
   handle("agents:report", (id: unknown) => d.orchestrator()?.finalReport(str(id, "session id", 100)));

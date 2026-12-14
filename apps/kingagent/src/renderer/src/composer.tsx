@@ -26,9 +26,11 @@ export interface DraftAttachments {
   images: ImageAttachment[];
   texts: TextAttachment[];
   files: string[];
+  /** Skills chosen with $ (names). */
+  skills: string[];
 }
 
-export const NO_ATTACHMENTS: DraftAttachments = { images: [], texts: [], files: [] };
+export const NO_ATTACHMENTS: DraftAttachments = { images: [], texts: [], files: [], skills: [] };
 
 export const hasAttachments = (a: DraftAttachments) => a.images.length > 0 || a.texts.length > 0 || a.files.length > 0;
 
@@ -115,7 +117,7 @@ export const formatSize = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 
 
 /* ---------- slash commands ---------- */
 
-export type BuiltinAction = { kind: "new" } | { kind: "mode"; mode: SessionMode } | { kind: "model" } | { kind: "openCommands" };
+export type BuiltinAction = { kind: "new" } | { kind: "mode"; mode: SessionMode } | { kind: "model" } | { kind: "openCommands" } | { kind: "openSkills" };
 
 export interface SlashCommand {
   name: string;
@@ -144,6 +146,7 @@ export function builtinCommands(t: (k: MessageKey) => string): SlashCommand[] {
     b("accept-edits", "composer.cmd.acceptEdits", { action: { kind: "mode", mode: "acceptEdits" } }),
     b("auto", "composer.cmd.auto", { action: { kind: "mode", mode: "auto" } }),
     b("commands", "composer.cmd.commands", { action: { kind: "openCommands" } }),
+    b("skills", "composer.cmd.skills", { action: { kind: "openSkills" } }),
   ];
 }
 
@@ -239,9 +242,18 @@ export function menuKey(e: ReactKeyboardEvent, count: number, active: number, se
 export function AttachmentChips(p: { value: DraftAttachments; onChange: (a: DraftAttachments) => void; onView: (index: number) => void }) {
   const { t } = useT();
   const a = p.value;
-  if (!hasAttachments(a)) return null;
+  if (!hasAttachments(a) && !a.skills.length) return null;
   return (
     <div className="attach-row" aria-label={t("composer.attachments")}>
+      {a.skills.map((k) => (
+        <span key={`s${k}`} className="chip attach-chip skill" title={t("composer.skillChip")}>
+          <Icon name="spark" size={12} />
+          <span className="mono">${k}</span>
+          <button className="attach-chip-x" aria-label={t("composer.remove", { name: k })} onClick={() => p.onChange({ ...a, skills: a.skills.filter((x) => x !== k) })}>
+            <Icon name="close" size={10} />
+          </button>
+        </span>
+      ))}
       {a.images.map((img, i) => (
         <div key={`i${i}`} className="attach-thumb">
           <button className="attach-thumb-btn" onClick={() => p.onView(i)} title={img.name} aria-label={t("composer.viewImage", { name: img.name })}>
@@ -279,7 +291,7 @@ export function AttachmentChips(p: { value: DraftAttachments; onChange: (a: Draf
 
 /* ---------- image viewer ---------- */
 
-export function ImageViewer(p: { images: Array<{ src: string; name: string }>; start: number; onClose: () => void }) {
+export function ImageViewer(p: { images: Array<{ src: string; name: string }>; start: number; onClose: () => void; onEdit?: (index: number) => void }) {
   const { t } = useT();
   const [i, setI] = useState(Math.min(Math.max(0, p.start), p.images.length - 1));
   const ref = useRef<HTMLDivElement>(null);
@@ -312,6 +324,11 @@ export function ImageViewer(p: { images: Array<{ src: string; name: string }>; s
         <img src={img.src} alt={img.name} />
         <figcaption className="mono" dir="ltr">
           {img.name} {n > 1 ? `(${i + 1}/${n})` : ""}
+          {p.onEdit && (
+            <button className="btn primary sm viewer-edit" onClick={() => p.onEdit!(i)} title={t("annotate.edit")} aria-label={t("annotate.edit")}>
+              <Icon name="pencil" size={13} />
+            </button>
+          )}
         </figcaption>
       </figure>
       {n > 1 && (

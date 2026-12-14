@@ -205,6 +205,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     });
     const orch: { current?: Orchestrator } = {};
     const agent = new AgentManager({
+      autoTitles: true,
       systemLocale: () => app.getLocale(),
       sessions,
       approvals,

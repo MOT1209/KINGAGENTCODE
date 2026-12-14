@@ -7,8 +7,10 @@
  * orchestrator can inspect (diff), test and merge — or throw away.
  *
  * Worktrees live outside the project (`<baseDir>/<runId>/<agentKey>`), branches are named
- * `kingagent/<runId>/<agentKey>`. All git calls use the hardened `runGit` (hooks off,
- * risky repository config refused). Uncommitted changes in the user's tree are NOT copied:
+ * `kingagent/<runId>/<agentKey>`. All git calls use the hardened `runGit` (hooks off).
+ * Risky repository config is refused at create AND again before every git call that reads the
+ * agent's files (add/diff/status/commit): an agent with a shell can write the shared .git/config
+ * or its worktree's config.worktree, and a filter or diff driver there would make git run it. Uncommitted changes in the user's tree are NOT copied:
  * the worktree starts from a commit (HEAD by default).
  */
 import fs from "node:fs";
@@ -65,8 +67,16 @@ export class WorktreeManager {
     if (deleteBranch) await runGit(this.repoRoot, ["branch", "-D", this.branchFor(runId, agentKey)]);
   }
 
+  /** Refuse when the shared config or this worktree's own config would make git run a program. */
+  private async assertSafe(dir: string): Promise<void> {
+    const keys = new Set(await riskyRepoConfig(this.repoRoot));
+    if (dir !== this.repoRoot && fs.existsSync(dir)) for (const k of await riskyRepoConfig(dir)) keys.add(k);
+    if (keys.size) throw new WorktreeError(`The git config now sets ${[...keys].join(", ")}, which would make git run a program; KingAgent does not run git on the agent's files. Remove these settings first.`);
+  }
+
   /** Files the agent changed relative to its base (committed, staged, unstaged and untracked). */
   async changedFiles(ws: AgentWorkspace): Promise<string[]> {
+    await this.assertSafe(ws.path);
     const out = new Set<string>();
     const diff = await runGit(ws.path, ["diff", "--name-only", ws.baseCommit]);
     for (const l of diff.stdout.split("\n")) if (l.trim()) out.add(l.trim());
@@ -77,6 +87,7 @@ export class WorktreeManager {
 
   /** Unified diff of everything the agent changed since its base, untracked files included. */
   async diff(ws: AgentWorkspace): Promise<string> {
+    await this.assertSafe(ws.path);
     await runGit(ws.path, ["add", "-N", "--", "."]);
     const d = await runGit(ws.path, ["diff", ws.baseCommit], { timeoutMs: 60_000 });
     return d.stdout;
@@ -84,12 +95,14 @@ export class WorktreeManager {
 
   /** Diff of a branch against its base commit, from the main repository (works after the worktree is gone). */
   async branchDiff(baseCommit: string, branch: string): Promise<string> {
+    await this.assertSafe(this.repoRoot);
     const d = await runGit(this.repoRoot, ["diff", `${baseCommit}...${branch}`], { timeoutMs: 60_000 });
     return d.stdout;
   }
 
   /** Commit the agent's work on its branch (hooks stay off). Returns the new commit, or null when nothing changed. */
   async commitAll(ws: AgentWorkspace, message: string): Promise<string | null> {
+    await this.assertSafe(ws.path);
     await runGit(ws.path, ["add", "-A"]);
     const st = await runGit(ws.path, ["status", "--porcelain"]);
     if (!st.stdout.trim()) return null;

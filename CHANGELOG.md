@@ -10,6 +10,13 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 - **Images.** Attach, paste or drag images into the message box; they are scaled to 1568 px and sent to the model. Click a preview to open it in the viewer (arrow keys move between images). Works with Anthropic, OpenAI-compatible, FreeLLMAPI and OpenCode providers and with ACP agents that accept images.
 - **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
 
+### Changed
+- Gate 4K, 4M and 4O reports moved to `docs/archive/`.
+
+### Security
+- **Documents are parsed in a separate worker thread.** A crafted PDF or Office file can no longer freeze the app: `read_document` and `list_archive` run in a worker with a 30-second and 1 GB limit, and a document that exceeds them is reported as unreadable.
+- **Multi-agent integration re-reads the git config.** An agent could add a git filter or diff driver to the repository config after its workspace was created; git would then run that program while KingAgent read or merged the agent's work. The config (including a worktree's own `config.worktree`) is now checked before every such git call and again right before the merge, and the step is refused if a risky key is present.
+
 ## [0.3.4] — 2026-12-09
 
 ### Added

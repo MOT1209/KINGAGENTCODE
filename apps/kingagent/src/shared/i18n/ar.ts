@@ -1214,5 +1214,11 @@ export const ar: Record<keyof typeof en, string> = {
   "terminal.profile.pwsh": "PowerShell 7",
   "terminal.profile.powershell": "Windows PowerShell",
   "terminal.profile.cmd": "موجّه الأوامر (cmd)",
+  "task.domain": "نوع المهمة",
+  "task.domain.coding": "برمجة", "task.domain.research": "بحث", "task.domain.documents": "مستندات",
+  "task.domain.data_analysis": "تحليل بيانات", "task.domain.browser": "متصفح (أساس)",
+  "task.domain.computer_use": "حاسوب (يتطلب موافقة)", "task.domain.automation": "أتمتة", "task.domain.general": "عام",
+  "task.correct": "صحّح نوع المهمة", "task.workspace": "مساحة العمل", "task.capabilities": "القدرات",
+  "task.foundationOnly": "أساس فقط — غير متاح بعد",
   "terminal.profile.gitbash": "Git Bash",
 };

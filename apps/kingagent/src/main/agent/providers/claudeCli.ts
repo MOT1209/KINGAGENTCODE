@@ -88,6 +88,8 @@ export function cliPermissionModeFor(mode: SessionMode | undefined, configured: 
 export class ClaudeCliSession implements ProviderSession {
   readonly kind = "claude-cli" as const;
   readonly runsOwnTools = true;
+  /** The CLI gets its prompt as plain text on stdin. */
+  readonly imageInput = false;
   private readonly state: CliState;
   private pendingPrompt = "";
 

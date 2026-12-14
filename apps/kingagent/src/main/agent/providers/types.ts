@@ -1,5 +1,13 @@
 import type { ProviderKind, SessionMode } from "../../../shared/types";
 import type { ProviderTestStatus } from "../../../shared/modelCatalog";
+import type { ImageMediaType } from "../../../shared/attachments";
+
+/** An image the user attached to a message. */
+export interface UserImage {
+  mediaType: ImageMediaType;
+  /** Base64, no data: prefix. */
+  data: string;
+}
 
 export interface ToolSpec {
   name: string;
@@ -80,7 +88,12 @@ export interface ProviderSession {
   readonly kind: ProviderKind;
   /** True when the provider runs its own tools (KingAgent's tools are not offered). */
   readonly runsOwnTools: boolean;
-  addUserMessage(text: string): void;
+  /**
+   * Whether images can be sent at all. ACP agents say so only when they start; they answer
+   * true here and refuse in runTurn if the agent does not accept images.
+   */
+  readonly imageInput: boolean;
+  addUserMessage(text: string, images?: UserImage[]): void;
   addToolResults(results: ToolResult[]): void;
   runTurn(args: TurnArgs): Promise<TurnResult>;
   serialize(): unknown;
@@ -97,9 +110,23 @@ export const TRIMMED_OUTPUT = "[Older tool output removed to keep the conversati
 /** The most recent tool outputs are always kept whole. */
 export const KEEP_RECENT_OUTPUTS = 8;
 
-/** Rough token estimate for a provider history (about 4 characters per token). */
+/** Tokens counted for one image (a 1568 px image is about 1,600 tokens). */
+export const IMAGE_TOKENS = 1_600;
+const IMAGE_PLACEHOLDER = "x".repeat(IMAGE_TOKENS * 4);
+
+/**
+ * Rough token estimate for a provider history (about 4 characters per token). Image data
+ * (base64 or data: URLs) counts as a fixed amount: counted as text, one photo would look like
+ * 100,000 tokens and push every tool output out of the history.
+ */
 export function estimateTokens(value: unknown): number {
-  return Math.ceil(JSON.stringify(value).length / 4);
+  const json = JSON.stringify(value, (key, v: unknown) => {
+    if (typeof v !== "string" || v.length < 1_000) return v;
+    if (v.startsWith("data:image/")) return IMAGE_PLACEHOLDER;
+    if (key === "data" && /^[A-Za-z0-9+/]{200}/.test(v)) return IMAGE_PLACEHOLDER;
+    return v;
+  });
+  return Math.ceil((json ?? "").length / 4);
 }
 
 /**

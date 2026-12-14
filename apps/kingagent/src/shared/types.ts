@@ -1,5 +1,6 @@
 import type { SessionMode } from "./modes";
 import type { AgentSettings } from "./agents";
+import type { TranscriptAttachment } from "./attachments";
 // Types shared by the main process, the preload bridge and the renderer.
 
 /**
@@ -232,7 +233,7 @@ export interface PermissionRecord {
 }
 
 export type TranscriptItem =
-  | { kind: "user"; text: string; at: string }
+  | { kind: "user"; text: string; at: string; attachments?: TranscriptAttachment[] }
   | { kind: "assistant"; text: string; at: string }
   | { kind: "thinking"; text: string; at: string }
   | {

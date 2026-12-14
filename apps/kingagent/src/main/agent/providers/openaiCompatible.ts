@@ -1,5 +1,5 @@
 import type { ProviderConfig, ProviderKind } from "../../../shared/types";
-import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 import { errorDetail } from "../../freellmapi";
 import { statusFromHttp } from "../../../shared/modelCatalog";
 import { tm } from "../../i18n";
@@ -16,8 +16,10 @@ interface OaiToolCall {
   extra_content?: Record<string, unknown>;
 }
 
+type OaiUserPart = { type: "text"; text: string } | { type: "image_url"; image_url: { url: string } };
+
 type OaiMessage =
-  | { role: "user"; content: string }
+  | { role: "user"; content: string | OaiUserPart[] }
   | { role: "assistant"; content: string | null; tool_calls?: OaiToolCall[] }
   | { role: "tool"; tool_call_id: string; content: string };
 
@@ -139,6 +141,7 @@ export function parseToolArguments(raw: string): unknown {
 /** Any server that implements the OpenAI chat-completions API: OpenAI, OpenRouter, Ollama, LM Studio, vLLM… */
 export class OpenAICompatibleSession implements ProviderSession {
   readonly runsOwnTools = false;
+  readonly imageInput = true;
   private messages: OaiMessage[];
 
   constructor(
@@ -156,14 +159,20 @@ export class OpenAICompatibleSession implements ProviderSession {
     return { messages: this.messages };
   }
 
-  addUserMessage(text: string): void {
+  addUserMessage(text: string, images: UserImage[] = []): void {
     const last = this.messages[this.messages.length - 1];
     if (last?.role === "assistant" && last.tool_calls?.length) {
       for (const tc of last.tool_calls) {
         this.messages.push({ role: "tool", tool_call_id: tc.id, content: "Cancelled before this tool ran." });
       }
     }
-    this.messages.push({ role: "user", content: text });
+    if (!images.length) {
+      this.messages.push({ role: "user", content: text });
+      return;
+    }
+    const parts: OaiUserPart[] = images.map((img) => ({ type: "image_url", image_url: { url: `data:${img.mediaType};base64,${img.data}` } }));
+    if (text) parts.push({ type: "text", text });
+    this.messages.push({ role: "user", content: parts });
   }
 
   trimHistory(maxTokens: number): number {

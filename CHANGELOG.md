@@ -4,9 +4,15 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+### Added
+- **Slash commands.** Type `/` in the message box: `/new`, `/review` (review the uncommitted changes), `/init` (write KINGAGENT.md), `/model`, `/plan`, `/manual`, `/accept-edits`, `/auto`, `/commands`. Your own commands are Markdown files in `.kingagent/commands/` (project) or your commands folder, with `$ARGUMENTS` for what you type after the name.
+- **@ files.** Type `@` to search the project's files; the chosen files are attached to the message (up to 100 KB each). Credential and binary files are named but not sent.
+- **Images.** Attach, paste or drag images into the message box; they are scaled to 1568 px and sent to the model. Click a preview to open it in the viewer (arrow keys move between images). Works with Anthropic, OpenAI-compatible, FreeLLMAPI and OpenCode providers and with ACP agents that accept images.
+- **Long pastes become attachments** (`pasted-text-1.txt`) from 3,000 characters or 60 lines; Ctrl+Shift+V keeps a paste in the message.
+
 ### Changed
-- **Faster installation: about 40% fewer files.** The app is now packed into `app.asar`; only REA and the packages it depends on stay as separate files, because REA runs as its own process. Type definitions, TypeScript sources and README/CHANGELOG files of dependencies are no longer shipped. The installed app has ≈7,800 files instead of ≈12,800, so Windows Defender has far fewer files to scan. Build with `electron-builder --config electron-builder.config.cjs`.
 - Gate 4K, 4M and 4O reports moved to `docs/archive/`.
+- **Faster installation: about 40% fewer files.** The app is now packed into `app.asar`; only REA and the packages it depends on stay as separate files, because REA runs as its own process. Type definitions, TypeScript sources and README/CHANGELOG files of dependencies are no longer shipped. The installed app has ≈7,800 files instead of ≈12,800, so Windows Defender has far fewer files to scan. Build with `electron-builder --config electron-builder.config.cjs`.
 
 ### Security
 - **Documents are parsed in a separate worker thread.** A crafted PDF or Office file can no longer freeze the app: `read_document` and `list_archive` run in a worker with a 30-second and 1 GB limit, and a document that exceeds them is reported as unreadable.

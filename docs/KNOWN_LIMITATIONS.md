@@ -86,3 +86,11 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **Approve once only.** There is no "always allow this command" option; every approval applies to one action.
 - **Shift+Tab in the message box** switches the mode instead of moving focus backwards. Elsewhere (other inputs, buttons, dialogs, the terminal) Shift+Tab keeps its normal meaning, and the mode menu can be reached with Tab.
 
+
+## Composer: commands, @ files and images (Unreleased)
+- **Images** reach Anthropic, OpenAI-compatible (Chat Completions and Responses), FreeLLMAPI and OpenCode providers, and ACP agents that declare image support. The **Claude Code CLI** provider takes its prompt as plain text, so messages with images are refused there with a clear message. Whether a given model can read images is up to the model: a text-only model answers with an error from its server.
+- Images larger than 1568 px on the long edge are scaled down; GIF and WebP are sent as their first frame (PNG or JPEG). At most 6 images per message, 5 MB each.
+- The transcript keeps a small preview of each image; the full image stays only in the provider's conversation history.
+- **@ files**: at most 20 per message, 100 KB each and 400 KB together; longer files are cut and the agent is told to use `read_file` for the rest. Credential files (such as `.env`) and binary files are named but not sent. With *Read files* set to *Deny*, no file content is sent.
+- The @ list comes from a walk of up to 20,000 project files (ignored folders such as `node_modules` are skipped), refreshed every 15 seconds.
+- **Custom commands** are Markdown files in `.kingagent/commands/` (project) or the app's own commands folder (`/commands` opens it). A project command never replaces a built-in one. A command file runs only when you choose it; its text goes to the model as your message.

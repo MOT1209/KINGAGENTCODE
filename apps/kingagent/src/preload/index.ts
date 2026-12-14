@@ -24,6 +24,7 @@ import type { RegistrySearchResult } from "../shared/mcpRegistry";
 import type { TerminalProfileId, TerminalProfileInfo } from "../shared/types";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
+import type { CustomCommand, SendPayload } from "../shared/attachments";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -44,7 +45,7 @@ const api = {
   app: {
     info: () => invoke<AppInfo>("app:info"),
     openExternal: (url: string) => invoke<void>("app:openExternal", url),
-    openPath: (which: "logs" | "userData" | "licenses") => invoke<void>("app:openPath", which),
+    openPath: (which: "logs" | "userData" | "licenses" | "commands") => invoke<void>("app:openPath", which),
   },
   updates: {
     status: () => invoke<UpdateStatus>("update:status"),
@@ -83,6 +84,7 @@ const api = {
   },
   fs: {
     listDir: (rel: string) => invoke<DirEntry[]>("fs:listDir", rel),
+    findFiles: (query: string) => invoke<string[]>("fs:findFiles", query),
     readFile: (rel: string) => invoke<FileContent>("fs:readFile", rel),
     search: (pattern: string, glob?: string) =>
       invoke<{ hits: Array<{ path: string; line: number; text: string }>; truncated: boolean }>("fs:search", pattern, glob),
@@ -95,13 +97,16 @@ const api = {
     commit: (message: string, runHooks = false) => invoke<string>("git:commit", message, runHooks),
     discard: (rel: string) => invoke<void>("git:discard", rel),
   },
+  commands: {
+    list: () => invoke<CustomCommand[]>("commands:list"),
+  },
   sessions: {
     list: () => invoke<SessionMeta[]>("sessions:list"),
     create: (mode: SessionMode) => invoke<SessionRecord>("sessions:create", mode),
     load: (id: string) => invoke<{ record: SessionRecord; running: boolean }>("sessions:load", id),
     delete: (id: string) => invoke<void>("sessions:delete", id),
     setMode: (id: string, mode: SessionMode) => invoke<SessionRecord>("sessions:setMode", id, mode),
-    send: (id: string, text: string) => invoke<void>("sessions:send", id, text),
+    send: (id: string, payload: SendPayload | string) => invoke<void>("sessions:send", id, payload),
     cancel: (id: string) => invoke<void>("sessions:cancel", id),
     approvePlan: (id: string, mode: ExecutionMode, message: string) => invoke<void>("sessions:approvePlan", id, mode, message),
     rejectPlan: (id: string) => invoke<SessionRecord>("sessions:rejectPlan", id),

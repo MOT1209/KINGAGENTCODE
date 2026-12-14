@@ -1,6 +1,7 @@
 import type { Orchestrator } from "./orchestrator/orchestrator";
 import { AGENT_CONTROLS, type AgentControl } from "../shared/agents";
 import fs from "node:fs";
+import path from "node:path";
 import type { UpdateController } from "./updater";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings } from "../shared/types";
@@ -33,6 +34,8 @@ import type { TerminalProfileId } from "../shared/types";
 import { TERMINAL_PROFILE_IDS } from "./terminalProfiles";
 import type { ToolLog } from "./toolLog";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
+import { AttachmentError, findProjectFiles, listCustomCommands, readMentionedFiles, validatePayload } from "./attachments";
+import { composeMessage, type MentionedFile, type SendPayload, type TranscriptAttachment } from "../shared/attachments";
 import { tm } from "./i18n";
 
 export interface IpcDeps {
@@ -128,7 +131,12 @@ export function registerIpc(d: IpcDeps): void {
     throw new Error(tm("main.ipc.httpsOnly"));
   });
   handle("app:openPath", (whichRaw: unknown) => {
-    const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses"] as const);
+    const which = oneOf(whichRaw, "location", ["logs", "userData", "licenses", "commands"] as const);
+    if (which === "commands") {
+      const dir = path.join(app.getPath("userData"), "commands");
+      fs.mkdirSync(dir, { recursive: true });
+      return shell.openPath(dir);
+    }
     const target =
       which === "logs"
         ? d.log.filePath()
@@ -328,11 +336,38 @@ export function registerIpc(d: IpcDeps): void {
   });
   handle("sessions:delete", (id: unknown) => d.agent.delete(str(id, "session id", 100)));
   handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
-  handle("sessions:send", (id: unknown, textRaw: unknown) => {
-    const text = str(textRaw, "message", 200_000);
-    if (!text.trim()) throw new Error(tm("main.ipc.messageEmpty"));
-    void d.agent.send(str(id, "session id", 100), text.trim()); // progress arrives as agent:event
+  handle("sessions:send", async (id: unknown, payloadRaw: unknown) => {
+    const sessionId = str(id, "session id", 100);
+    let payload: SendPayload;
+    try {
+      payload = validatePayload(payloadRaw);
+    } catch (e) {
+      throw new Error(e instanceof AttachmentError && /empty/i.test(e.message) ? tm("main.ipc.messageEmpty") : (e as Error).message, { cause: e });
+    }
+    const images = payload.images ?? [];
+    if (images.length) d.agent.assertImageInput(sessionId);
+    // @-mentioned files: read here, inside the project only. With file reading set to "deny"
+    // in the permissions, they are named but their content is not sent.
+    const mentioned: MentionedFile[] = payload.files?.length
+      ? d.settings.get().permissions.readFiles === "deny"
+        ? payload.files.map((p) => ({ path: p, note: "reading files is turned off in KingAgent's permissions" }))
+        : await readMentionedFiles(requireRoot(), payload.files)
+      : [];
+    const text = composeMessage(payload.text, payload.texts, mentioned);
+    const attachments: TranscriptAttachment[] = [
+      ...images.map((i) => ({ kind: "image" as const, name: i.name, preview: i.preview })),
+      ...(payload.texts ?? []).map((t) => ({ kind: "text" as const, name: t.name, chars: t.text.length })),
+      ...mentioned.map((f) => ({ kind: "file" as const, path: f.path, included: f.content !== undefined, ...(f.note ? { note: f.note } : {}) })),
+    ];
+    // progress arrives as agent:event
+    void d.agent.send(sessionId, text, {
+      images: images.map((i) => ({ mediaType: i.mediaType, data: i.data })),
+      attachments,
+      display: (payload.display ?? payload.text).trim(),
+    });
   });
+  handle("fs:findFiles", (query: unknown) => findProjectFiles(requireRoot(), str(query ?? "", "search", 200)));
+  handle("commands:list", () => listCustomCommands(root, path.join(app.getPath("userData"), "commands")));
   handle("agents:dashboard", (id: unknown) => d.orchestrator()?.dashboard(str(id, "session id", 100)) ?? { enabled: false, run: null });
   handle("agents:detail", (id: unknown, agentId: unknown) => d.orchestrator()?.detail(str(id, "session id", 100), str(agentId, "agent id", 100)));
   handle("agents:report", (id: unknown) => d.orchestrator()?.finalReport(str(id, "session id", 100)));

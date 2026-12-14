@@ -1,7 +1,7 @@
 import type { ProviderConfig } from "../../../shared/types";
 import { httpStatusError, requestHeaders, splitSse } from "./openaiCompatible";
 import { tm } from "../../i18n";
-import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult } from "./types";
+import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
 type InputItem = Record<string, unknown>;
 
@@ -71,6 +71,7 @@ export function applyResponsesEvent(
 export class OpenAIResponsesSession implements ProviderSession {
   readonly kind = "openai-compatible" as const;
   readonly runsOwnTools = false;
+  readonly imageInput = true;
   private input: InputItem[];
 
   constructor(
@@ -92,11 +93,13 @@ export class OpenAIResponsesSession implements ProviderSession {
     return this.input.filter((i) => i.type === "function_call" && !answered.has(i.call_id)).map((i) => String(i.call_id));
   }
 
-  addUserMessage(text: string): void {
+  addUserMessage(text: string, images: UserImage[] = []): void {
     for (const callId of this.unanswered()) {
       this.input.push({ type: "function_call_output", call_id: callId, output: "Cancelled before this tool ran." });
     }
-    this.input.push({ role: "user", content: [{ type: "input_text", text }] });
+    const content: InputItem[] = images.map((img) => ({ type: "input_image", image_url: `data:${img.mediaType};base64,${img.data}` }));
+    if (text) content.push({ type: "input_text", text });
+    this.input.push({ role: "user", content });
   }
 
   trimHistory(maxTokens: number): number {

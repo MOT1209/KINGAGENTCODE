@@ -179,6 +179,16 @@ export interface GitStatus {
   files: GitFileStatus[];
 }
 
+export interface RemoteInfo {
+  /** Hosting site of origin, when KingAgent knows how to open a pull request there. */
+  host: "github" | "gitlab" | null;
+  /** https page of the repository. */
+  webUrl: string | null;
+  /** https page that starts a pull / merge request for the current branch. */
+  prUrl: string | null;
+  branch: string | null;
+}
+
 export interface GitCommit {
   hash: string;
   author: string;

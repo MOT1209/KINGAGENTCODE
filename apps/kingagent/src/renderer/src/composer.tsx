@@ -28,11 +28,13 @@ export interface DraftAttachments {
   files: string[];
   /** Skills chosen with $ (names). */
   skills: string[];
+  /** Earlier conversations referenced with #. */
+  conversations: Array<{ id: string; title: string }>;
 }
 
-export const NO_ATTACHMENTS: DraftAttachments = { images: [], texts: [], files: [], skills: [] };
+export const NO_ATTACHMENTS: DraftAttachments = { images: [], texts: [], files: [], skills: [], conversations: [] };
 
-export const hasAttachments = (a: DraftAttachments) => a.images.length > 0 || a.texts.length > 0 || a.files.length > 0;
+export const hasAttachments = (a: DraftAttachments) => a.images.length > 0 || a.texts.length > 0 || a.files.length > 0 || a.conversations.length > 0;
 
 export const imageSrc = (img: Pick<ImageAttachment, "mediaType" | "data">) => `data:${img.mediaType};base64,${img.data}`;
 
@@ -126,7 +128,7 @@ export interface SlashCommand {
   action?: BuiltinAction;
   /** A prompt sent to the agent (with $ARGUMENTS). */
   prompt?: string;
-  source: "builtin" | "project" | "user";
+  source: "builtin" | "project" | "user" | "script";
 }
 
 const REVIEW_PROMPT =
@@ -182,6 +184,8 @@ export interface MenuItem {
   detail?: string;
   badge?: string;
   icon: string;
+  /** Plain text (a conversation title), not a code-style name. */
+  plain?: boolean;
 }
 
 export function SuggestMenu(p: { items: MenuItem[]; active: number; onPick: (i: number) => void; onHover: (i: number) => void; label: string; empty?: string }) {
@@ -205,9 +209,15 @@ export function SuggestMenu(p: { items: MenuItem[]; active: number; onPick: (i: 
           onClick={() => p.onPick(i)}
         >
           <Icon name={it.icon} size={14} />
-          <bdi className="suggest-label mono" dir="ltr">
-            {it.label}
-          </bdi>
+          {it.plain ? (
+            <span className="suggest-label truncate" dir="auto">
+              {it.label}
+            </span>
+          ) : (
+            <bdi className="suggest-label mono" dir="ltr">
+              {it.label}
+            </bdi>
+          )}
           {it.detail && (
             <span className="suggest-detail faint truncate" dir="auto">
               {it.detail}
@@ -242,9 +252,20 @@ export function menuKey(e: ReactKeyboardEvent, count: number, active: number, se
 export function AttachmentChips(p: { value: DraftAttachments; onChange: (a: DraftAttachments) => void; onView: (index: number) => void }) {
   const { t } = useT();
   const a = p.value;
-  if (!hasAttachments(a) && !a.skills.length) return null;
+  if (!hasAttachments(a) && !a.skills.length && !a.conversations.length) return null;
   return (
     <div className="attach-row" aria-label={t("composer.attachments")}>
+      {a.conversations.map((c) => (
+        <span key={`c${c.id}`} className="chip attach-chip conversation" title={t("composer.conversationChip")}>
+          <Icon name="chat" size={12} />
+          <span className="truncate" dir="auto">
+            {c.title}
+          </span>
+          <button className="attach-chip-x" aria-label={t("composer.remove", { name: c.title })} onClick={() => p.onChange({ ...a, conversations: a.conversations.filter((x) => x.id !== c.id) })}>
+            <Icon name="close" size={10} />
+          </button>
+        </span>
+      ))}
       {a.skills.map((k) => (
         <span key={`s${k}`} className="chip attach-chip skill" title={t("composer.skillChip")}>
           <Icon name="spark" size={12} />

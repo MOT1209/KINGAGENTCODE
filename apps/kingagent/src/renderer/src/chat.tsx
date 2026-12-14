@@ -7,6 +7,7 @@ import type {
   PermissionMode,
   PermissionRecord,
   ProviderConfig,
+  SessionMeta,
   SessionMode,
   SessionRecord,
   ToolPermissions,
@@ -18,12 +19,12 @@ import { ModeSelector } from "./modeSelector";
 import { Icon, LogoMark } from "./brand";
 import { useDismiss, pressable } from "./layout";
 import { Markdown } from "./views";
-import { useT } from "./i18n";
+import { sessionTitle, useT } from "./i18n";
 import type { MessageKey } from "../../shared/i18n";
-import { ATTACH_LIMITS, isLongPaste, mentionAt, pastedName, skillAt, slashAt, type CustomCommand, type SendPayload, type SkillInfo, type TranscriptAttachment } from "../../shared/attachments";
+import { ATTACH_LIMITS, conversationAt, isLongPaste, mentionAt, pastedName, skillAt, slashAt, type CustomCommand, type SendPayload, type SkillInfo, type TranscriptAttachment } from "../../shared/attachments";
 import { king } from "./api";
 import { AnnotateDialog } from "./annotate";
-import { foldTurns, formatDuration } from "./transcriptFold";
+import { foldTurns, formatDuration, turnFiles } from "./transcriptFold";
 import {
   AttachmentChips,
   ImageViewer,
@@ -111,20 +112,43 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> })
   );
 }
 
-function WorkedLine({ ms, steps, open, onToggle }: { ms: number; steps: number; open: boolean; onToggle: () => void }) {
+function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () => void; files: string[]; onOpenDiff?: (path?: string) => void }) {
   const { t } = useT();
-  const label = t("chat.worked", { time: formatDuration(ms) });
-  if (!steps) return <div className="worked-line static">{label}</div>;
+  const label = t("chat.worked", { time: formatDuration(p.ms) });
   return (
-    <button className="worked-line" aria-expanded={open} onClick={onToggle}>
-      {label}
-      <span className="faint">· {t("chat.workedSteps", { n: steps })}</span>
-      <Icon name="chevron" size={12} className={open ? "rot90" : "flip-rtl"} />
-    </button>
+    <div className="worked-wrap">
+      {p.steps ? (
+        <button className="worked-line" aria-expanded={p.open} onClick={p.onToggle}>
+          {label}
+          <span className="faint">· {t("chat.workedSteps", { n: p.steps })}</span>
+          <Icon name="chevron" size={12} className={p.open ? "rot90" : "flip-rtl"} />
+        </button>
+      ) : (
+        <div className="worked-line static">{label}</div>
+      )}
+      {p.files.length > 0 && (
+        <div className="worked-files" aria-label={t("chat.turnFiles")}>
+          {p.files.map((f) =>
+            p.onOpenDiff ? (
+              <button key={f} className="chip attach-chip worked-file" title={t("activity.reviewDiff")} onClick={() => p.onOpenDiff!(f)}>
+                <Icon name="diff" size={12} />
+                <span className="mono truncate" dir="ltr">
+                  {f}
+                </span>
+              </button>
+            ) : (
+              <span key={f} className="chip attach-chip mono" dir="ltr">
+                {f}
+              </span>
+            ),
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
-function TranscriptView({ items }: { items: TranscriptItem[] }) {
+function TranscriptView({ items, onOpenDiff }: { items: TranscriptItem[]; onOpenDiff?: (path?: string) => void }) {
   const { t } = useT();
   const { lineAt, folded } = useMemo(() => foldTurns(items), [items]);
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -147,6 +171,8 @@ function TranscriptView({ items }: { items: TranscriptItem[] }) {
               steps={[...folded.values()].filter((x) => x === w).length}
               open={open.has(w)}
               onToggle={() => toggle(w)}
+              files={turnFiles(items, w)}
+              onOpenDiff={onOpenDiff}
             />
           );
         const fw = folded.get(i);
@@ -213,6 +239,13 @@ function SentAttachments({ items }: { items: TranscriptAttachment[] }) {
           <span key={`t${i}`} className="chip attach-chip">
             <Icon name="doc" size={12} /> <span className="mono">{a.name}</span>
           </span>
+        ) : a.kind === "conversation" ? (
+          <span key={`c${i}`} className="chip attach-chip conversation">
+            <Icon name="chat" size={12} />{" "}
+            <span className="truncate" dir="auto">
+              {a.title}
+            </span>
+          </span>
         ) : a.kind === "skill" ? (
           <span key={`s${i}`} className="chip attach-chip skill">
             <Icon name="spark" size={12} /> <span className="mono">${a.name}</span>
@@ -242,6 +275,8 @@ export interface ChatPanelProps {
   permissions: ToolPermissions;
   onOpenSettings: (tab: "providers" | "permissions") => void;
   onSend: (payload: SendPayload) => void;
+  /** Opens the diff of a file (the "Worked for" line lists the files a turn changed). */
+  onOpenDiff?: (path?: string) => void;
   /** Toast for composer problems (an image that could not be read, a limit reached). */
   onNotify: (text: string, error?: boolean) => void;
   attachments: DraftAttachments;
@@ -332,9 +367,10 @@ export function ChatPanel(p: ChatPanelProps) {
       ...(a.texts.length ? { texts: a.texts } : {}),
       ...(a.files.length ? { files: a.files } : {}),
       ...(a.skills.length ? { skills: a.skills } : {}),
+      ...(a.conversations.length ? { conversations: a.conversations.map((c) => c.id) } : {}),
     });
     p.setDraft("");
-    p.setAttachments({ images: [], texts: [], files: [], skills: [] });
+    p.setAttachments({ images: [], texts: [], files: [], skills: [], conversations: [] });
     stick.current = true;
   };
 
@@ -372,7 +408,7 @@ export function ChatPanel(p: ChatPanelProps) {
               </ol>
             </div>
           )}
-          <TranscriptView items={items} />
+          <TranscriptView items={items} onOpenDiff={p.onOpenDiff} />
         </div>
       </div>
       <div className="composer">
@@ -475,20 +511,44 @@ function Composer(p: ComposerProps) {
   const slash = slashAt(p.draft, caret);
   const mention = slash ? null : mentionAt(p.draft, caret);
   const skill = slash || mention ? null : skillAt(p.draft, caret);
-  const trigger = slash ? `/${slash.query}` : mention ? `@${mention.start}:${mention.query}` : skill ? `$${skill.start}:${skill.query}` : null;
+  const convo = slash || mention || skill ? null : conversationAt(p.draft, caret);
+  const trigger = slash
+    ? `/${slash.query}`
+    : mention
+      ? `@${mention.start}:${mention.query}`
+      : skill
+        ? `$${skill.start}:${skill.query}`
+        : convo
+          ? `#${convo.start}:${convo.query}`
+          : null;
+  const [pastSessions, setPastSessions] = useState<SessionMeta[]>([]);
+  useEffect(() => {
+    if (!convo) return;
+    king.sessions
+      .list()
+      .then(setPastSessions)
+      .catch(() => setPastSessions([]));
+  }, [convo !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  const convoMatches = convo
+    ? pastSessions
+        .filter((x) => x.id !== p.session?.id && !a.conversations.some((c) => c.id === x.id) && sessionTitle(x.title, t).toLowerCase().includes(convo.query.toLowerCase()))
+        .slice(0, 30)
+    : [];
   const menuOpen = trigger !== null && trigger !== dismissed;
   const files = useFileSearch(menuOpen && mention ? mention.query : null, king.fs.findFiles);
   const cmdMatches = useMemo(() => (slash ? matchCommands(p.commands, slash.query) : []), [slash?.query, p.commands]); // eslint-disable-line react-hooks/exhaustive-deps
   const skillMatches = skill ? p.skills.filter((k) => k.name.includes(skill.query) && !a.skills.includes(k.name)).sort((x, y) => Number(!x.name.startsWith(skill.query)) - Number(!y.name.startsWith(skill.query))) : [];
-  const items: MenuItem[] = skill
+  const items: MenuItem[] = convo
+    ? convoMatches.map((x) => ({ key: x.id, label: sessionTitle(x.title, t), detail: new Date(x.updatedAt).toLocaleDateString(), icon: "chat", plain: true }))
+    : skill
     ? skillMatches.map((k) => ({ key: k.name, label: `$${k.name}`, detail: k.description, icon: "spark", badge: t(k.source === "project" ? "composer.cmd.project" : "composer.cmd.user") }))
     : slash
     ? cmdMatches.map((c) => ({
         key: c.name,
         label: `/${c.name}`,
         detail: c.description,
-        icon: c.action ? "play" : "spark",
-        ...(c.source !== "builtin" ? { badge: t(c.source === "project" ? "composer.cmd.project" : "composer.cmd.user") } : {}),
+        icon: c.action ? "play" : c.source === "script" ? "terminal" : "spark",
+        ...(c.source !== "builtin" ? { badge: t(c.source === "project" ? "composer.cmd.project" : c.source === "script" ? "composer.cmd.script" : "composer.cmd.user") } : {}),
       }))
     : files.map((f) => ({ key: f, label: f.slice(f.lastIndexOf("/") + 1), detail: f.includes("/") ? f.slice(0, f.lastIndexOf("/")) : "", icon: "file" }));
   useEffect(() => setActive(0), [trigger]);
@@ -515,6 +575,14 @@ function Composer(p: ComposerProps) {
         const rest = p.draft.slice(caret);
         setText(`/${c.name} ${rest.trimStart()}`, c.name.length + 2);
       }
+    } else if (convo) {
+      const x = convoMatches[i];
+      if (!x) return;
+      const before = p.draft.slice(0, convo.start);
+      const after = p.draft.slice(caret).replace(/^\s+/, "");
+      setText(before + after, before.length);
+      if (a.conversations.length >= ATTACH_LIMITS.conversations) p.onNotify(t("composer.tooManyConversations", { n: ATTACH_LIMITS.conversations }), true);
+      else p.setAttachments({ ...a, conversations: [...a.conversations, { id: x.id, title: sessionTitle(x.title, t) }] });
     } else if (skill) {
       const k = skillMatches[i];
       if (!k) return;
@@ -587,8 +655,8 @@ function Composer(p: ComposerProps) {
             active={active}
             onPick={pick}
             onHover={setActive}
-            label={slash ? t("composer.commands") : skill ? t("composer.skills") : t("composer.files")}
-            empty={skill ? t("composer.noSkills") : mention ? (mention.query ? t("composer.noFiles") : t("composer.typeToSearch")) : undefined}
+            label={slash ? t("composer.commands") : skill ? t("composer.skills") : convo ? t("composer.conversations") : t("composer.files")}
+            empty={convo ? t("composer.noConversations") : skill ? t("composer.noSkills") : mention ? (mention.query ? t("composer.noFiles") : t("composer.typeToSearch")) : undefined}
           />
         )}
         <textarea

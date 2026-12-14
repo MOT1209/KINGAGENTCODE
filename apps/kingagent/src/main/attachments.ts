@@ -11,7 +11,10 @@ import {
   ATTACH_LIMITS,
   COMMAND_NAME,
   IMAGE_TYPES,
+  conversationText,
   parseCommandFile,
+  parseProjectConfig,
+  scriptPrompt,
   parseSkillFile,
   rankPaths,
   sniffImageType,
@@ -77,8 +80,10 @@ export function validatePayload(raw: unknown): SendPayload {
   const files = [...new Set(list(raw.files, "files", ATTACH_LIMITS.files).map((v) => str(v, "file path", 1000)))];
   const skills = [...new Set(list(raw.skills, "skills", ATTACH_LIMITS.skills).map((v) => str(v, "skill name", 64)))];
   for (const k of skills) if (!COMMAND_NAME.test(k)) throw new AttachmentError("Invalid skill name.");
+  const conversations = [...new Set(list(raw.conversations, "conversations", ATTACH_LIMITS.conversations).map((v) => str(v, "conversation id", 100)))];
+  for (const c of conversations) if (!/^[\w-]{1,100}$/.test(c)) throw new AttachmentError("Invalid conversation id.");
   if (!text.trim() && !images.length && !texts.length && !files.length) throw new AttachmentError("The message is empty.");
-  return { text, ...(display !== undefined ? { display } : {}), images, texts, files, skills };
+  return { text, ...(display !== undefined ? { display } : {}), images, texts, files, skills, conversations };
 }
 
 /**
@@ -208,7 +213,25 @@ function readCommandDir(dir: string, source: CustomCommand["source"]): CustomCom
 export function listCustomCommands(root: string | null, userDir: string): CustomCommand[] {
   const project = root ? readCommandDir(path.join(root, PROJECT_COMMANDS_DIR), "project") : [];
   const user = readCommandDir(userDir, "user").filter((u) => !project.some((p) => p.name === u.name));
-  return [...project, ...user];
+  const taken = new Set([...project, ...user].map((c) => c.name));
+  const scripts = root
+    ? Object.entries(readProjectConfig(root).scripts)
+        .filter(([name]) => !taken.has(name))
+        .map(([name, cmd]): CustomCommand => ({ name, description: cmd, body: scriptPrompt(name, cmd), source: "script" }))
+    : [];
+  return [...project, ...user, ...scripts];
+}
+
+export const PROJECT_CONFIG_FILE = "kingagent.json";
+
+/** The project's kingagent.json (scripts), read through the open file; empty when missing or invalid. */
+export function readProjectConfig(root: string): ReturnType<typeof parseProjectConfig> {
+  try {
+    const text = readCommandFile(path.join(root, PROJECT_CONFIG_FILE), 64_000);
+    return parseProjectConfig(text ?? "");
+  } catch {
+    return { scripts: {} };
+  }
 }
 
 /** Skill folders: the project's own and Claude-compatible ones, then the user's. */
@@ -269,4 +292,23 @@ export function loadSkills(root: string | null, userDir: string, names: string[]
 function toWorkspaceRelativeOrAbsolute(root: string, abs: string): string {
   const rel = path.relative(root, abs);
   return rel && !rel.startsWith("..") && !path.isAbsolute(rel) ? rel.split(path.sep).join("/") : abs;
+}
+
+/**
+ * Earlier conversations referenced with #: only sessions of the same project, never the
+ * session the message goes to; unknown ids are skipped.
+ */
+export function loadConversations(
+  load: (id: string) => { id: string; title: string; projectPath: string; transcript: Array<{ kind: string; text?: string }> } | null,
+  root: string | null,
+  ids: string[],
+  currentId: string,
+): Array<{ id: string; title: string; text: string }> {
+  if (!root) return [];
+  return ids.flatMap((cid) => {
+    if (cid === currentId) return [];
+    const rec = load(cid);
+    if (!rec || path.resolve(rec.projectPath) !== path.resolve(root)) return [];
+    return [{ id: rec.id, title: rec.title, text: conversationText(rec.transcript) }];
+  });
 }

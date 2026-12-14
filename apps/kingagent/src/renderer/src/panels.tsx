@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { DirEntry, GitCommit, GitStatus, SessionMeta, ToolLogEntry } from "../../shared/types";
+import type { DirEntry, GitCommit, GitStatus, RemoteInfo, SessionMeta, ToolLogEntry } from "../../shared/types";
 import { errorText, king } from "./api";
 import { sessionTitle, useT } from "./i18n";
 import { Icon } from "./brand";
@@ -261,8 +261,11 @@ export function GitPanel({
   /** Commit hooks the repository would run; asked for when the user starts a commit. */
   const [hooks, setHooks] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
+  const [remote, setRemote] = useState<RemoteInfo | null>(null);
+  const [newBranch, setNewBranch] = useState<string | null>(null);
   useEffect(() => {
     if (status?.isRepo) king.git.log().then(setLog).catch(() => setLog([]));
+    if (status?.isRepo) king.git.remote().then(setRemote).catch(() => setRemote(null));
   }, [status]);
   if (!status) return <div className="sidepanel"><div className="empty">{t("common.loading")}</div></div>;
   if (!status.isRepo) {
@@ -277,6 +280,33 @@ export function GitPanel({
     setHooks(await king.git.commitHooks().catch(() => []));
     setConfirm("commit");
   };
+  const run = async (what: () => Promise<unknown>, ok: string) => {
+    setBusy(true);
+    try {
+      await what();
+      notify(ok);
+      setConfirm(null);
+      onRefresh();
+      return true;
+    } catch (e) {
+      notify(errorText(e), true);
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+  const createBranch = async () => {
+    const name = (newBranch ?? "").trim();
+    if (!name) return;
+    if (await run(() => king.git.createBranch(name), t("git.branchCreated", { name }))) setNewBranch(null);
+  };
+  const push = () => run(() => king.git.push(), t("git.pushed", { branch: status.branch ?? "" }));
+  // Pushes first (the page needs the branch on the server), then opens the site's new-PR page.
+  const pullRequest = () =>
+    run(async () => {
+      await king.git.push();
+      await king.git.openPullRequest();
+    }, t("git.prOpened"));
   const commit = async (runHooks: boolean) => {
     setBusy(true);
     try {
@@ -308,6 +338,55 @@ export function GitPanel({
             {status.ahead > 0 && <span className="chip">↑{status.ahead}</span>}
             {status.behind > 0 && <span className="chip">↓{status.behind}</span>}
           </div>
+          {newBranch !== null ? (
+            <div className="row mt-8">
+              <input
+                className="grow"
+                dir="ltr"
+                autoFocus
+                aria-label={t("git.newBranch")}
+                placeholder="feature/my-change"
+                value={newBranch}
+                onChange={(e) => setNewBranch(e.target.value.replace(/\s+/g, "-"))}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") void createBranch();
+                  else if (e.key === "Escape") setNewBranch(null);
+                }}
+              />
+              <button className="btn primary sm" disabled={busy || !newBranch.trim()} onClick={() => void createBranch()}>
+                {t("git.create")}
+              </button>
+              <button className="btn sm" onClick={() => setNewBranch(null)}>
+                {t("common.cancel")}
+              </button>
+            </div>
+          ) : confirm === "push" || confirm === "pr" ? (
+            <div className="row mt-8 wrap">
+              <span className="faint fs-sm grow">
+                {t(confirm === "push" ? "git.pushConfirm" : "git.prConfirm", { branch: status.branch ?? "", host: remote?.host === "gitlab" ? "GitLab" : "GitHub" })}
+              </span>
+              <button className="btn sm" onClick={() => setConfirm(null)}>
+                {t("common.cancel")}
+              </button>
+              <button className="btn primary sm" disabled={busy} onClick={() => void (confirm === "push" ? push() : pullRequest())}>
+                {busy ? <span className="spinner" /> : null} {t(confirm === "push" ? "git.push" : "git.openPr")}
+              </button>
+            </div>
+          ) : (
+            <div className="row mt-8 wrap">
+              <button className="btn sm" onClick={() => setNewBranch("")} title={t("git.newBranchTitle")}>
+                <Icon name="plus" size={13} /> {t("git.newBranch")}
+              </button>
+              <button className="btn sm" disabled={!status.branch} onClick={() => setConfirm("push")} title={t("git.pushTitle")}>
+                <Icon name="send" size={13} className="flip-rtl" /> {t("git.push")}
+              </button>
+              {remote?.prUrl && (
+                <button className="btn sm" onClick={() => setConfirm("pr")} title={t("git.prTitle")}>
+                  <Icon name="diff" size={13} /> {t("git.openPr")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
         <div className="section">
           <div className="row mb-6">

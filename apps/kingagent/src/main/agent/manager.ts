@@ -408,7 +408,7 @@ export class AgentManager {
     l.abort = abort;
     const signal = abort.signal;
     const shown = extra.display ?? text;
-    const titleSource = shown.trim() || extra.attachments?.map((a) => (a.kind === "file" ? a.path : a.name)).join(", ") || "";
+    const titleSource = shown.trim() || extra.attachments?.map((a) => (a.kind === "file" ? a.path : a.kind === "conversation" ? a.title : a.name)).join(", ") || "";
     if (l.record.title === "New session" && titleSource) {
       l.record.title = titleSource.replace(/\s+/g, " ").slice(0, 60);
       if (!l.child) l.autoTitle = l.record.title;

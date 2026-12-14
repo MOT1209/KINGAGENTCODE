@@ -821,6 +821,7 @@ export function App() {
                 }}
                 onSend={(payload) => void send(payload)}
                 onNotify={notify}
+                onOpenDiff={(path) => void openDiff(path)}
                 attachments={attachments}
                 setAttachments={setAttachments}
                 onCancel={() => session && void king.sessions.cancel(session.id)}

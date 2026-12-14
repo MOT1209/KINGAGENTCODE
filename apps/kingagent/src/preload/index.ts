@@ -21,7 +21,7 @@ import type {
 import type { UpdateStatus } from "../shared/update";
 import type { AgentControl, AgentDashboard, AgentDetail } from "../shared/agents";
 import type { RegistrySearchResult } from "../shared/mcpRegistry";
-import type { TerminalProfileId, TerminalProfileInfo } from "../shared/types";
+import type { RemoteInfo, TerminalProfileId, TerminalProfileInfo } from "../shared/types";
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 import type { CustomCommand, SendPayload, SkillInfo } from "../shared/attachments";
@@ -95,6 +95,10 @@ const api = {
     log: () => invoke<GitCommit[]>("git:log"),
     commitHooks: () => invoke<string[]>("git:commitHooks"),
     commit: (message: string, runHooks = false) => invoke<string>("git:commit", message, runHooks),
+    remote: () => invoke<RemoteInfo>("git:remote"),
+    createBranch: (name: string) => invoke<void>("git:createBranch", name),
+    push: () => invoke<string>("git:push"),
+    openPullRequest: () => invoke<string>("git:openPullRequest"),
     discard: (rel: string) => invoke<void>("git:discard", rel),
   },
   commands: {

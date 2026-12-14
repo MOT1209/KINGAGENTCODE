@@ -16,6 +16,12 @@ files:
   # @napi-rs/canvas is an optional pdf.js dependency used only to render pages; KingAgent
   # extracts text only (verified without it). Excluding it saves ~38 MB of native binaries.
   - "!node_modules/@napi-rs/**"
+  # Not needed at run time; every file costs install time (antivirus scans each one).
+  # Only README/CHANGELOG are dropped: REA reads its own skills/*.md, and LICENSE files stay.
+  - "!**/node_modules/**/*.ts"
+  - "!**/node_modules/**/*.d.mts"
+  - "!**/node_modules/**/*.d.cts"
+  - "!**/node_modules/**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}.{md,markdown,txt}"
 extraResources:
   - from: ../../LICENSE
     to: licenses/KINGAGENT-LICENSE.txt
@@ -25,16 +31,19 @@ extraResources:
     to: licenses/REA-THIRD_PARTY_NOTICES.md
   - from: ../../docs/THIRD_PARTY_LICENSES.md
     to: licenses/KINGAGENT-THIRD_PARTY_LICENSES.md
-# REA starts Python/Java/Swift bridges and worker scripts from its own package
-# directory, which cannot run from inside an asar archive.
-asar: false
+# The app is packed into one app.asar (thousands of files fewer to install and scan).
+# REA and every package it depends on stay unpacked: REA runs as its own Node process and
+# starts Python/Java/Swift bridges and scripts from its package directory, which cannot run
+# from inside an archive. That list is computed in electron-builder.config.cjs (asarUnpack),
+# which extends this file; build with --config electron-builder.config.cjs.
+asar: true
 # Electron fuses (flipped in the packaged executable):
 # - --inspect / --inspect-brk / --debug are ignored, also in ELECTRON_RUN_AS_NODE mode,
 #   so nobody can attach a debugger to KingAgent or the REA server it starts.
 # - NODE_OPTIONS is ignored, so it cannot inject --require or flags into either.
 # - Cookies are encrypted with the OS key.
 # runAsNode stays on: the bundled REA server runs on Electron's Node (ELECTRON_RUN_AS_NODE).
-# onlyLoadAppFromAsar / asar integrity need asar, which REA rules out (above).
+# onlyLoadAppFromAsar / asar integrity stay off for now: REA runs from app.asar.unpacked.
 # --remote-debugging-port has no fuse; src/main/debugGuard.ts refuses it at start.
 electronFuses:
   runAsNode: true

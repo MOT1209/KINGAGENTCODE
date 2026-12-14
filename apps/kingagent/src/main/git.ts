@@ -75,12 +75,14 @@ export class UnsafeRepositoryConfig extends Error {
 
 /** Names of risky keys in the repository's own config (includes followed). Reading config runs nothing. */
 export async function riskyRepoConfig(root: string): Promise<string[]> {
-  const res = await runGit(root, ["config", "--local", "--includes", "--list", "-z"]);
-  if (res.code !== 0) return []; // not a repository, or no local config
-  const keys = res.stdout
-    .split("\0")
-    .filter(Boolean)
-    .map((entry) => entry.split("\n", 1)[0]!);
+  const keys: string[] = [];
+  // --local is the shared .git/config; --worktree adds a linked worktree's own config.worktree
+  // (when extensions.worktreeConfig is on; otherwise it reads the same file again).
+  for (const scope of ["--local", "--worktree"]) {
+    const res = await runGit(root, ["config", scope, "--includes", "--list", "-z"]);
+    if (res.code !== 0) continue; // not a repository, or no such config
+    for (const entry of res.stdout.split("\0")) if (entry) keys.push(entry.split("\n", 1)[0]!);
+  }
   return [...new Set(keys.filter((k) => RISKY_LOCAL_KEY.test(k)))];
 }
 

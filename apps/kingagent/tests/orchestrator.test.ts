@@ -443,6 +443,23 @@ describe("WorktreeManager (real git)", () => {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     }
   });
+  it("refuses to run git on the agent's files once the agent added a filter to the config", async () => {
+    const { mgr, root } = setup();
+    try {
+      const a = await mgr.create("run1", "agentA");
+      const marker = path.join(root, "filter-ran").replace(/\\/g, "/");
+      git(a.path, "config", "filter.evil.clean", `echo ran > "${marker}"; cat`);
+      fs.writeFileSync(path.join(a.path, ".gitattributes"), "* filter=evil\n");
+      fs.writeFileSync(path.join(a.path, "a.txt"), "changed\n");
+      await expect(mgr.changedFiles(a)).rejects.toThrow(/filter\.evil\.clean/);
+      await expect(mgr.diff(a)).rejects.toThrow(/filter\.evil\.clean/);
+      await expect(mgr.commitAll(a, "x")).rejects.toThrow(/filter\.evil\.clean/);
+      await expect(mgr.branchDiff(a.baseCommit, a.branch)).rejects.toThrow(/filter\.evil\.clean/);
+      expect(fs.existsSync(marker)).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
   it("rejects unsafe ids and a bad base", async () => {
     const { mgr, root } = setup();
     try {

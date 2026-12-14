@@ -2,6 +2,7 @@ import type { Orchestrator } from "./orchestrator/orchestrator";
 import { AGENT_CONTROLS, type AgentControl } from "../shared/agents";
 import fs from "node:fs";
 import path from "node:path";
+import type { RemoteController } from "./remote/controller";
 import type { UpdateController } from "./updater";
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import type { ApprovalResponse, AppInfo, ProviderConfig, SessionMode, Settings } from "../shared/types";
@@ -40,6 +41,8 @@ import { tm } from "./i18n";
 
 export interface IpcDeps {
   window: () => BrowserWindow | null;
+  /** Phone / browser access (off until the user turns it on). */
+  remote?: RemoteController;
   updates: UpdateController;
   /** Multi-agent orchestrator (dashboard queries and controls); undefined until it is created. */
   orchestrator: () => Orchestrator | undefined;
@@ -102,7 +105,13 @@ export function isTrustedSender(e: SenderEvent, win: SenderWindow | null): boole
 }
 
 /** The only bridge between the renderer and the system. Every file path is confined to the open workspace. */
-export function registerIpc(d: IpcDeps): void {
+/** What registerIpc gives back: the handlers (for the remote server's allowlist) and the open project. */
+export interface IpcRegistry {
+  handlers: ReadonlyMap<string, (...args: unknown[]) => unknown>;
+  currentRoot: () => string | null;
+}
+
+export function registerIpc(d: IpcDeps): IpcRegistry {
   let root: string | null = null;
   const requireRoot = (): string => {
     if (!root) throw new Error(tm("main.ipc.openProjectFirst"));
@@ -115,11 +124,14 @@ export function registerIpc(d: IpcDeps): void {
     await d.mcp.reconcile(d.settings.get(), root).catch(() => {});
     return { root, summary: await summarizeProject(root) };
   };
-  const handle = (channel: string, fn: (...args: never[]) => unknown) =>
+  const handlers = new Map<string, (...args: unknown[]) => unknown>();
+  const handle = (channel: string, fn: (...args: never[]) => unknown) => {
+    handlers.set(channel, fn as (...a: unknown[]) => unknown);
     ipcMain.handle(channel, (e, ...args) => {
       if (!isTrustedSender(e, d.window())) throw new Error(tm("main.ipc.untrustedSender"));
       return (fn as (...a: unknown[]) => unknown)(...args);
     });
+  };
 
   handle("app:info", () => d.info());
   handle("update:status", () => d.updates.get());
@@ -462,4 +474,20 @@ export function registerIpc(d: IpcDeps): void {
     d.terminals.resize(int(id, "terminal id", 1, 1e9), int(cols, "columns", 1, 1000), int(rows, "rows", 1, 1000)),
   );
   handle("terminal:kill", (id: unknown) => d.terminals.kill(int(id, "terminal id", 1, 1e9)));
+
+  // Remote access (desktop only: none of these are in the remote allowlist).
+  const remote = () => {
+    if (!d.remote) throw new Error("Remote access is not available.");
+    return d.remote;
+  };
+  handle("remote:status", () => remote().status());
+  handle("remote:pairStart", () => remote().startPairing());
+  handle("remote:pairDecide", (id: unknown, approved: unknown) => remote().decidePairing(str(id, "request id", 100), approved === true));
+  handle("remote:setScopes", (id: unknown, scopes: unknown) =>
+    remote().setScopes(str(id, "device id", 100), Array.isArray(scopes) ? scopes.filter((x): x is string => typeof x === "string") : []),
+  );
+  handle("remote:revoke", (id: unknown) => remote().revoke(str(id, "device id", 100)));
+  handle("remote:disconnectAll", () => remote().disconnectAll());
+
+  return { handlers, currentRoot: () => root };
 }

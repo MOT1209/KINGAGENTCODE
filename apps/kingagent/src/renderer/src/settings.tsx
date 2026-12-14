@@ -7,13 +7,14 @@ import { LANGS, LANG_NATIVE_NAME, resolveLang, translate, type MessageKey } from
 import { errorText, king } from "./api";
 import { Icon } from "./brand";
 import { AboutContent } from "./dialogs";
+import { RemoteSettingsPane } from "./remoteSettings";
 import { useT } from "./i18n";
 import { ProvidersPane } from "./providers";
 import { useFocusTrap } from "./layout";
 import { McpSettingsPane } from "./mcpSettings";
 import { AgentsSettingsPane } from "./agents";
 
-export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "shortcuts" | "about";
+export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "remote" | "shortcuts" | "about";
 type Tab = SettingsTab;
 
 interface TabDef {
@@ -61,6 +62,12 @@ const TABS: TabDef[] = [
     icon: "plug",
     keywords: ["settings.mcp.addLocal", "settings.mcp.addRemote", "settings.mcp.command", "settings.mcp.timeout", "settings.mcp.view.connections", "settings.mcp.view.registry"],
     terms: "mcp rea server env url oauth github notion linear figma canva composio gmail drive youtube registry connector اتصال إضافات",
+  },
+  {
+    id: "remote",
+    icon: "globe",
+    keywords: ["remote.settings.enable", "remote.pair", "remote.devices", "remote.route.tailscale"],
+    terms: "phone mobile remote tailscale qr pairing هاتف جوال بعد telefon handy fernzugriff",
   },
   {
     id: "shortcuts",
@@ -319,6 +326,7 @@ export function SettingsDialog({
 
             {visible.length > 0 && tab === "mcp" && <McpSettingsPane draft={draft} setDraft={setDraft} serverId={serverId} setServerId={setServerId} />}
 
+            {visible.length > 0 && tab === "remote" && <RemoteSettingsPane draft={draft} setDraft={setDraft} saved={settings} />}
             {visible.length > 0 && tab === "shortcuts" && <ShortcutsPane />}
             {visible.length > 0 && tab === "about" && <AboutContent info={info} update={update} onUpdate={onUpdate} />}
 

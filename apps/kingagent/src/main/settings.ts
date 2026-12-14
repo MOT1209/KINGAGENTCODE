@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import { normalizeSessionMode } from "../shared/modes";
 import path from "node:path";
-import type { McpServerConfig, PermissionMode, ProviderConfig, Settings, ToolPermissions } from "../shared/types";
+import type { McpServerConfig, PermissionMode, ProviderConfig, RemoteSettings, Settings, ToolPermissions } from "../shared/types";
 import { cleanHeaders } from "../shared/mcpRemote";
 import type { StoredOAuth } from "./mcp/oauth";
 import { tm } from "./i18n";
@@ -176,6 +176,21 @@ export function defaultSettings(): Settings {
     mcpServers: [defaultReaServer()],
     recentProjects: [],
     agents: { ...DEFAULT_AGENT_SETTINGS },
+    remote: { ...DEFAULT_REMOTE },
+  };
+}
+
+export const DEFAULT_REMOTE: RemoteSettings = { enabled: false, route: "local", port: 47821, hostNames: [] };
+const HOST_NAME = /^[a-z0-9.-]{1,253}(?::\d{1,5})?$/i;
+
+export function normalizeRemote(raw: unknown): RemoteSettings {
+  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<RemoteSettings>;
+  const port = typeof r.port === "number" && Number.isInteger(r.port) && r.port >= 1024 && r.port <= 65535 ? r.port : DEFAULT_REMOTE.port;
+  return {
+    enabled: r.enabled === true,
+    route: r.route === "tailscale" || r.route === "lan" ? r.route : "local",
+    port,
+    hostNames: stringList(r.hostNames, 8).filter((h) => HOST_NAME.test(h)).map((h) => h.toLowerCase()),
   };
 }
 
@@ -222,6 +237,7 @@ export function normalizeSettings(raw: unknown): Settings {
     ...(typeof r.mcpRegistryUrl === "string" && r.mcpRegistryUrl.trim() ? { mcpRegistryUrl: r.mcpRegistryUrl.trim().slice(0, 500) } : {}),
     recentProjects: stringList(r.recentProjects, 12),
     agents: normalizeAgentSettings(r.agents),
+    remote: normalizeRemote(r.remote),
   };
   if (!settings.providers.some((p) => p.id === settings.activeProviderId)) {
     settings.activeProviderId = settings.providers[0]!.id;

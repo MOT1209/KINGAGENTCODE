@@ -27,6 +27,8 @@ export default defineConfig({
         input: {
           index: resolve(__dirname, "src/renderer/index.html"),
           splash: resolve(__dirname, "src/renderer/splash.html"),
+          // The phone / browser page served by the remote server (docs/REMOTE_CONTROL_PLAN.md).
+          remote: resolve(__dirname, "src/renderer/remote.html"),
         },
       },
     },

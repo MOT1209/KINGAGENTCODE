@@ -1,0 +1,155 @@
+/* KingAgent on the phone: one column, safe areas, large touch targets. */
+html,
+body,
+#root {
+  height: 100%;
+}
+body {
+  overscroll-behavior: none;
+}
+.remote-center {
+  display: grid;
+  place-items: center;
+  min-height: 100%;
+  padding: 24px;
+}
+.remote-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: min(420px, 100%);
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  background: var(--panel);
+}
+.remote-brand {
+  font-size: 22px;
+  font-weight: 600;
+}
+.remote-brand b {
+  color: var(--gold);
+}
+.remote-brand.sm {
+  font-size: 16px;
+}
+.remote-code {
+  font: 600 40px/1.2 var(--mono, monospace);
+  letter-spacing: 0.3em;
+  text-align: center;
+  color: var(--gold);
+}
+.btn.block {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
+}
+.remote-app {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+.remote-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 52px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--border);
+}
+.remote-top .icon-btn {
+  font-size: 26px;
+  min-width: 40px;
+  min-height: 40px;
+}
+.remote-error {
+  margin: 8px 12px 0;
+}
+.remote-list {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+}
+.remote-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  min-height: 56px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+}
+.remote-forget {
+  align-self: center;
+  margin-top: 12px;
+}
+.remote-transcript {
+  flex: 1;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+}
+.remote-tool {
+  font-size: var(--fs-sm);
+  padding: 4px 8px;
+  border-inline-start: 2px solid var(--border-strong);
+}
+.remote-tool.error,
+.remote-tool.denied {
+  border-color: var(--err);
+}
+.remote-thinking {
+  font-size: var(--fs-sm);
+  white-space: pre-wrap;
+}
+.remote-composer {
+  padding: 8px 12px 12px;
+  border-top: 1px solid var(--border);
+}
+.remote-composer textarea {
+  font-size: 16px; /* no zoom on iPhone */
+}
+.remote-approval {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 12px 0;
+  padding: 12px;
+  border: 1px solid var(--warn);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.remote-approval.risk-high {
+  border-color: var(--err);
+}
+.remote-approval .row .btn {
+  min-height: 44px;
+  justify-content: center;
+}
+.remote-pre {
+  max-height: 220px;
+  overflow: auto;
+  margin: 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: var(--panel-3);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+[dir="rtl"] .flip-rtl {
+  display: inline-block;
+  transform: scaleX(-1);
+}

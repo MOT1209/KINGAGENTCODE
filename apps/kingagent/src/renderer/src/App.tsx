@@ -9,6 +9,7 @@ import type {
   GitStatus,
   McpServerStatus,
   ProjectSummary,
+  RemotePairRequest,
   SessionMeta,
   SessionMode,
   SessionRecord,
@@ -21,6 +22,7 @@ import { basename, errorText, king } from "./api";
 import { BRAND, Icon, LogoMark, Wordmark } from "./brand";
 import { ActivityPanel, ChatPanel } from "./chat";
 import { NO_ATTACHMENTS, type DraftAttachments } from "./composer";
+import { PairRequestDialog } from "./remoteSettings";
 import type { SendPayload } from "../../shared/attachments";
 import { AboutDialog, ApprovalDialog } from "./dialogs";
 import type { SettingsTab } from "./settings";
@@ -97,6 +99,7 @@ export function App() {
   const [status, setStatus] = useState<AgentStatus>("idle");
   const [usage, setUsage] = useState({ input: 0, output: 0 });
   const [contextUsed, setContextUsed] = useState(0);
+  const [pairRequest, setPairRequest] = useState<RemotePairRequest | null>(null);
   const [git, setGit] = useState<GitStatus | null>(null);
   const [mcp, setMcp] = useState<McpServerStatus[]>([]);
   const [logs, setLogs] = useState<ToolLogEntry[]>([]);
@@ -144,6 +147,7 @@ export function App() {
         // A tool may have created, changed or deleted files: the explorer reloads what is open.
         if (e.ok && (FILE_CHANGING_TOOLS.has(e.tool) || e.source !== "builtin")) setFsVersion((v) => v + 1);
       }),
+      king.on("remote:pairRequest", (req) => setPairRequest(req)),
       king.on("approval:request", (req) => {
         setApprovals((q) => (q.some((r) => r.id === req.id) ? q : [...q, req]));
         setStatus("awaiting-approval");
@@ -517,6 +521,8 @@ export function App() {
       <div className="sr-live" aria-live="polite" role="status">
         {toast && !toast.error ? toast.text : ""}
       </div>
+      {/* Last, so it is above Settings and every other dialog. */}
+      {pairRequest && <PairRequestDialog req={pairRequest} onClose={() => setPairRequest(null)} />}
       {toast && (
         <div className={`toast ${toast.error ? "error" : ""}`} role={toast.error ? "alert" : undefined}>
           {toast.text}

@@ -12,6 +12,7 @@ import { AgentManager } from "./agent/manager";
 import { Orchestrator } from "./orchestrator/orchestrator";
 import { ApprovalBroker } from "./approvals";
 import { registerIpc } from "./ipc";
+import { RemoteController } from "./remote/controller";
 import { FreeLlmCatalogCache } from "./freellmapi";
 import { ModelCatalogCache } from "./modelDiscovery";
 import { setClientVersion } from "./opencode";
@@ -26,8 +27,13 @@ export const BRAND = { name: "KingAgent", company: "Alking.ai", developer: "Rash
 let mainWindow: BrowserWindow | null = null;
 let splash: BrowserWindow | null = null;
 
+/** Paired phones / browsers; created when the app is ready. */
+let remote: RemoteController | null = null;
+
 const send = (channel: string, ...args: unknown[]) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+  // Devices get the events their scopes allow (agent events, approvals); the server filters.
+  remote?.broadcast(channel, ...args);
 };
 
 function load(win: BrowserWindow, page: "index" | "splash"): void {
@@ -281,13 +287,25 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     let menuLanguage = settings.get().language;
     // Main-process messages (errors, notices, approvals) follow the UI language.
     setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
+    remote = new RemoteController({
+      userData,
+      logsDir: path.join(userData, "logs"),
+      notify: (channel, ...args) => {
+        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args);
+      },
+      sessionProject: (id) => sessions.load(id)?.projectPath ?? null,
+      staticDir: path.join(__dirname, "../renderer"),
+    });
     const onSettingsSaved = (saved: Settings) => {
+      void remote?.apply(saved.remote);
       if (saved.language === menuLanguage) return;
       menuLanguage = saved.language;
       setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
       buildMenu(menuLanguage);
     };
-    registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved });
+    const registry = registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved, remote });
+    remote.attach(registry.handlers, registry.currentRoot);
+    void remote.apply(settings.get().remote);
     buildMenu(menuLanguage);
     createSplash();
     mainWindow = createMainWindow();
@@ -306,6 +324,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       agent.cancelAll();
       terminals.killAll();
       void mcp.closeAll();
+      void remote?.dispose();
     });
   });
 

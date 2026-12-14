@@ -231,6 +231,56 @@ describe("Integrator", { timeout: 60_000 }, () => {
     expect(fs.readFileSync(path.join(t2.repo, "a.txt"), "utf8")).toBe("typed during review\n");
   });
 
+  it("refuses when the agent added a git filter to the shared config, before git touches its files", async () => {
+    const t = await setup();
+    const marker = path.join(t.root, "filter-ran").replace(/\\/g, "/");
+    const a = await t.agent((ws) => {
+      // What an agent with a shell could do from inside its worktree: .git/config is shared.
+      git(ws, "config", "filter.evil.clean", `echo ran > "${marker}"; cat`);
+      fs.writeFileSync(path.join(ws, ".gitattributes"), "* filter=evil\n");
+      fs.writeFileSync(path.join(ws, "a.txt"), "agent\n");
+    });
+    const head = git(t.repo, "rev-parse", "HEAD");
+    const r = await t.integrator.integrate(a, new AbortController().signal);
+    expect(r.ok).toBe(false);
+    expect(r.stage).toBe("config");
+    expect(r.message).toContain("filter.evil.clean");
+    expect(fs.existsSync(marker)).toBe(false);
+    expect(t.approvals).toHaveLength(0);
+    expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
+  });
+
+  it("refuses a risky key in the agent worktree's own config.worktree", async () => {
+    const t = await setup();
+    git(t.repo, "config", "extensions.worktreeConfig", "true");
+    const a = await t.agent((ws) => {
+      git(ws, "config", "--worktree", "diff.evil.textconv", "cat");
+      fs.writeFileSync(path.join(ws, "a.txt"), "agent\n");
+    });
+    const r = await t.integrator.integrate(a, new AbortController().signal);
+    expect(r.stage).toBe("config");
+    expect(r.message).toContain("diff.evil.textconv");
+  });
+
+  it("re-reads the config right before the real merge", async () => {
+    const h: { repo?: string } = {};
+    const t = await setup({
+      requestApproval: async () => {
+        git(h.repo!, "config", "gpg.program", "evil");
+        return { approved: true };
+      },
+    });
+    h.repo = t.repo;
+    const a = await t.agent((ws) => fs.writeFileSync(path.join(ws, "a.txt"), "agent\n"));
+    const head = git(t.repo, "rev-parse", "HEAD");
+    const r = await t.integrator.integrate(a, new AbortController().signal);
+    expect(r.stage).toBe("config");
+    expect(r.integrated).toBe(false);
+    expect(r.checkpoint?.status).toBe("failed");
+    expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
+    expect(fs.readFileSync(path.join(t.repo, "a.txt"), "utf8")).toBe("one\n");
+  });
+
   it("reports a failing check after integration as a failure and offers the rollback", async () => {
     const t = await setup({
       runCommand: async (_c, cwd) => (cwd.includes("_trial") ? { status: "ok", content: "PASS" } : { status: "error", content: "env differs" }),

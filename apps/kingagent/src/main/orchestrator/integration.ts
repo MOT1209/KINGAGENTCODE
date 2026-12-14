@@ -3,6 +3,10 @@
  * with a checkpoint before the change and an explicit, auditable rollback.
  *
  * Safety rules (in order of the steps below):
+ *  - the repository config (shared, and the agent worktree's own) is re-read before git touches
+ *    the agent's files and again right before the real merge: an agent can write .git/config from
+ *    its worktree, and a filter or diff driver there would make git run a program; any such key
+ *    refuses the integration;
  *  - nothing touches the user's working tree until a trial merge in a *temporary* worktree has
  *    succeeded without conflicts and (when a command is given) its checks passed there;
  *  - the files the agent changed are checked against the permission policy (a deny refuses);
@@ -19,7 +23,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { writeJsonAtomic } from "../settings";
-import { runGit } from "../git";
+import { riskyRepoConfig, runGit } from "../git";
 import { sensitiveWriteReason } from "../agent/permissionPolicy";
 import type { AgentWorkspace } from "./worktrees";
 import type { PolicyAction } from "../agent/permissionPolicy";
@@ -191,6 +195,17 @@ export class Integrator {
     return r.stdout.split("\n").map((s) => s.trim()).filter(Boolean);
   }
 
+  /** Risky config keys in the user's repository or in the agent's worktree (its own config.worktree). */
+  private async riskyConfig(agentPath: string): Promise<string[]> {
+    const keys = await riskyRepoConfig(this.d.repoRoot);
+    if (fs.existsSync(agentPath)) keys.push(...(await riskyRepoConfig(agentPath)));
+    return [...new Set(keys)];
+  }
+
+  private riskyMessage(keys: string[]): string {
+    return `The git config now sets ${keys.join(", ")}, which would make git run a program. Nothing was integrated and git was not run on the agent's files. Remove these settings (the agent may have added them) and try again.`;
+  }
+
   /** Files with uncommitted changes in the user's tree (tracked changes and untracked files). */
   private async dirtyFiles(): Promise<string[]> {
     const r = await this.git(this.d.repoRoot, ["status", "--porcelain", "-z", "--untracked-files=all"]);
@@ -211,6 +226,10 @@ export class Integrator {
   ): Promise<IntegrationResult> {
     const repo = this.d.repoRoot;
     const fail = (stage: string, message: string, extra: Partial<IntegrationResult> = {}): IntegrationResult => ({ ok: false, stage, message, integrated: false, ...extra });
+
+    // 0. No git command below may run a program: re-read the config the agent could have changed.
+    const risky = await this.riskyConfig(a.workspace.path);
+    if (risky.length) return fail("config", this.riskyMessage(risky));
 
     // 1. The repository must be in a normal state.
     for (const marker of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD"]) {
@@ -322,6 +341,8 @@ export class Integrator {
     if (head2 !== head) return finish(fail("moved", "The workspace changed while this was being reviewed. Nothing was integrated; try again.", { files }), "failed", "HEAD moved");
     const mine2 = new Set((await this.dirtyFiles()).map((f) => f.toLowerCase()));
     if (files.some((f) => mine2.has(f.toLowerCase()))) return finish(fail("user-changes", "You changed one of these files while this was being reviewed. Nothing was integrated.", { files }), "failed", "user changed files meanwhile");
+    const risky2 = await this.riskyConfig(a.workspace.path);
+    if (risky2.length) return finish(fail("config", this.riskyMessage(risky2), { files }), "failed", "risky git config");
     await this.git(repo, ["update-ref", `refs/kingagent/checkpoints/${rec.id}`, head]);
     const msg = `KingAgent: integrate ${a.agentName}\n\nAgent branch: ${branch}\nCheckpoint: ${rec.id}\nChecks: ${rec.trialVerify === "passed" ? a.verifyCommand : "not run"}`;
     const merged = await this.git(repo, [...IDENTITY, "merge", "--no-ff", "-m", msg, branch], 120_000);

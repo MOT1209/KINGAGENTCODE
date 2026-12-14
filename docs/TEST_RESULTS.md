@@ -1,8 +1,8 @@
 # KingAgent — Test Results
 
-## Phase 0.1 stability branch (2026-12-14, `fix/phase-0-1-stability`, not yet merged)
+## Phase 0.1 stability — merged (2026-12-14, PR #42, merge commit `ee02e54`; `main` now at `84200d5`)
 
-CI run 49362503889 failed one Windows test (parallel-agent worktree creation lock contention); fixed by serializing worktree mutations, plus Issue #24 activity fixes. Local Linux: typecheck/lint/build clean; `npm test` 691 passed, 30 skipped, 9 environment failures (sandbox git wrapper strips planted risky config keys; those tests pass on Windows CI) of 730. Windows/Electron verification pending CI. Details: `reports/PHASE_0_1_*.md`.
+CI run 49362503889 failed one Windows test (parallel-agent worktree creation lock contention; 703 passed, 24 skipped, 1 failed, of 728); fixed by serializing worktree mutations, plus Issue #24 activity fixes and 2 new regression tests (suite now 730). **Windows CI on PR #42 was green: typecheck, test, and build passed, CodeQL passed, CodeRabbit skipped** — the full suite passed on Windows. Exact passed/skipped counts for that run are not recorded in this repository, so no count is claimed for it here. Local Linux: typecheck/lint/build clean; `npm test` 691 passed, 30 skipped, 9 environment failures (sandbox git wrapper strips planted risky config keys; those tests pass on Windows CI) of 730. Automated Windows verification is done; manual verification inside Electron on Windows (launch/smoke, activity panel) remains NOT VERIFIED. Details: `reports/PHASE_0_1_*.md`, closeout in `reports/PHASE_0_1_CLOSEOUT.md`.
 
 ## Current status — `main` after the composer and remote-control merges (2026-12-14, revision `535004f`)
 

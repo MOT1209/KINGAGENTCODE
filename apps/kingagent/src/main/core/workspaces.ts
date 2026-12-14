@@ -11,8 +11,12 @@ export interface WorkspaceRoot { type: WorkspaceType; root: string; }
 const SENSITIVE_SEGMENTS = [".ssh", ".aws", ".gnupg", "appdata", "windows", "system32"];
 
 export function assertNotSensitive(root: string): void {
-  const parts = canonicalize(root).split(path.sep).map((p) => p.toLowerCase());
-  const hit = parts.find((p) => SENSITIVE_SEGMENTS.includes(p));
+  const parts = canonicalize(root).split(/[\\/]/).map((p) => p.toLowerCase());
+  // The OS temp directory lives under AppData\Local\Temp on Windows; a
+  // workspace inside Temp is not access to application data, so allow that
+  // exact subpath while still refusing every other AppData location.
+  const isTempPath = parts.some((p, i) => p === "appdata" && parts[i + 1] === "local" && parts[i + 2] === "temp");
+  const hit = parts.find((p) => SENSITIVE_SEGMENTS.includes(p) && !(p === "appdata" && isTempPath));
   if (hit) throw new WorkspaceViolation(`Refusing sensitive workspace root (contains "${hit}"): ${root}`);
 }
 

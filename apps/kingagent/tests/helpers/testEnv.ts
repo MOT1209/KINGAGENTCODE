@@ -7,7 +7,9 @@ import { vi } from "vitest";
  * too short when several test files run in parallel.
  */
 export function waitFor<T>(check: () => T | Promise<T>): Promise<T> {
-  return vi.waitFor(check, { timeout: 15_000, interval: 50 });
+  // 30 s: parallel agents create worktrees serially (git lock safety), so the
+  // second agent's start can wait for the first one's git processes on Windows.
+  return vi.waitFor(check, { timeout: 30_000, interval: 50 });
 }
 
 /**

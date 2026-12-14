@@ -29,10 +29,24 @@ export interface AgentWorkspace {
 const SAFE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export class WorktreeManager {
+  /**
+   * `git worktree add/remove/prune` mutate the shared `.git` metadata and take
+   * locks; running them concurrently for parallel agents can fail one agent with
+   * a lock error (seen on Windows CI: the second of two agents never started).
+   * Serialize the mutating operations per repository; reads stay parallel.
+   */
+  private mutationQueue: Promise<unknown> = Promise.resolve();
+
   constructor(
     private readonly repoRoot: string,
     private readonly baseDir: string,
   ) {}
+
+  private serialize<T>(op: () => Promise<T>): Promise<T> {
+    const run = this.mutationQueue.then(op, op);
+    this.mutationQueue = run.catch(() => undefined);
+    return run;
+  }
 
   private branchFor(runId: string, key: string) {
     return `kingagent/${runId}/${key}`;
@@ -42,7 +56,11 @@ export class WorktreeManager {
     if (!SAFE.test(runId) || !SAFE.test(key)) throw new WorktreeError("Invalid run or agent id.");
   }
 
-  async create(runId: string, agentKey: string, base = "HEAD"): Promise<AgentWorkspace> {
+  create(runId: string, agentKey: string, base = "HEAD"): Promise<AgentWorkspace> {
+    return this.serialize(() => this.createLocked(runId, agentKey, base));
+  }
+
+  private async createLocked(runId: string, agentKey: string, base: string): Promise<AgentWorkspace> {
     this.check(runId, agentKey);
     const risky = await riskyRepoConfig(this.repoRoot);
     if (risky.length) throw new WorktreeError(`The repository config can run programs (${risky.join(", ")}); refusing to create agent workspaces.`);
@@ -58,7 +76,11 @@ export class WorktreeManager {
   }
 
   /** Remove the worktree; the branch is kept unless `deleteBranch` (after a successful merge or a discard). */
-  async remove(runId: string, agentKey: string, deleteBranch = false): Promise<void> {
+  remove(runId: string, agentKey: string, deleteBranch = false): Promise<void> {
+    return this.serialize(() => this.removeLocked(runId, agentKey, deleteBranch));
+  }
+
+  private async removeLocked(runId: string, agentKey: string, deleteBranch: boolean): Promise<void> {
     this.check(runId, agentKey);
     const dir = path.join(this.baseDir, runId, agentKey);
     await runGit(this.repoRoot, ["worktree", "remove", "--force", dir]);

@@ -443,6 +443,21 @@ describe("WorktreeManager (real git)", () => {
       fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
     }
   });
+  it("creates and removes worktrees concurrently without git lock failures (Phase 0.1 CI regression)", async () => {
+    const { mgr, root } = setup();
+    try {
+      // Parallel agents start together; concurrent `git worktree add` on one
+      // repository used to fail one of them on Windows CI (runner count stuck at 1).
+      const keys = ["agentA", "agentB", "agentC", "agentD"];
+      const made = await Promise.all(keys.map((k) => mgr.create("run1", k)));
+      expect(made.map((w) => w.branch).sort()).toEqual(keys.map((k) => `kingagent/run1/${k}`).sort());
+      for (const w of made) expect(fs.existsSync(path.join(w.path, "a.txt"))).toBe(true);
+      await Promise.all(keys.map((k) => mgr.remove("run1", k, true)));
+      expect(await mgr.listAgentBranches()).toEqual([]);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+    }
+  });
   it("refuses to run git on the agent's files once the agent added a filter to the config", async () => {
     const { mgr, root } = setup();
     try {

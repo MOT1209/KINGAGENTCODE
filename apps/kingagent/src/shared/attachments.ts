@@ -144,7 +144,7 @@ export interface LoadedSkill {
 export interface SkillInfo {
   name: string;
   description: string;
-  source: "project" | "user";
+  source: "project" | "user" | "bundled";
 }
 
 /** Splits a SKILL.md into its front matter (name, description) and body. */

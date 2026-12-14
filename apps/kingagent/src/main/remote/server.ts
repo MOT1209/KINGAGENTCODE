@@ -13,8 +13,9 @@
  */
 import fs from "node:fs";
 import http from "node:http";
+import https from "node:https";
 import path from "node:path";
-import type { AddressInfo } from "node:net";
+import type { AddressInfo, Socket } from "node:net";
 import { WebSocketServer, type WebSocket } from "ws";
 import { DEFAULT_SCOPES, type DeviceStore, type RemoteDevice } from "./devices";
 import type { Pairing } from "./pairing";
@@ -42,6 +43,12 @@ export interface RemoteServerOptions {
   port: number;
   /** Extra names browsers may use for this server (tailnet name, LAN address), with port when not 443. */
   extraHosts?: string[];
+  /** Addresses of this computer that browsers may use (the home-network route); the bound port is added. */
+  hostIps?: string[];
+  /** Serve HTTPS with this certificate (the home-network route); plain HTTP otherwise. */
+  tls?: { cert: string; key: string };
+  /** Which peer addresses may connect at all (the home-network route: private addresses only). */
+  acceptFrom?: (address: string) => boolean;
   devices: DeviceStore;
   pairing: Pairing;
   /** The IPC handlers, by channel (registerIpc returns them). Only REMOTE_METHODS are reachable. */
@@ -88,7 +95,15 @@ export class RemoteServer {
   }
 
   async start(): Promise<number> {
-    const server = http.createServer((req, res) => this.onHttp(req, res));
+    const onRequest = (req: http.IncomingMessage, res: http.ServerResponse) => this.onHttp(req, res);
+    const server: http.Server = this.o.tls ? https.createServer({ cert: this.o.tls.cert, key: this.o.tls.key, minVersion: "TLSv1.2" }, onRequest) : http.createServer(onRequest);
+    const accept = this.o.acceptFrom;
+    if (accept) {
+      // Before TLS or HTTP: a peer outside the allowed networks gets nothing at all.
+      server.on("connection", (sock: Socket) => {
+        if (!sock.remoteAddress || !accept(sock.remoteAddress)) sock.destroy();
+      });
+    }
     const wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false });
     server.on("upgrade", (req, socket, head) => {
       if (req.url !== "/ws" || !this.hostAllowed(req.headers.host) || !this.originAllowed(req.headers.origin)) {
@@ -183,7 +198,7 @@ export class RemoteServer {
     if (!host) return false;
     const h = host.toLowerCase();
     const p = this.boundPort;
-    const allowed = [`127.0.0.1:${p}`, `localhost:${p}`, `[::1]:${p}`, ...(this.o.host !== "127.0.0.1" ? [`${this.o.host}:${p}`] : []), ...(this.o.extraHosts ?? []).map((x) => x.toLowerCase())];
+    const allowed = [`127.0.0.1:${p}`, `localhost:${p}`, `[::1]:${p}`, ...(!["127.0.0.1", "0.0.0.0", "::"].includes(this.o.host) ? [`${this.o.host}:${p}`] : []), ...(this.o.extraHosts ?? []).map((x) => x.toLowerCase()), ...(this.o.hostIps ?? []).map((ip) => (ip.includes(":") ? `[${ip}]:${p}` : `${ip}:${p}`))];
     return allowed.includes(h);
   }
 

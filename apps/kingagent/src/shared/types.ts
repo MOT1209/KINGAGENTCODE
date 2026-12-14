@@ -155,6 +155,8 @@ export interface RemoteStatus {
   pending: RemotePairRequest[];
   /** For tailscale: the command that publishes the server on the tailnet. */
   serveCommand: string | null;
+  /** For the home network: the self-signed certificate the phone is asked to accept. */
+  certificate: { fingerprint: string; notAfter: string } | null;
 }
 
 export interface Settings {

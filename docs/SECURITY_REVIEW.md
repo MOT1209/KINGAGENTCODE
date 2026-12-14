@@ -184,7 +184,8 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 
 | Risk | Handling |
 |---|---|
-| Anyone on the network reaches the agent | Off by default. The server binds 127.0.0.1 only; Tailscale publishes it to the user's own tailnet. No other bind address exists yet. |
+| Anyone on the network reaches the agent | Off by default. "This computer" and Tailscale bind 127.0.0.1 only; Tailscale publishes it to the user's own tailnet. Home Wi-Fi binds all addresses but drops, before TLS, every peer that is not on a private network (10/8, 172.16/12, 192.168/16, loopback, IPv6 ULA/link-local). |
+| Traffic on the home network is read or changed | Home Wi-Fi is HTTPS only (TLS 1.2+), with an ECDSA P-256 certificate made locally with `node:crypto` (no certificate library), not a CA, valid 397 days, for this computer's addresses; key in `remote-tls.json` (0600). The user compares its SHA-256 fingerprint in Settings with the one the phone shows before accepting it. New addresses or near expiry → new certificate. |
 | A leaked or guessed pairing link | One-time 256-bit token, 5 minutes, single use; the phone then shows a 4-digit code that the user must allow on the computer (2 minutes). Five failed attempts per minute lock an address out (close 4029). |
 | A stolen device token | Only a SHA-256 hash is stored (`remote-devices.json`, mode 0600), compared in constant time; tokens expire after 30 idle days; Remove cuts the device off at once (open sockets are re-checked on every call). |
 | DNS rebinding / another web page talks to the server | WebSocket upgrades only on `/ws` with an allowed `Host` (127.0.0.1/localhost/[::1] plus the configured tailnet names) and a matching `Origin`; other hosts get 421. |

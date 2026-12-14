@@ -69,7 +69,7 @@ export function RemoteSettingsPane({ draft, setDraft, saved }: { draft: Settings
         <legend className="faint fs-sm">{t("remote.settings.route")}</legend>
         {(["tailscale", "local", "lan"] as const).map((route) => (
           <label key={route} className="row gap-8 align-start">
-            <input type="radio" name="route" checked={r.route === route} onChange={() => set({ route })} disabled={route === "lan"} />
+            <input type="radio" name="route" checked={r.route === route} onChange={() => set({ route })} />
             <span>
               <b>{t(`remote.route.${route}`)}</b>
               <span className="faint fs-sm block">{t(`remote.route.${route}.hint`)}</span>
@@ -112,6 +112,16 @@ export function RemoteSettingsPane({ draft, setDraft, saved }: { draft: Settings
               <pre className="remote-cmd" dir="ltr">
                 {status.serveCommand}
               </pre>
+            </div>
+          )}
+          {status.running && status.route === "lan" && status.certificate && (
+            <div className="notice info fs-sm">
+              <div>{t("remote.lan.warning")}</div>
+              <div className="mt-4">{t("remote.lan.fingerprint")}</div>
+              <div className="mono remote-fp" dir="ltr">
+                {status.certificate.fingerprint}
+              </div>
+              <div className="faint">{t("remote.lan.firewall")}</div>
             </div>
           )}
           {status.running && status.route === "tailscale" && !status.urls.length && <div className="notice warn fs-sm">{t("remote.status.needName")}</div>}

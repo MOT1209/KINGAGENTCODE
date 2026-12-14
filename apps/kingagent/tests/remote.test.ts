@@ -7,6 +7,9 @@ import WebSocket from "ws";
 import { DEFAULT_SCOPES, DEVICE_IDLE_EXPIRY_MS, DeviceStore, hashToken } from "../src/main/remote/devices";
 import { PAIR_TOKEN_TTL_MS, Pairing } from "../src/main/remote/pairing";
 import { checkCall, REMOTE_METHODS } from "../src/main/remote/rpc";
+import crypto from "node:crypto";
+import https from "node:https";
+import { CERT_RENEW_BEFORE_MS, createCertificate, ensureCertificate, isPrivateAddress } from "../src/main/remote/cert";
 import { RemoteController } from "../src/main/remote/controller";
 import { RemoteServer, staticFile, type AuditEntry } from "../src/main/remote/server";
 import { normalizeRemote } from "../src/main/settings";
@@ -336,7 +339,7 @@ describe("remote controller", () => {
   it("starts, reports, pairs, refuses the LAN route for now and stops", async () => {
     const dir = tmp();
     const notes: string[] = [];
-    const c = new RemoteController({ userData: dir, logsDir: path.join(dir, "logs"), notify: (ch) => notes.push(ch), sessionProject: () => null });
+    const c = new RemoteController({ userData: dir, logsDir: path.join(dir, "logs"), notify: (ch) => notes.push(ch), sessionProject: () => null, lanAddresses: () => [] });
     c.attach(new Map(), () => null);
     expect(() => c.startPairing()).toThrow();
     await c.apply({ enabled: true, route: "local", port: 0, hostNames: [] });
@@ -354,11 +357,118 @@ describe("remote controller", () => {
 
     await c.apply({ enabled: true, route: "lan", port: 0, hostNames: [] });
     st = c.status();
-    expect(st.running).toBe(false);
-    expect(st.error).toBeTruthy();
+    expect(st.running).toBe(false); // this test computer passes no home-network address
+    expect(st.error).toMatch(/no home-network address/);
 
     await c.apply({ enabled: false, route: "local", port: 0, hostNames: [] });
     expect(c.status().running).toBe(false);
     await c.dispose();
+  });
+});
+
+describe("home-network route", () => {
+  it("tells private addresses from public ones", () => {
+    for (const a of ["10.0.0.5", "172.16.1.1", "172.31.255.2", "192.168.178.20", "127.0.0.1", "::1", "::ffff:192.168.1.4", "fd12::1", "fe80::1"]) expect(isPrivateAddress(a), a).toBe(true);
+    for (const a of ["8.8.8.8", "172.32.0.1", "172.15.0.1", "100.64.0.1", "193.168.1.1", "2001:db8::1", "::ffff:8.8.8.8", "nonsense"]) expect(isPrivateAddress(a), a).toBe(false);
+  });
+
+  it("makes a valid self-signed certificate for the addresses, not a CA", () => {
+    const c = createCertificate(["192.168.1.20", "10.0.0.7"]);
+    const x = new crypto.X509Certificate(c.cert);
+    expect(x.subjectAltName).toContain("IP Address:192.168.1.20");
+    expect(x.subjectAltName).toContain("IP Address:10.0.0.7");
+    expect(x.ca).toBe(false);
+    expect(x.verify(x.publicKey)).toBe(true);
+    expect(x.checkPrivateKey(crypto.createPrivateKey(c.key))).toBe(true);
+    expect(x.checkIP("192.168.1.20")).toBe("192.168.1.20");
+    expect(c.fingerprint).toBe(x.fingerprint256);
+  });
+
+  it("keeps the stored certificate, and makes a new one for new addresses or near its end", () => {
+    const file = path.join(tmp(), "remote-tls.json");
+    const a = ensureCertificate(file, ["192.168.1.20"]);
+    expect(fs.statSync(file).mode & 0o777).toBe(process.platform === "win32" ? fs.statSync(file).mode & 0o777 : 0o600);
+    expect(ensureCertificate(file, ["192.168.1.20"]).fingerprint).toBe(a.fingerprint);
+    const b = ensureCertificate(file, ["192.168.2.30"]);
+    expect(b.fingerprint).not.toBe(a.fingerprint);
+    const later = new Date(new Date(b.notAfter).getTime() - CERT_RENEW_BEFORE_MS + 1000);
+    expect(ensureCertificate(file, ["192.168.2.30"], later).fingerprint).not.toBe(b.fingerprint);
+    fs.writeFileSync(file, "{broken");
+    expect(ensureCertificate(file, ["192.168.2.30"]).cert).toContain("BEGIN CERTIFICATE");
+  });
+
+  it("serves the phone over HTTPS, pairs, and drops peers outside private networks", async () => {
+    const dir = tmp();
+    const c = new RemoteController({ userData: dir, logsDir: path.join(dir, "logs"), notify: () => {}, sessionProject: () => null, lanAddresses: () => ["127.0.0.1"] });
+    c.attach(new Map(), () => null);
+    await c.apply({ enabled: true, route: "lan", port: 0, hostNames: [] });
+    const st = c.status();
+    expect(st.running).toBe(true);
+    expect(st.urls[0]).toMatch(/^https:\/\/127\.0\.0\.1:\d+$/);
+    expect(st.certificate?.fingerprint).toMatch(/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/);
+    const ca = JSON.parse(fs.readFileSync(path.join(dir, "remote-tls.json"), "utf8")).cert as string;
+    const port = Number(new URL(st.urls[0]).port);
+
+    // The certificate the server presents is the one shown in Settings, and it verifies for this address.
+    const presented = await new Promise<string>((resolve, reject) => {
+      const req = https.get({ host: "127.0.0.1", port, path: "/healthz", ca }, (res) => {
+        resolve((res.socket as import("node:tls").TLSSocket).getPeerX509Certificate()?.fingerprint256 ?? "");
+        res.resume();
+      });
+      req.on("error", reject);
+    });
+    expect(presented).toBe(st.certificate?.fingerprint);
+
+    // Pairing over wss:// works the same way.
+    const { link } = c.startPairing();
+    const pairToken = new URL(link).hash.split("=")[1];
+    const ws = new WebSocket(`wss://127.0.0.1:${port}/ws`, { ca, headers: { origin: st.urls[0] } });
+    await new Promise((r) => ws.once("open", r));
+    ws.send(JSON.stringify({ type: "pair", pairToken, deviceName: "Phone" }));
+    const msg = JSON.parse(String(await new Promise((r) => ws.once("message", r)))) as { type: string; code: string };
+    expect(msg.type).toBe("pairPending");
+    expect(msg.code).toMatch(/^\d{4}$/);
+    ws.close();
+    await c.dispose();
+  });
+
+  it("restarts with a new certificate when this computer's address changes", async () => {
+    const dir = tmp();
+    let ips = ["127.0.0.1"];
+    const c = new RemoteController({ userData: dir, logsDir: path.join(dir, "logs"), notify: () => {}, sessionProject: () => null, lanAddresses: () => ips });
+    c.attach(new Map(), () => null);
+    const s = { enabled: true, route: "lan" as const, port: 0, hostNames: [] };
+    await c.apply(s);
+    const first = c.status().certificate?.fingerprint;
+    await c.apply(s); // nothing changed: same server, same certificate
+    expect(c.status().certificate?.fingerprint).toBe(first);
+    ips = ["127.0.0.1", "127.0.0.2"];
+    await c.apply(s);
+    expect(c.status().urls.map((u) => new URL(u).hostname)).toEqual(["127.0.0.1", "127.0.0.2"]);
+    expect(c.status().certificate?.fingerprint).not.toBe(first);
+    await c.dispose();
+  });
+
+  it("drops a connection from an address it does not accept before any TLS", async () => {
+    const dir = tmp();
+    const cert = createCertificate(["127.0.0.1"]);
+    const server = new RemoteServer({
+      host: "127.0.0.1",
+      port: 0,
+      hostIps: ["127.0.0.1"],
+      tls: cert,
+      acceptFrom: () => false,
+      devices: new DeviceStore(path.join(dir, "d.json")),
+      pairing: new Pairing(() => {}, () => {}),
+      handlers: new Map(),
+      inProject: () => false,
+      audit: () => {},
+    });
+    const port = await server.start();
+    const err = await new Promise<Error>((resolve) => {
+      https.get({ host: "127.0.0.1", port, path: "/healthz", ca: cert.cert }, () => resolve(new Error("answered"))).on("error", resolve);
+    });
+    expect(err.message).not.toBe("answered");
+    await server.stop();
   });
 });

@@ -102,9 +102,10 @@ Current as of Gate 4G (2026-12-06, `main` = `d529471`), with later changes marke
 - **`kingagent.json`**: only `scripts` is read for now. A script name that matches a built-in or a Markdown command is not shown.
 
 ## Remote control from a phone (Unreleased, preview)
-- **Routes:** "this computer only" (for testing) and **Tailscale**: the server listens on 127.0.0.1 only and `tailscale serve --bg http://127.0.0.1:<port>` publishes it to your tailnet over HTTPS. The **home network (Wi-Fi)** route is not available yet (it needs a self-signed certificate; browsers will warn on first visit).
+- **Routes:** "this computer only" (for testing), **Tailscale** (the server listens on 127.0.0.1 only and `tailscale serve --bg http://127.0.0.1:<port>` publishes it to your tailnet over HTTPS) and **home Wi-Fi** (HTTPS with a self-signed certificate for this computer's private addresses).
+- **Home Wi-Fi:** the phone's browser warns that the connection is not private, once per phone; compare the SHA-256 fingerprint in Settings before continuing. Windows asks once whether KingAgent may use private networks. A guest Wi-Fi or a router with "client isolation" blocks phones from reaching the computer. When the computer's address changes the server restarts within a minute with a new certificate, so the phone warns again and needs the new address (pair again or open the new link). "Add to home screen" and some browsers' offline features may not work with a self-signed certificate.
 - The phone page works only while KingAgent is open on the computer and the computer is awake. No push notifications yet: an approval waits until someone looks.
 - A phone sees and starts conversations of the **project open on the computer** only. It cannot open another project, change settings, providers, permissions, MCP or the Git panel, or use the terminal.
 - Approvals from the phone and auto mode are off for every new device; turn them on per device in Settings → Remote control. Without them the phone shows "waiting for approval on the computer".
 - A device that is not used for 30 days must be paired again. The pairing link works once, for 5 minutes; the computer must allow the code within 2 minutes.
-- "Add to home screen" needs HTTPS (Tailscale route).
+- "Add to home screen" works best on the Tailscale route (a real certificate).

@@ -1,6 +1,6 @@
 # KingAgent — Implementation Roadmap
 
-Status as of 2026-12-06. "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
+Status as of 2026-12-14 (released: 0.3.4; `main` holds the unreleased work listed under Phase 11–13). "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
 
 ## Phase 1 — Audit and architecture ✅
 - Repository audit, license review, architecture and this roadmap (`docs/`).
@@ -38,13 +38,14 @@ Status as of 2026-12-06. "Verified" means exercised by an automated test or an o
 - Not yet verified live: any paid API with a real key, Gemini/Copilot/Codex ACP agents (not installed here).
 
 ## Phase 7 — Testing, stability, performance 🔶 in progress
-- Done: 106 Vitest tests (98 run by default; 8 opt-in: 4 REA runtime, 4 live provider), strict TypeScript, production build, Windows CI (GitHub Actions). Live checks: Gemini in the installed app (Gate 4F); Ollama and the Claude Code CLI (Gate 4G).
+- Done: 728 Vitest tests on `main` (697 run by default, 31 opt-in or platform-specific), strict TypeScript, ESLint, production build, Windows CI and CodeQL on every pull request. Live checks: Gemini in the installed app (Gate 4F); Ollama and the Claude Code CLI (Gate 4G).
 - Next:
   1. Live smoke test with an Anthropic key and an OpenAI key (`tests/providers.live.test.ts`); sign in opencode to unblock the ACP live test.
   2. Live agent-driven REA task with a real model (REA tools themselves verified in Gate 4G).
   3. Interactive QA of terminal, git discard/commit, settings and theme switching.
-  4. Renderer bundle split (xterm lazy-loaded; current renderer bundle ~1.1 MB).
+  4. Renderer bundle split (xterm lazy-loaded).
   5. Long-session context management (Anthropic compaction beta / trimming old tool output).
+- Done since: the installer is packed into `app.asar` (about 40% fewer files to install and scan).
 
 ## Stabilization (Gates 1–4B) ✅
 - Audit, tests (now 98 default + 8 opt-in), fixes B1–B7 and IPC validation, live UI verification of approvals, dependency audit, security review, known limitations and release checklist (`docs/`).
@@ -52,11 +53,37 @@ Status as of 2026-12-06. "Verified" means exercised by an automated test or an o
 ## Gate 4G — Final audit ✅ (2026-12-06)
 - Documentation audit, Windows release report, provider and REA runtime validation, security hardening (AI-key filtering for child processes, encrypted MCP env, DevTools policy), Windows CI. Reports: `GATE4G_AUDIT.md`, `WINDOWS_RELEASE_REPORT.md`, `PROVIDER_VALIDATION.md`, `REA_RUNTIME_VALIDATION.md`, `CI_VALIDATION.md`, `GATE4G_FINAL_REPORT.md`.
 
-## Phase 8 — Installer and release 🔶 installer built and validated installed (Gate 4F); unsigned; published as pre-release v0.1.0
+## Phase 8 — Installer and release 🔶 releases 0.1.0 → 0.3.4 published with in-app updates; unsigned
 - `electron-builder.yml` NSIS config, icons, license page, notices — ready.
 - Done: `npm run dist:win` produced `KingAgent-Setup-0.1.0.exe` (199 MB, unsigned).
 - Done (Gate 4F, 2026-12-06): install, upgrade install, launch, REA (274 tools), terminal, approvals, a real Gemini task, session restore and uninstall on the build machine (not a clean VM). Two defects found and fixed: Gemini thought signatures (`75b0db8`) and the install folder (`85bb2b9`).
+- Done (0.3.0): in-app updates from GitHub Releases and a tag-driven release workflow.
 - Next: validation on a clean Windows 11 VM, then code-sign the installer (an Authenticode certificate is required to avoid SmartScreen warnings).
 
+## Phase 9 — Reach and integrations ✅ (0.2.0 – 0.3.3)
+- FreeLLMAPI gateway, OpenCode Zen/Go, unified model discovery with pricing and free-model filter.
+- Arabic (RTL) and German UI; agent replies in the chosen language.
+- Remote MCP servers (Streamable HTTP) with OAuth sign-in, Integrations gallery and the MCP Registry browser; project instructions (`AGENTS.md`, `KINGAGENT.md`, `CLAUDE.md`).
+- Four session modes (Plan, Manual, Accept Edits, Auto) and Windows command hardening (PowerShell parser check).
+
+## Phase 10 — Multi-agent and file intelligence ✅ (0.3.4)
+- Optional multi-agent mode: helper agents in git worktrees, reviewed integration, restart recovery, Agents tab ([MULTI_AGENT.md](MULTI_AGENT.md)).
+- Reading PDF, Office, OpenDocument and archives (`read_document`, `list_archive`, `inspect_file`); parsing moved to a worker thread ([FILE_INTELLIGENCE.md](FILE_INTELLIGENCE.md)).
+
+## Phase 11 — Composer ✅ (unreleased, on `main`)
+- `/` commands, `@` files, `$` skills, `#` earlier conversations, images with an annotation editor, long pastes as attachments.
+- Automatic conversation titles, "Worked for" folding with files changed per turn, project scripts in `kingagent.json`.
+- New message-box design and a provider → model picker.
+
+## Phase 12 — Git from the app ✅ (unreleased, on `main`)
+- New branch, push and *Create pull request* from the Git panel (pushing only after the user asks; never force).
+
+## Phase 13 — Remote control from phone and web ✅ (unreleased, on `main`)
+- Phone page served by the desktop, pairing by QR code and 4-digit code, per-device permissions, audit log.
+- Routes: this computer, Tailscale, home Wi-Fi (HTTPS with the computer's own certificate). Plan and decisions: [REMOTE_CONTROL_PLAN.md](REMOTE_CONTROL_PLAN.md).
+
 ## Recommended next development phase
-Phase 7 items 1–3 (live provider and REA smoke tests), then the installer build on a clean machine. After that: auto-update channel, per-project permission profiles, an "allow this command for this session" option, image/screenshot input for the agent, and an Arabic (RTL) UI translation.
+1. **Release 0.4.0** with Phases 11–13: Windows smoke test of the installer (composer, Git push/PR, remote control on a real phone over Tailscale and home Wi-Fi), then tag.
+2. Push notifications for approvals waiting on a phone (remote control D4).
+3. Phase 7 items 1–3 (live provider and REA smoke tests) and a clean-VM install; then code signing.
+4. Per-project permission profiles and an "allow this command for this session" option.

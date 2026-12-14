@@ -1,6 +1,6 @@
 # Remote control from phone and web — design plan
 
-Status: **decided 2026-12-10, R1a in progress.**
+Status: **R1 done (2026-12-14): PRs #39 (server, pairing, phone page, settings, Tailscale) and the home Wi-Fi route; merged.** Next: push notifications (D4) and an optional native app. What the user sees and the limits: [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md); security: [SECURITY_REVIEW.md §18](SECURITY_REVIEW.md).
 
 | Decision | Answer |
 |---|---|
@@ -135,10 +135,11 @@ Approvals from the phone show the same details as on the desktop (command, file,
 
 | Phase | Content | Size |
 |---|---|---|
-| **R1a** | Handler table refactor (no behavior change) + remote server skeleton on `127.0.0.1`, token store, pairing, scopes, audit, tests | 1 PR |
-| **R1b** | PWA client: conversation list, live transcript, composer, approval dialog, stop; mobile layout (RTL) | 1 PR |
-| **R1c** | Tailscale route (bind to tailnet interface + `tailscale serve` instructions), Settings → Remote UI (devices, revoke, scopes), docs, security review | 1 PR |
-| R2 | LAN route with pinned certificate (only with a native app), push notifications | later |
+| ✅ **R1a** | Handler table refactor (no behavior change) + remote server skeleton on `127.0.0.1`, token store, pairing, scopes, audit, tests | 1 PR |
+| ✅ **R1b** | PWA client: conversation list, live transcript, composer, approval dialog, stop; mobile layout (RTL) | 1 PR |
+| ✅ **R1c** | Tailscale route (bind to tailnet interface + `tailscale serve` instructions), Settings → Remote UI (devices, revoke, scopes), docs, security review | 1 PR |
+| ✅ R2a | Home Wi-Fi route: HTTPS with a self-signed certificate made on the computer, fingerprint shown to compare, private-network peers only (done in the web app, not only a native app) | merged with R1 |
+| R2b | Push notifications | later |
 | R3 | Hosted relay / tunnel | separate decision |
 
 ## 11. Tests
@@ -147,7 +148,7 @@ Approvals from the phone show the same details as on the desktop (command, file,
 - Integration: a real WebSocket client against the server inside the test (no Electron): pair, send a message to a fake model, receive transcript events, answer an approval, be refused without the scope, be cut off after revoke.
 - End to end: the built app with Playwright, with the PWA opened in a mobile viewport (Arabic, RTL).
 
-## 12. Decisions needed
+## 12. Decisions (all answered — see the table at the top)
 
 - **D1 Route:** Tailscale first (proposal), LAN, or a hosted relay?
 - **D2 Client:** PWA served by the desktop (proposal) or an Expo app?

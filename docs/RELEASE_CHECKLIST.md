@@ -7,7 +7,7 @@ Ticked only with evidence; the evidence column says where. Revision: `main` = `d
 | [x] | Clean clone works | Fresh clone + `git submodule update --init rea` exit 0 (`GATE4_DEPENDENCY_AUDIT.md` §3). `--recurse-submodules` fails on Windows (documented). |
 | [x] | REA submodule initializes | `rea/LICENSE`, `rea/THIRD_PARTY_NOTICES.md` present after non-recursive init |
 | [x] | Dependencies install | Clean `npm ci` exit 0, 475 packages; Electron downloads on first use (verified) |
-| [ ] | Lint passes | No lint configuration (evaluated and deferred in Gate 4G, `CI_VALIDATION.md` §3) |
+| [x] | Lint passes | `npm run lint` (ESLint) runs in CI on every pull request since 0.3.x |
 | [x] | CI passes | GitHub Actions run [47667606497](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/47667606497) on `d529471`: all steps green on `windows-latest` |
 | [x] | TypeScript checks pass | `npm run typecheck`, 0 errors |
 | [x] | Tests pass | 106 tests: 98 passed by default, 8 opt-in (REA runtime 4/4 passed; live providers see `PROVIDER_VALIDATION.md`) — `TEST_RESULTS.md` |
@@ -34,9 +34,10 @@ git submodule update --init rea
 cd apps\kingagent
 npm ci
 npm run typecheck
+npm run lint
 npm test
 $env:KINGAGENT_REA_TEST = "1"; npx vitest run tests/rea.runtime.test.ts; Remove-Item Env:KINGAGENT_REA_TEST
-npm run dist:win          # → release\KingAgent-Setup-0.1.0.exe
+npm run dist:win          # → release\KingAgent-Setup-<version>.exe (app.asar; config in electron-builder.config.cjs)
 ```
 
 ## Installed-app test (Gate 4F)
@@ -48,6 +49,17 @@ npm run dist:win          # → release\KingAgent-Setup-0.1.0.exe
 5. Open the terminal, run a command, close it.
 6. Restart KingAgent; confirm the session, transcript and token usage are restored.
 7. Uninstall from Windows Settings → Apps; confirm the app folder is removed (user data in `%APPDATA%\KingAgent-Alking` is kept by design).
+
+## Extra checks for the next release (0.4.0: composer, Git push, remote control)
+
+Run on Windows 11 with the installer built from `main`, then record the evidence in `TEST_RESULTS.md`.
+
+1. **Composer:** `/` command, `@` file, `$` skill, `#` earlier conversation, a pasted image drawn on in the annotation editor, a long paste; the title appears after the first answer; "Worked for" lists the changed files.
+2. **Model picker:** choose a provider, then a model; FreeLLMAPI with one click.
+3. **Git:** new branch, push (to a test repository), *Create pull request* opens the right page.
+4. **Remote control, Tailscale:** turn it on, run the `tailscale serve` command shown, pair a real phone by QR, allow the code; send a message, stop it; approve a file write from the phone only after granting the permission; remove the device and check that the phone is cut off.
+5. **Remote control, home Wi-Fi:** allow KingAgent on private networks when Windows asks; on the phone compare the certificate fingerprint with Settings, continue, pair and send a message. Check that the phone page also works after restarting KingAgent.
+6. **Packaging:** read a PDF and a .docx with the agent (the document worker runs from `app.asar`).
 
 ## Publishing a release and in-app updates
 

@@ -10,6 +10,8 @@ KingAgent is © 2026 Alking.ai, developed by Rashid, and is proprietary software
 | Electron (incl. Chromium and Node.js) | 45.6.1 | MIT (Chromium/Node notices in `LICENSES.chromium.html`) | https://github.com/electron/electron |
 | pdf.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0, © Mozilla Foundation | https://github.com/mozilla/pdf.js |
 | fflate | 0.8.4 | MIT, © Arjun Barrett | https://github.com/101arrowz/fflate |
+| ws | 8.23.2 | MIT, © Einar Otto Stangvik and contributors | https://github.com/websockets/ws |
+| qrcode-generator | 2.0.4 | MIT, © Kazuhiko Arase | https://github.com/kazuhikoarase/qrcode-generator |
 | `@napi-rs/canvas` (optional dependency of pdf.js, not used for text) | ^1.0.13 | MIT | https://github.com/Brooooooklyn/canvas |
 | Anthropic TypeScript SDK (`@anthropic-ai/sdk`) | 1.17.0 | Apache-2.0 | https://github.com/anthropics/anthropic-sdk-typescript |
 | Model Context Protocol SDK (`@modelcontextprotocol/sdk`) | 1.32.2 | MIT | https://github.com/modelcontextprotocol/typescript-sdk |
@@ -20,6 +22,16 @@ KingAgent is © 2026 Alking.ai, developed by Rashid, and is proprietary software
 | xterm.js (`@xterm/xterm`, `@xterm/addon-fit`) | 6.0.0 / 0.11.0 | MIT | https://github.com/xtermjs/xterm.js |
 
 Transitive dependencies are listed in `apps/kingagent/package-lock.json`; their license files are included in their package folders.
+
+### qrcode-generator (bundled into the settings screen's code, so its file comment is not kept)
+
+QR Code Generator for JavaScript — Copyright (c) 2009 Kazuhiko Arase. URL: http://www.d-project.com/. The word "QR Code" is a registered trademark of DENSO WAVE INCORPORATED.
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 ## REA's own third-party material
 

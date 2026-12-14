@@ -24,6 +24,7 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 ### Changed
 - Gate 4K, 4M and 4O reports moved to `docs/archive/`.
 - **Faster installation: about 40% fewer files.** The app is now packed into `app.asar`; only REA and the packages it depends on stay as separate files, because REA runs as its own process. Type definitions, TypeScript sources and README/CHANGELOG files of dependencies are no longer shipped. The installed app has ≈7,800 files instead of ≈12,800, so Windows Defender has far fewer files to scan. Build with `electron-builder --config electron-builder.config.cjs`.
+- **README redesigned** with screenshots of the app, the phone page and Settings → Phone & web; architecture, roadmap, test results, design system, release checklist, multi-agent and remote-control documents brought up to date; `ws` and `qrcode-generator` added to the third-party licenses.
 
 ### Security
 - **Documents are parsed in a separate worker thread.** A crafted PDF or Office file can no longer freeze the app: `read_document` and `list_archive` run in a worker with a 30-second and 1 GB limit, and a document that exceeds them is reported as unreadable.

@@ -1,5 +1,35 @@
 # KingAgent — Test Results
 
+## Current status — `main` after the composer and remote-control merges (2026-12-14, revision `535004f`)
+
+| Run | Result |
+|---|---|
+| CI on Windows for every merged pull request (#32 – #39) and on `feat/remote-r1` with everything merged ([run 49344827196](https://github.com/MOT1209/KINGAGENTCODE/actions/runs/49344827196)) | typecheck, tests, build and REA runtime tests: green; CodeQL green |
+| Local, Linux, same code | `tsc` and `eslint` clean; `npm test` **697 passed, 31 skipped, 0 failed** (43 files, 728 tests) |
+| Packaged build (`electron-builder --dir`, Linux) | the document worker reads a PDF from inside `app.asar`; the phone page and its assets are served from `app.asar`, other files get 404; a paired device connects over the WebSocket |
+| Real app (Electron + Playwright, Arabic and English UI) | composer, automatic title, "Worked for" folding; remote control: pairing by QR link and 4-digit code, conversations, new conversation, mode, sending, approving a file write from the phone; home Wi-Fi route over HTTPS with the certificate whose fingerprint Settings shows |
+
+Skipped by default: live providers (`*.live.test.ts`, 17), the real REA server (`rea.runtime.test.ts`, 4, runs in CI), tests for another platform or an optional setup (10: mostly PowerShell, terminal and Windows execution tests off Windows).
+
+| Suite | Tests | What it covers |
+|---|---|---|
+| `core.test.ts`, `permissions.test.ts`, `hardening.test.ts` | 75 | tools, approvals, path guard, session modes, permission policy |
+| `stability.test.ts`, `windowsExec.test.ts`, `psAst.test.ts`, `terminalProfiles.test.ts` | 58 | MCP, commands, git, terminal, providers; PowerShell parser and Windows execution |
+| `agent.e2e.test.ts` | 11 | the real agent loop against a scripted provider |
+| `attachments.test.ts`, `composerStage2.test.ts`, `composerStage3.test.ts`, `modelPicker.test.ts` | 55 | composer: `/` `@` `$` `#`, images, titles, "Worked for", push and pull requests, `kingagent.json`, model picker |
+| `remote.test.ts` | 21 | remote control: devices, pairing, allowlist, server over a real WebSocket, phone page files, controller, certificate, home Wi-Fi over HTTPS |
+| `fileIntelligence.test.ts`, `documentReaders.test.ts`, `documentWorker.test.ts`, `toolRegistry.test.ts` | 54 | file detection, PDF/Office/archive readers, the worker thread, tool registry |
+| `orchestrator*.test.ts` (5 files) | 100 | multi-agent mode |
+| `mcp.remote.test.ts` | 31 | remote MCP servers, OAuth, registry |
+| `providers.test.ts`, `modelDiscovery.test.ts`, `opencode.test.ts`, `freellmapi*.test.ts` (6 files) | 223 | providers, model discovery, OpenCode, FreeLLMAPI |
+| `review.test.ts`, `fixes.test.ts`, `updater.test.ts`, `packaging.test.ts` | 43 | review fixes, IPC validation, in-app updates, asar packaging |
+| `i18n.test.ts`, `renderer.ui.test.ts`, `styles.test.ts` | 36 | translations (en/ar/de), renderer UI, stylesheet |
+| `rea.runtime.test.ts` | 4 | real REA server (`KINGAGENT_REA_TEST=1`; runs in CI) |
+| `providers.live.test.ts`, `opencode.live.test.ts`, `freellmapi.live.test.ts` | 17 | real providers (`KINGAGENT_LIVE_*`) |
+| **Total** | **728** | |
+
+History of the default-suite totals: Gate 4G 98 → v0.3.0 257 → Gate 4J 308 → v0.3.1 321 → multi-agent 537 → `main` 697. Sections below are historical and keep their own numbers.
+
 ## Multi-agent work (unreleased, branch `claude/kingagent-multi-agent-hierarchy-gljdum`)
 
 Local, Linux: `tsc`, `eslint` and `electron-vite build` clean; `npm test` **537 passed, 26 skipped, 0 failed** (30 files). New files: `orchestrator.test.ts`, `orchestrator.run.test.ts`, `orchestrator.manager.test.ts`, `orchestrator.integration.test.ts`, `orchestrator.recovery.test.ts`. Not run on Windows or inside Electron; CI has not yet run on this branch.

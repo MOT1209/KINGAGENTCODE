@@ -2,7 +2,7 @@
 
 ## ⚠️ أولاً — قواعد إلزامية قبل أي عمل
 
-1. **راجع المشروع أولاً.** قبل أي تعديل أو اقتراح، اقرأ هذا الملف، ثم `README.md`، ثم `docs/ARCHITECTURE.md` وآخر تقرير بوابة (`docs/archive/GATE4L_FINAL_REPORT.md`). شغّل `git status` و`git log --oneline -5` لتعرف حالة الشجرة، وافتح الملفات التي ستعدّلها وما يستدعيها قبل أن تغيّرها. لا تفترض شيئاً لم تتحقق منه في الكود.
+1. **راجع المشروع أولاً.** قبل أي تعديل أو اقتراح، اقرأ هذا الملف، ثم `README.md`، ثم `docs/ARCHITECTURE.md` و`docs/IMPLEMENTATION_ROADMAP.md` (الحالة الحالية والخطوة التالية). شغّل `git status` و`git log --oneline -5` لتعرف حالة الشجرة، وافتح الملفات التي ستعدّلها وما يستدعيها قبل أن تغيّرها. لا تفترض شيئاً لم تتحقق منه في الكود.
 2. **تكلّم مع المستخدم بالعربية دائماً.** كل الردود والشروحات والأسئلة والتقارير الموجّهة للمستخدم تكون بالعربية، مهما كانت لغة الطلب أو لغة الكود. أسماء الملفات والأوامر والكود تبقى كما هي، والتعليقات داخل الكود ورسائل الـ commit والوثائق التقنية في `docs/` تبقى بالإنجليزية كما هو متّبع في المشروع، إلا إذا طلب المستخدم غير ذلك.
 
 ---
@@ -21,13 +21,14 @@
 
 | المسار | المحتوى |
 |---|---|
-| `apps/kingagent/src/main/` | العملية الرئيسية: `index.ts` (الإقلاع)، `ipc.ts` (قنوات IPC والتحقق من المدخلات)، `settings.ts` (الإعدادات وتشفير المفاتيح بـ DPAPI)، `sessions.ts`، `approvals.ts`، `terminal.ts`، `git.ts`، `mcp/` |
+| `apps/kingagent/src/main/` | العملية الرئيسية: `index.ts` (الإقلاع)، `ipc.ts` (قنوات IPC والتحقق من المدخلات)، `settings.ts` (الإعدادات وتشفير المفاتيح بـ DPAPI)، `sessions.ts`، `approvals.ts`، `terminal.ts`، `git.ts` (حالة، فروع، push، رابط طلب الدمج)، `attachments.ts` (مدخلات صندوق الرسائل: `/` `@` `$` `#` والصور)، `mcp/`، `files/` (قراءة PDF وOffice في worker)، `orchestrator/` (تعدد الوكلاء)، `remote/` (التحكم من الهاتف) |
 | `apps/kingagent/src/main/agent/` | حلقة الوكيل (`manager.ts`)، الأدوات (`tools.ts`)، موجّه النظام |
 | `apps/kingagent/src/main/agent/providers/` | مزوّدو النماذج: `anthropic`، `openaiCompatible`، `openaiResponses`، `freellmapi`، `opencode` (Zen/Go)، `claudeCli`، `acp` |
 | `apps/kingagent/src/main/modelDiscovery.ts` | اكتشاف النماذج، ذاكرة الكتالوج، اختبارات الاتصال/النموذج/الأدوات |
 | `apps/kingagent/src/shared/` | أنواع وثوابت مشتركة: `types.ts`، `providerCatalog.ts`، `modelCatalog.ts`، `opencode.ts`، `freellmapi.ts` |
 | `apps/kingagent/src/preload/` | جسر `window.king` الآمن للواجهة |
-| `apps/kingagent/src/renderer/src/` | واجهة React |
+| `apps/kingagent/src/renderer/src/` | واجهة React (منها `composer.tsx` و`modelPicker.tsx` و`remoteSettings.tsx`) |
+| `apps/kingagent/src/renderer/remote/` + `remote.html` | صفحة الهاتف التي يقدّمها خادم التحكم عن بُعد |
 | `apps/kingagent/tests/` | اختبارات vitest (`*.live.test.ts` اختيارية وتحتاج متغيرات بيئة) |
 | `docs/` | الوثائق وتقارير البوابات |
 | `rea/` | وحدة REA الفرعية — **لا تعدّلها ولا تحذفها** |
@@ -38,10 +39,11 @@
 npm ci                      # تثبيت الاعتماديات
 npm run dev                 # تشغيل التطبيق للتطوير
 npm run typecheck           # فحص الأنواع
+npm run lint                # ESLint (لا يُستخدم Prettier في المشروع)
 npm test                    # كل الاختبارات (الحيّة تُتخطّى تلقائياً)
 npm run build               # بناء الإنتاج
 $env:KINGAGENT_REA_TEST="1"; npx vitest run tests/rea.runtime.test.ts   # اختبار REA الحقيقي
-npm run dist:win            # بناء المثبّت (فقط عند الطلب)
+npm run dist:win            # بناء المثبّت (فقط عند الطلب؛ يستخدم electron-builder.config.cjs)
 ```
 
 الاختبارات الحيّة اختيارية: `KINGAGENT_LIVE_OPENCODE=1` أو `KINGAGENT_LIVE_OPENCODE_KEY`، `KINGAGENT_LIVE_FREELLMAPI_URL`/`_KEY`، `KINGAGENT_LIVE_KIND`/`_MODEL`/`_KEY`/`_BASEURL`.
@@ -63,6 +65,7 @@ npm run dist:win            # بناء المثبّت (فقط عند الطلب)
 - تحقّق من كل بيانات خارجية قبل استخدامها (كتالوجات، ملفات الذاكرة المؤقتة، مدخلات IPC عبر `parseProviderDraft`).
 - عناوين OpenCode مقيّدة بـ `https://opencode.ai` وبمسار الخدمة (`validateOpenCodeApiRoot`).
 - لا تغيّر إعدادات أمان Electron (contextIsolation، sandbox…) دون سبب موثّق.
+- **التحكم عن بُعد:** أي قناة IPC جديدة لا تصل للهاتف إلا إذا أُضيفت صراحةً إلى `REMOTE_METHODS` في `remote/rpc.ts` مع نطاق (scope) واختبار. لا تُضِف للهاتف الإعدادات أو المفاتيح أو الطرفية أو Git.
 
 ## قواعد النماذج والتسعير
 
@@ -73,7 +76,7 @@ npm run dist:win            # بناء المثبّت (فقط عند الطلب)
 ## التحقق قبل إعلان الإنجاز
 
 1. `npm run typecheck` بلا أخطاء.
-2. `npm test` بلا إخفاقات، مع ذكر الأعداد (نجح/تُخطّي/فشل).
+2. `npm run lint` بلا أخطاء، و`npm test` بلا إخفاقات، مع ذكر الأعداد (نجح/تُخطّي/فشل).
 3. `npm run build` ينجح عند تعديل كود التطبيق.
 4. أضف أو حدّث اختبارات لكل سلوك جديد أو إصلاح.
 5. **لا تدّعِ نجاحاً بلا تنفيذ فعلي**، ولا تقدّم الاختبارات الوهمية (mock) على أنها تحقق حيّ من API. ما لم يُختبر يُذكر صراحةً على أنه BLOCKED أو NOT TESTED مع السبب.
@@ -86,4 +89,6 @@ npm run dist:win            # بناء المثبّت (فقط عند الطلب)
 - `docs/OPENCODE.md` — مزوّدا OpenCode Zen وGo.
 - `docs/FREELLMAPI.md` — مزوّد FreeLLMAPI.
 - `docs/SECURITY_REVIEW.md` و`docs/KNOWN_LIMITATIONS.md`.
-- `docs/archive/GATE4L_FINAL_REPORT.md` — آخر تقرير وحالة العناصر المعلّقة.
+- `docs/IMPLEMENTATION_ROADMAP.md` — المراحل المنجزة والخطوة التالية.
+- `docs/REMOTE_CONTROL_PLAN.md` — التحكم من الهاتف والويب.
+- `docs/MULTI_AGENT.md` و`docs/FILE_INTELLIGENCE.md`.

@@ -19,4 +19,4 @@ All 9 are git-config refusal tests (`review.test.ts` ×5, `orchestrator.integrat
 30 skipped: live providers, real REA runtime (runs in CI), Windows/PowerShell-only tests.
 
 ## NOT VERIFIED
-Windows 11 Electron launch/smoke, packaging, DPAPI, PowerShell execution, REA runtime locally.
+Manual verification inside Electron on Windows 11 (launch/smoke, packaging/installer) was not done. Automated Windows verification is complete: Windows CI on PR #42 was green (typecheck/test/build, CodeQL; CodeRabbit skipped) and the branch merged to `main` at `ee02e54`. REA runtime was not run locally in this phase (it runs in CI).

@@ -14,6 +14,7 @@
  */
 import type { ProviderConfig } from "../../shared/types";
 import type { TaskKind } from "../../shared/agents";
+import type { TaskDomain } from "../../shared/task";
 
 export type Tier = "fast" | "balanced" | "strong";
 const TIER_RANK: Record<Tier, number> = { fast: 0, balanced: 1, strong: 2 };
@@ -118,4 +119,43 @@ export class ModelRouter {
       fallbacks: rest.map((r) => ({ providerId: r.p.id, model: r.p.model, tier: r.tier })),
     };
   }
+}
+
+/* ---- Phase 1: domain-aware routing over the same configured providers ---- */
+
+export type TaskComplexity = "low" | "medium" | "high";
+export interface DomainRouteInput extends RouterInput {
+  complexity?: TaskComplexity;
+  /** Capabilities the model must support, as declared by the user/catalog (never invented). */
+  requiredModelCapabilities?: string[];
+  /** Declared model capabilities per provider id; missing means unknown, not capable. */
+  modelCapabilities?: Record<string, string[]>;
+  minContextLimit?: number;
+}
+const DOMAIN_KIND: Record<TaskDomain, TaskKind> = {
+  coding: "coding", research: "research", documents: "documentation", data_analysis: "repo-analysis",
+  browser: "research", computer_use: "coding", automation: "coding", general: "documentation",
+};
+const COMPLEXITY_TIER: Record<TaskComplexity, Tier> = { low: "fast", medium: "balanced", high: "strong" };
+
+/**
+ * Hybrid routing: deterministic rules over already-configured providers only.
+ * Never switches to an unconfigured provider, never invents pricing/capabilities:
+ * a provider whose declared capabilities do not cover the requirement is excluded.
+ */
+export function routeForDomain(router: ModelRouter, domain: TaskDomain, input: DomainRouteInput): Route {
+  const required = input.requiredModelCapabilities ?? [];
+  const filtered: DomainRouteInput = {
+    ...input,
+    providers: input.providers.filter((p) => {
+      if (input.minContextLimit && p.contextLimit > 0 && p.contextLimit < input.minContextLimit) return false;
+      if (required.length) {
+        const declared = input.modelCapabilities?.[p.id];
+        if (!declared || !required.every((c) => declared.includes(c))) return false;
+      }
+      return true;
+    }),
+  };
+  if (!filtered.providers.length) throw new NoModelAvailable(DOMAIN_KIND[domain], COMPLEXITY_TIER[input.complexity ?? "medium"]);
+  return router.route(DOMAIN_KIND[domain], filtered);
 }

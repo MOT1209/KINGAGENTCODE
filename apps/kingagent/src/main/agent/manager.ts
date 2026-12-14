@@ -321,6 +321,23 @@ export class AgentManager {
   }
 
   /**
+   * No tool may stay "running" after its task ends (Issue #24): an external
+   * provider (Claude Code CLI / ACP) that is cancelled or errors mid-tool may
+   * never send the tool's end event, which left the activity panel spinning
+   * forever. Settle every still-running tool item with the task's outcome.
+   */
+  private settleRunningTools(l: Live, reason: string): void {
+    l.record.transcript.forEach((item, index) => {
+      if (item.kind !== "tool" || item.status !== "running") return;
+      this.update(l, index, {
+        ...item,
+        status: "error",
+        output: item.output ?? (reason === "cancelled" ? "Task was cancelled before this tool finished." : "The task ended before this tool finished."),
+      });
+    });
+  }
+
+  /**
    * Save a running session shortly after it changes (debounced), so a crash or a forced
    * quit in the middle of a long task keeps the transcript up to that point.
    */
@@ -497,15 +514,24 @@ export class AgentManager {
             onNotice: (level, noticeText) => this.notice(l, level, noticeText),
             onExternalTool: (ev) => {
               if (ev.phase === "start") {
-                externalTools.set(
-                  ev.id,
-                  this.push(l, { kind: "tool", id: ev.id, name: ev.name, input: ev.input, status: "running", at: now() }),
-                );
+                // A repeated start for the same id updates the existing item
+                // instead of duplicating it in the activity timeline.
+                if (!externalTools.has(ev.id)) {
+                  externalTools.set(
+                    ev.id,
+                    this.push(l, { kind: "tool", id: ev.id, name: ev.name, input: ev.input, status: "running", at: now() }),
+                  );
+                }
                 textIndex = -1;
                 return;
               }
               const idx = externalTools.get(ev.id);
-              if (idx === undefined) return;
+              if (idx === undefined) {
+                // An end without a start (missed start event) still belongs in
+                // the timeline as a finished call, not silently dropped.
+                this.push(l, { kind: "tool", id: ev.id, name: ev.name || "tool", input: ev.input, status: ev.isError ? "error" : "ok", output: ev.output, at: now() });
+                return;
+              }
               const prev = l.record.transcript[idx] as Extract<TranscriptItem, { kind: "tool" }>;
               this.update(l, idx, { ...prev, status: ev.isError ? "error" : "ok", output: ev.output });
               this.deps.log.record({
@@ -596,6 +622,7 @@ export class AgentManager {
         this.notice(l, "error", (err as Error).message || String(err));
       }
     } finally {
+      this.settleRunningTools(l, reason);
       // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
       this.push(l, { kind: "worked", ms: Date.now() - started, at: now() });
       l.abort = null;

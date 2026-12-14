@@ -1,5 +1,9 @@
 # KingAgent — Test Results
 
+## Phase 0.1 stability branch (2026-12-14, `fix/phase-0-1-stability`, not yet merged)
+
+CI run 49362503889 failed one Windows test (parallel-agent worktree creation lock contention); fixed by serializing worktree mutations, plus Issue #24 activity fixes. Local Linux: typecheck/lint/build clean; `npm test` 691 passed, 30 skipped, 9 environment failures (sandbox git wrapper strips planted risky config keys; those tests pass on Windows CI) of 730. Windows/Electron verification pending CI. Details: `reports/PHASE_0_1_*.md`.
+
 ## Current status — `main` after the composer and remote-control merges (2026-12-14, revision `535004f`)
 
 | Run | Result |

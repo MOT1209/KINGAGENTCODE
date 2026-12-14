@@ -2,7 +2,6 @@
  * Generalized workspaces (Phase 1) built on the existing PathGuard. Workspace
  * access is separate from task classification: a domain never widens roots.
  */
-import path from "node:path";
 import { canonicalize, isInside, resolveInWorkspace, WorkspaceViolation } from "../pathGuard";
 import type { WorkspaceType } from "../../shared/task";
 

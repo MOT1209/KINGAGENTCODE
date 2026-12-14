@@ -159,6 +159,16 @@ export interface RemoteStatus {
   certificate: { fingerprint: string; notAfter: string } | null;
 }
 
+/** Phase 1 general-agent core settings. Safe defaults; migration never widens permissions. */
+export interface CoreSettings {
+  classificationEnabled: boolean;
+  /** Show the classified task domain in the composer and allow correcting it. */
+  showTaskDomain: boolean;
+  /** Configurable workspace roots by type (absolute paths chosen by the user). */
+  workspaceRoots: Partial<Record<"code_repository"|"document_workspace"|"data_workspace"|"research_workspace"|"artifact_workspace"|"general_workspace", string>>;
+}
+export const DEFAULT_CORE_SETTINGS: CoreSettings = { classificationEnabled: true, showTaskDomain: true, workspaceRoots: {} };
+
 export interface Settings {
   remote: RemoteSettings;
   theme: "dark" | "light";
@@ -181,6 +191,8 @@ export interface Settings {
   recentProjects: string[];
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
+  /** Phase 1 core; absent in 0.3.4 settings files. */
+  core?: CoreSettings;
 }
 
 export interface DirEntry {

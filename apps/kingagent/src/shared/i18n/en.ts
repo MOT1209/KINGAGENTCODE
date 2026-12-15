@@ -1218,6 +1218,7 @@ export const en = {
   "task.domain.computer_use": "Computer (approval required)", "task.domain.automation": "Automation", "task.domain.general": "General",
   "task.correct": "Correct task type", "task.workspace": "Workspace", "task.capabilities": "Capabilities",
   "task.foundationOnly": "Foundation only — not yet available",
+  "documents.title": "Documents", "documents.status": "Status", "documents.validation": "Validation", "documents.changes": "Changes", "documents.approve": "Approve", "documents.reject": "Reject",
   "research.title": "Research", "research.plan": "Plan", "research.sources": "Sources", "research.stop": "Stop", "research.report": "Report", "research.exclude": "Exclude",
   "terminal.profile.gitbash": "Git Bash",
 } as const;

@@ -1214,9 +1214,10 @@ export const en = {
   "terminal.profile.cmd": "Command Prompt (cmd)",
   "task.domain": "Task type",
   "task.domain.coding": "Coding", "task.domain.research": "Research", "task.domain.documents": "Documents",
-  "task.domain.data_analysis": "Data analysis", "task.domain.browser": "Browser (foundation)",
+  "task.domain.data_analysis": "Data analysis", "task.domain.browser": "Browser",
   "task.domain.computer_use": "Computer (approval required)", "task.domain.automation": "Automation", "task.domain.general": "General",
   "task.correct": "Correct task type", "task.workspace": "Workspace", "task.capabilities": "Capabilities",
   "task.foundationOnly": "Foundation only — not yet available",
+  "research.title": "Research", "research.plan": "Plan", "research.sources": "Sources", "research.stop": "Stop", "research.report": "Report", "research.exclude": "Exclude",
   "terminal.profile.gitbash": "Git Bash",
 } as const;

@@ -66,7 +66,7 @@ export function deserializeTaskSpec(json: string): TaskSpec {
   return parsed as TaskSpec;
 }
 /** Domains whose specialized agents are not implemented yet (Phase 1 foundation only). */
-export const FOUNDATION_ONLY_DOMAINS: readonly TaskDomain[] = ["browser","computer_use"];
+export const FOUNDATION_ONLY_DOMAINS: readonly TaskDomain[] = ["computer_use"];
 export const DOMAIN_WORKSPACE: Record<TaskDomain, WorkspaceType> = {
   coding: "code_repository", research: "research_workspace", documents: "document_workspace",
   data_analysis: "data_workspace", browser: "research_workspace", computer_use: "general_workspace",

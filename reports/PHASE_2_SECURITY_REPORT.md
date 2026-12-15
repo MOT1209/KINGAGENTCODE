@@ -1,0 +1,2 @@
+# Phase 2 Security Report
+Web content is untrusted: extract.ts flagInjection detects instruction-like lines (en/ar/de: ignore instructions, reveal prompt/secrets, run command) and fenceUntrusted wraps retrieved text; research agent flags and ignores them, never changing permissions. Browser: scheme/host policy, session isolation, no Node/filesystem for page content, secure IPC boundary (driver in main), controlled downloads. Capabilities registered with approval policies; evaluateCapability parent ceiling verified in tests. Adversarial tests in tests/phase2Research.test.ts.

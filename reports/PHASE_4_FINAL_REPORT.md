@@ -1,0 +1,5 @@
+# Phase 4 Final Report
+Implemented: Data Agent (CSV/XLSX/SQLite read-only ingestion, typed deterministic transforms, profiling, charts+SVG, CSV/XLSX export), Productivity Agent (provider matrix honest NOT_LIVE_VERIFIED, email draft/send separation, calendar previews + availability, injection-flagging extraction), capability registration with approval policies, renderer data/action-preview panels with ar/en/de i18n, 15 new tests, 8 reports.
+Files: src/shared/data.ts, src/main/data/{dataset,ingest,charts,agents}.ts, src/main/productivity/actions.ts, src/renderer/src/data.tsx, i18n ar/en/de, tests/phase4Data.test.ts, reports/PHASE_4_*.md.
+Limitations: no provider live-verified (needs user-connected accounts + live test); SQLite depends on node:sqlite in runtime; XLSX formula cells use cached values; charts are SVG (no interactive chart lib); Windows/packaged NOT VERIFIED locally.
+Local: typecheck/lint/build exit 0; vitest 753 passed / 9 known environmental failed / 30 skipped (792). Not merged; Phase 5 not started. Awaiting explicit user approval.

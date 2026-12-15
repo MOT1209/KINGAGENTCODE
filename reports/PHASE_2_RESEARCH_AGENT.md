@@ -1,0 +1,2 @@
+# Phase 2 Research Agent
+shared/research.ts types; main/research/planner.ts (deterministic plan, limits, freshness, comparison criteria); sources.ts (URL normalization, dedupe, attribution, primary/secondary, qualitative reliability — no arbitrary scores); agent.ts runResearch over injected search/fetch (MCP search or BrowserAgent), bounded iterations/sources/time/context, cancellation, contradiction and recency flags, Markdown report citing only collected sources, honest insufficient_evidence/search_unavailable. No fabricated sources, URLs, quotes, or dates.

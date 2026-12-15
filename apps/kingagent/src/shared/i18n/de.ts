@@ -1222,6 +1222,7 @@ export const de: Record<keyof typeof en, string> = {
   "task.domain.computer_use": "Computer (Freigabe nötig)", "task.domain.automation": "Automatisierung", "task.domain.general": "Allgemein",
   "task.correct": "Aufgabentyp korrigieren", "task.workspace": "Arbeitsbereich", "task.capabilities": "Fähigkeiten",
   "task.foundationOnly": "Nur Fundament — noch nicht verfügbar",
+  "documents.title": "Dokumente", "documents.status": "Status", "documents.validation": "Validierung", "documents.changes": "Änderungen", "documents.approve": "Genehmigen", "documents.reject": "Ablehnen",
   "research.title": "Recherche", "research.plan": "Plan", "research.sources": "Quellen", "research.stop": "Stopp", "research.report": "Bericht", "research.exclude": "Ausschließen",
   "terminal.profile.gitbash": "Git Bash",
 };

@@ -1220,5 +1220,6 @@ export const ar: Record<keyof typeof en, string> = {
   "task.domain.computer_use": "حاسوب (يتطلب موافقة)", "task.domain.automation": "أتمتة", "task.domain.general": "عام",
   "task.correct": "صحّح نوع المهمة", "task.workspace": "مساحة العمل", "task.capabilities": "القدرات",
   "task.foundationOnly": "أساس فقط — غير متاح بعد",
+  "research.title": "البحث", "research.plan": "الخطة", "research.sources": "المصادر", "research.stop": "إيقاف", "research.report": "التقرير", "research.exclude": "استبعاد",
   "terminal.profile.gitbash": "Git Bash",
 };

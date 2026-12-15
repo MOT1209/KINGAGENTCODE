@@ -366,6 +366,7 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
   handle("sessions:delete", (id: unknown) => d.agent.delete(str(id, "session id", 100)));
   handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
   const skillsDir = () => path.join(app.getPath("userData"), "skills");
+  const bundledSkillsDir = () => (app.isPackaged ? path.join(process.resourcesPath, "skills") : path.join(app.getAppPath(), "skills"));
   handle("sessions:send", async (id: unknown, payloadRaw: unknown) => {
     const sessionId = str(id, "session id", 100);
     let payload: SendPayload;
@@ -383,7 +384,7 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
         ? payload.files.map((p) => ({ path: p, note: "reading files is turned off in KingAgent's permissions" }))
         : await readMentionedFiles(requireRoot(), payload.files)
       : [];
-    const skills = payload.skills?.length ? loadSkills(root, skillsDir(), payload.skills) : [];
+    const skills = payload.skills?.length ? loadSkills(root, skillsDir(), payload.skills, bundledSkillsDir()) : [];
     // Earlier conversations: only this project's, never the one being sent to.
     const conversations = loadConversations((cid) => d.sessions.load(cid), root, payload.conversations ?? [], sessionId);
     const text = composeMessage(payload.text, payload.texts, mentioned, skills, conversations);
@@ -403,7 +404,7 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
   });
   handle("fs:findFiles", (query: unknown) => findProjectFiles(requireRoot(), str(query ?? "", "search", 200)));
   handle("commands:list", () => listCustomCommands(root, path.join(app.getPath("userData"), "commands")));
-  handle("skills:list", () => listSkills(root, skillsDir()));
+  handle("skills:list", () => listSkills(root, skillsDir(), bundledSkillsDir()));
   handle("agents:dashboard", (id: unknown) => d.orchestrator()?.dashboard(str(id, "session id", 100)) ?? { enabled: false, run: null });
   handle("agents:detail", (id: unknown, agentId: unknown) => d.orchestrator()?.detail(str(id, "session id", 100), str(agentId, "agent id", 100)));
   handle("agents:report", (id: unknown) => d.orchestrator()?.finalReport(str(id, "session id", 100)));

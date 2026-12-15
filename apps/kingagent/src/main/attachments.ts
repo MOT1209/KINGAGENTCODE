@@ -234,11 +234,12 @@ export function readProjectConfig(root: string): ReturnType<typeof parseProjectC
   }
 }
 
-/** Skill folders: the project's own and Claude-compatible ones, then the user's. */
-export function skillDirs(root: string | null, userDir: string): Array<{ dir: string; source: SkillInfo["source"] }> {
+/** Skill folders: the project's own and Claude-compatible ones, then the user's, then bundled. */
+export function skillDirs(root: string | null, userDir: string, bundledDir?: string): Array<{ dir: string; source: SkillInfo["source"] }> {
   return [
     ...(root ? [path.join(root, ".kingagent", "skills"), path.join(root, ".claude", "skills")].map((dir) => ({ dir, source: "project" as const })) : []),
     { dir: userDir, source: "user" as const },
+    ...(bundledDir ? [{ dir: bundledDir, source: "bundled" as const }] : []),
   ];
 }
 
@@ -247,9 +248,9 @@ interface FoundSkill extends SkillInfo {
   body: string;
 }
 
-function readSkills(root: string | null, userDir: string): FoundSkill[] {
+function readSkills(root: string | null, userDir: string, bundledDir?: string): FoundSkill[] {
   const out: FoundSkill[] = [];
-  for (const { dir, source } of skillDirs(root, userDir)) {
+  for (const { dir, source } of skillDirs(root, userDir, bundledDir)) {
     let names: string[];
     try {
       names = fs.readdirSync(dir).sort();
@@ -276,13 +277,13 @@ function readSkills(root: string | null, userDir: string): FoundSkill[] {
 }
 
 /** Skills for the $ menu (no bodies). */
-export function listSkills(root: string | null, userDir: string): SkillInfo[] {
-  return readSkills(root, userDir).map(({ name, description, source }) => ({ name, description, source }));
+export function listSkills(root: string | null, userDir: string, bundledDir?: string): SkillInfo[] {
+  return readSkills(root, userDir, bundledDir).map(({ name, description, source }) => ({ name, description, source }));
 }
 
 /** The chosen skills' instructions, read again at send time. Unknown names are skipped. */
-export function loadSkills(root: string | null, userDir: string, names: string[]): LoadedSkill[] {
-  const all = readSkills(root, userDir);
+export function loadSkills(root: string | null, userDir: string, names: string[], bundledDir?: string): LoadedSkill[] {
+  const all = readSkills(root, userDir, bundledDir);
   return names.flatMap((n) => {
     const k = all.find((s) => s.name === n);
     return k ? [{ name: k.name, dir: root ? toWorkspaceRelativeOrAbsolute(root, k.dir) : k.dir, body: k.body }] : [];

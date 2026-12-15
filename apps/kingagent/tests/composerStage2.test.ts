@@ -76,6 +76,30 @@ describe("$ skills", () => {
     ]);
   });
 
+
+  it("discovers bundled skills last; project and user skills win", () => {
+    const root = tmp();
+    const user = tmp();
+    const bundled = tmp();
+    writeSkill(bundled, "design-hillclimb", "---\ndescription: Bundled design\n---\nBundled body");
+    writeSkill(bundled, "review", "---\ndescription: Bundled review\n---\nBundled review body");
+    writeSkill(user, "review", "---\ndescription: User review\n---\nUser body");
+    const list = listSkills(root, user, bundled);
+    expect(list.map((s) => `${s.source}:${s.name}`)).toEqual(["user:review", "bundled:design-hillclimb"]);
+    expect(loadSkills(root, user, ["design-hillclimb"], bundled)[0]?.body).toBe("Bundled body");
+  });
+
+  it("ships the bundled design-hillclimb and delegate skills with attribution", () => {
+    const bundled = path.join(__dirname, "..", "skills");
+    const names = listSkills(null, tmp(), bundled).map((s) => s.name);
+    expect(names).toContain("design-hillclimb");
+    expect(names).toContain("claude-delegate");
+    expect(names).toContain("delegate-setup");
+    expect(names.length).toBe(23);
+    expect(fs.existsSync(path.join(bundled, "LICENSE-amElnagdy.txt"))).toBe(true);
+    expect(fs.existsSync(path.join(bundled, "ATTRIBUTION.md"))).toBe(true);
+  });
+
   it("puts chosen skills before the request, as instructions to follow", () => {
     const m = composeMessage("Plan the trip", [], [], [{ name: "grill-me", dir: "skills/grill-me", body: "Ask one question at a time." }]);
     expect(m.indexOf("<skill")).toBeLessThan(m.indexOf("Plan the trip"));

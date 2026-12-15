@@ -23,6 +23,8 @@ files:
   - "!**/node_modules/**/*.d.cts"
   - "!**/node_modules/**/{README,Readme,readme,CHANGELOG,Changelog,changelog,HISTORY,History,history}.{md,markdown,txt}"
 extraResources:
+  - from: skills
+    to: skills
   - from: ../../LICENSE
     to: licenses/KINGAGENT-LICENSE.txt
   - from: ../../rea/LICENSE

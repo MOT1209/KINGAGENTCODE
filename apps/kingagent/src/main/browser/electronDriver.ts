@@ -27,6 +27,10 @@ export class ElectronBrowserDriver implements BrowserDriver {
     win.webContents.on("will-navigate", (e, target) => {
       try { assertSafeUrl(target); } catch { e.preventDefault(); }
     });
+    // Server-side redirects bypass will-navigate; check them too.
+    win.webContents.on("will-redirect", (e, target) => {
+      try { assertSafeUrl(target); } catch { e.preventDefault(); }
+    });
     this.windows.set(sessionId, win);
     return this.load(win, url);
   }

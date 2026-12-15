@@ -13,14 +13,22 @@ export interface BrowserSession {
   permissions: { downloads: "ask" | "deny"; screenshots: "ask" | "allow" | "deny" };
   createdAt: string; partition: string;
 }
-const BLOCKED_HOSTS = /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])/i;
+const PRIVATE_V4 = /^(0\.|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)\d+\.\d+(\.\d+)?$|^(0|127|10)\.\d+\.\d+\.\d+$/;
+const LOCAL_NAME = /(^|\.)(localhost|local|internal)$/i;
+function isBlockedHost(host: string): boolean {
+  const h = host.replace(/\.$/, "").toLowerCase();
+  if (LOCAL_NAME.test(h) || PRIVATE_V4.test(h)) return true;
+  if (h.startsWith("[")) // IPv6: loopback, unspecified, ULA, link-local, v4-mapped
+    return /^\[(::1?|f[cd][0-9a-f]{2}:.*|fe[89ab][0-9a-f]:.*|::ffff:.*)\]$/.test(h);
+  return false;
+}
 /** Only http(s) to public hosts; file/javascript/data and local resources refused. */
 export function assertSafeUrl(raw: string): URL {
   let u: URL;
   try { u = new URL(raw); } catch { throw new Error(`Invalid URL: ${raw}`); }
   if (u.protocol !== "http:" && u.protocol !== "https:")
     throw new Error(`Blocked URL scheme: ${u.protocol}`);
-  if (BLOCKED_HOSTS.test(u.hostname))
+  if (isBlockedHost(u.hostname))
     throw new Error(`Blocked local/private host: ${u.hostname}`);
   if (u.username || u.password) throw new Error("URLs with embedded credentials are refused.");
   return u;
@@ -41,6 +49,10 @@ export class BrowserAgent {
     try {
       session.currentPage = await this.driver.open(sessionId, partition, safe.toString());
       session.url = session.currentPage.url; session.history.push(session.url);
+    } catch (err) {
+      this.sessions.delete(sessionId);
+      await this.driver.close(sessionId).catch(() => undefined);
+      throw err;
     } finally { session.loading = false; }
     return session;
   }

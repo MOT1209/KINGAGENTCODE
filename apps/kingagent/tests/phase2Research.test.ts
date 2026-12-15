@@ -102,3 +102,15 @@ describe("capabilities and roles", () => {
     expect(researchRoles("high")).toContain("fact_checker");
   });
 });
+
+import { assertSafeUrl as _safe } from "../src/main/browser/session";
+describe("assertSafeUrl SSRF hardening", () => {
+  it.each([
+    "http://169.254.169.254/latest/meta-data", "http://0.0.0.0/", "http://localhost./",
+    "http://app.localhost/", "http://[::]/", "http://[::1]/", "http://[fd00::1]/",
+    "http://[::ffff:127.0.0.1]/", "http://100.64.0.1/", "http://printer.local/",
+  ])("blocks %s", (u) => { expect(() => _safe(u)).toThrow(); });
+  it.each(["https://example.com/", "http://8.8.8.8/", "https://10example.com/"])("allows %s", (u) => {
+    expect(() => _safe(u)).not.toThrow();
+  });
+});

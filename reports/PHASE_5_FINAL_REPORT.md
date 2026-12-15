@@ -1,0 +1,2 @@
+# Phase 5 Final Report
+Implemented: Computer Agent profile + roles, adapter boundary (Electron inventory/capture on Windows; UIA/input unavailable honestly), supervised session (serialized, per-action approval, verification, global Stop, protected-area pause), capability registry, Computer Workspace UI ar/en/de with Stop control, 10 tests, 8 reports. Limitations: no native UIA/input helper yet, no vision model, Windows 11 live validation NOT VERIFIED. PR opened; not merged; Phase 6 not started.

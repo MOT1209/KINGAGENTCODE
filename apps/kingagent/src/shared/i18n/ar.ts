@@ -1221,6 +1221,7 @@ export const ar: Record<keyof typeof en, string> = {
   "task.correct": "صحّح نوع المهمة", "task.workspace": "مساحة العمل", "task.capabilities": "القدرات",
   "task.foundationOnly": "أساس فقط — غير متاح بعد",
   "documents.title": "المستندات", "documents.status": "الحالة", "documents.validation": "التحقق", "documents.changes": "التغييرات", "documents.approve": "اعتماد", "documents.reject": "رفض",
+  "data.title": "البيانات", "data.missing": "مفقود", "data.mean": "المتوسط", "productivity.preview": "معاينة الإجراء",
   "research.title": "البحث", "research.plan": "الخطة", "research.sources": "المصادر", "research.stop": "إيقاف", "research.report": "التقرير", "research.exclude": "استبعاد",
   "terminal.profile.gitbash": "Git Bash",
 };

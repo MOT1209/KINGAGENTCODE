@@ -1223,6 +1223,7 @@ export const de: Record<keyof typeof en, string> = {
   "task.correct": "Aufgabentyp korrigieren", "task.workspace": "Arbeitsbereich", "task.capabilities": "Fähigkeiten",
   "task.foundationOnly": "Nur Fundament — noch nicht verfügbar",
   "documents.title": "Dokumente", "documents.status": "Status", "documents.validation": "Validierung", "documents.changes": "Änderungen", "documents.approve": "Genehmigen", "documents.reject": "Ablehnen",
+  "data.title": "Daten", "data.missing": "fehlend", "data.mean": "Mittelwert", "productivity.preview": "Aktionsvorschau",
   "research.title": "Recherche", "research.plan": "Plan", "research.sources": "Quellen", "research.stop": "Stopp", "research.report": "Bericht", "research.exclude": "Ausschließen",
   "terminal.profile.gitbash": "Git Bash",
 };

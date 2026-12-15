@@ -1219,6 +1219,7 @@ export const en = {
   "task.correct": "Correct task type", "task.workspace": "Workspace", "task.capabilities": "Capabilities",
   "task.foundationOnly": "Foundation only — not yet available",
   "documents.title": "Documents", "documents.status": "Status", "documents.validation": "Validation", "documents.changes": "Changes", "documents.approve": "Approve", "documents.reject": "Reject",
+  "data.title": "Data", "data.missing": "missing", "data.mean": "mean", "productivity.preview": "Action preview",
   "research.title": "Research", "research.plan": "Plan", "research.sources": "Sources", "research.stop": "Stop", "research.report": "Report", "research.exclude": "Exclude",
   "terminal.profile.gitbash": "Git Bash",
 } as const;

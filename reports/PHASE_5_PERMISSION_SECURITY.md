@@ -1,0 +1,2 @@
+# Permission & Security
+Per-action approval (always_ask for capture/input), parent ceiling cannot be exceeded (tested), protected areas blocked in ar/en/de (auth, password fields, payment, security settings, UAC/permission escalation, destructive), shortcut allowlist (no Alt+F4/Win+R), bounded steps/text/scroll, serialized actions, single-desktop lock, global Stop aborts and blocks continuation, rejection never reaches adapter (tested). Electron: sandbox, contextIsolation, nodeIntegration off; renderer has no OS automation access.

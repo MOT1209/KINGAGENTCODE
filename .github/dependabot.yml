@@ -21,6 +21,9 @@ updates:
       # Must match the Node major of the bundled Electron (Electron 45: Node 24).
       - dependency-name: "@types/node"
         update-types: ["version-update:semver-major"]
+      # typescript-eslint peers on typescript <6.1.0; TS 7 breaks lint. Revisit when it supports 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: /
     schedule:

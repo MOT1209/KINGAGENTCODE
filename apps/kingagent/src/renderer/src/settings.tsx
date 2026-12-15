@@ -130,13 +130,14 @@ export function SettingsDialog({
   const [serverId, setServerId] = useState<string | null>(settings.mcpServers[0]?.id ?? null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [pendingKey, setPendingKey] = useState<{ id: string; value: string } | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   useFocusTrap(dialogRef);
 
   const systemLocale = info?.systemLocale ?? navigator.language;
   const systemLang = resolveLang("system", systemLocale);
   const uiLang = resolveLang(draft.language, systemLocale);
-  const dirty = useMemo(() => comparable(draft) !== comparable(settings), [draft, settings]);
+  const dirty = useMemo(() => comparable(draft) !== comparable(settings), [draft, settings]) || (pendingKey !== null && encryptionAvailable);
 
   const index = useMemo(() => TABS.map((d) => ({ def: d, text: haystack(d) })), []);
   const q = query.trim().toLowerCase();
@@ -160,7 +161,10 @@ export function SettingsDialog({
     setSaving(true);
     setError(null);
     try {
-      onSaved(await king.settings.update(draft));
+      let saved = await king.settings.update(draft);
+      // Store the key after the settings, so a new provider exists with its saved base URL.
+      if (pendingKey && encryptionAvailable) saved = await king.settings.setSecret(pendingKey.id, pendingKey.value);
+      onSaved(saved);
       onClose();
     } catch (e) {
       setError(errorText(e));
@@ -263,7 +267,7 @@ export function SettingsDialog({
               </>
             )}
 
-            {visible.length > 0 && tab === "providers" && <ProvidersPane draft={draft} setDraft={setDraft} encryptionAvailable={encryptionAvailable} />}
+            {visible.length > 0 && tab === "providers" && <ProvidersPane draft={draft} setDraft={setDraft} encryptionAvailable={encryptionAvailable} onKeyDraft={setPendingKey} />}
 
             {visible.length > 0 && tab === "agent" && (
               <>

@@ -1,0 +1,2 @@
+# Phase 4 Productivity Agent
+Profile `productivity-agent`; roles productivity_planner/email_assistant/calendar_assistant/action_verifier. src/main/productivity/actions.ts: email draft validation separate from send preview; calendar create/update/cancel previews with timezone validation; free-slot finder; deterministic task/date extraction with prompt-injection flagging; extractive summary. Execution only via injected provider executor after explicit approval; success only on provider confirmation.

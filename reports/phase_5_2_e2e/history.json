@@ -1,0 +1,210 @@
+{
+ "first": [
+  {
+   "action": "list_windows",
+   "at": 1797432520607,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432526523,
+   "outcome": "executed"
+  },
+  {
+   "action": "select_window",
+   "at": 1797432526711,
+   "outcome": "approved",
+   "detail": "user:ka-e2e-target.txt - المفكرة"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432526995,
+   "outcome": "approved"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432528662,
+   "outcome": "executed"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432529716,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432529892,
+   "outcome": "executed"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432530370,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432530534,
+   "outcome": "executed"
+  },
+  {
+   "action": "select_window",
+   "at": 1797432531003,
+   "outcome": "approved",
+   "detail": "agent:ka-e2e-target.txt - المفكرة"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432532677,
+   "outcome": "approved"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432534062,
+   "outcome": "executed"
+  },
+  {
+   "action": "focus",
+   "at": 1797432534798,
+   "outcome": "approved"
+  },
+  {
+   "action": "focus",
+   "at": 1797432535159,
+   "outcome": "executed"
+  },
+  {
+   "action": "focus",
+   "at": 1797432536372,
+   "outcome": "verified",
+   "detail": "window_present"
+  },
+  {
+   "action": "keyboard_shortcut",
+   "at": 1797432537067,
+   "outcome": "rejected",
+   "detail": "The user declined this action."
+  },
+  {
+   "action": "stop",
+   "at": 1797432538530,
+   "outcome": "cancelled",
+   "detail": "global_stop"
+  },
+  {
+   "action": "scroll",
+   "at": 1797432538535,
+   "outcome": "cancelled",
+   "detail": "cancelled"
+  }
+ ],
+ "afterStop": [
+  {
+   "action": "list_windows",
+   "at": 1797432520607,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432526523,
+   "outcome": "executed"
+  },
+  {
+   "action": "select_window",
+   "at": 1797432526711,
+   "outcome": "approved",
+   "detail": "user:ka-e2e-target.txt - المفكرة"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432526995,
+   "outcome": "approved"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432528662,
+   "outcome": "executed"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432529716,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432529892,
+   "outcome": "executed"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432530370,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432530534,
+   "outcome": "executed"
+  },
+  {
+   "action": "select_window",
+   "at": 1797432531003,
+   "outcome": "approved",
+   "detail": "agent:ka-e2e-target.txt - المفكرة"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432532677,
+   "outcome": "approved"
+  },
+  {
+   "action": "capture_screen",
+   "at": 1797432534062,
+   "outcome": "executed"
+  },
+  {
+   "action": "focus",
+   "at": 1797432534798,
+   "outcome": "approved"
+  },
+  {
+   "action": "focus",
+   "at": 1797432535159,
+   "outcome": "executed"
+  },
+  {
+   "action": "focus",
+   "at": 1797432536372,
+   "outcome": "verified",
+   "detail": "window_present"
+  },
+  {
+   "action": "keyboard_shortcut",
+   "at": 1797432537067,
+   "outcome": "rejected",
+   "detail": "The user declined this action."
+  },
+  {
+   "action": "stop",
+   "at": 1797432538530,
+   "outcome": "cancelled",
+   "detail": "global_stop"
+  },
+  {
+   "action": "scroll",
+   "at": 1797432538535,
+   "outcome": "cancelled",
+   "detail": "cancelled"
+  }
+ ],
+ "second": [
+  {
+   "action": "list_windows",
+   "at": 1797432540650,
+   "outcome": "approved"
+  },
+  {
+   "action": "list_windows",
+   "at": 1797432540784,
+   "outcome": "executed"
+  }
+ ]
+}

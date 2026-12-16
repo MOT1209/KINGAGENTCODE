@@ -1,0 +1,92 @@
+[
+ {
+  "name": "1 packaged app launches",
+  "ok": true,
+  "detail": "C:\\Users\\aihmo\\alle folder von code\\opencode\\KINGAGENTCODE\\apps\\kingagent\\release\\win-unpacked\\KingAgent-Alking.exe"
+ },
+ {
+  "name": "0 isolated profile in use (user settings untouched)",
+  "ok": true,
+  "detail": "app userData=C:\\Users\\aihmo\\AppData\\Local\\Temp\\ka-e2e-7XD4AF\\userdata"
+ },
+ {
+  "name": "2 Computer Workspace opens",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "3 windows are discovered",
+  "ok": true,
+  "detail": "6 windows; target \"ka-e2e-target.txt - المفكرة\" id=4196092"
+ },
+ {
+  "name": "4 target window selected in the panel",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "5 screenshot captured",
+  "ok": true,
+  "detail": "{\"width\":1920,\"height\":984,\"capturedAt\":1797432528508,\"windowId\":\"4196092\"}"
+ },
+ {
+  "name": "6 screenshot displayed in the renderer",
+  "ok": true,
+  "detail": "1920x984"
+ },
+ {
+  "name": "7 vision ran through the configured provider (image sent, observations shown)",
+  "ok": true,
+  "detail": "requests=[{\"hasImage\":true,\"bytes\":89291}] snapshot vision={\"state\":\"completed\",\"detail\":null}"
+ },
+ {
+  "name": "8–9 approval requests shown in the approval dialog",
+  "ok": true,
+  "detail": "dialogs: computer/list_windows, computer/select_window, computer/capture_screen, computer/focus, computer/keyboard_shortcut, computer/scroll"
+ },
+ {
+  "name": "10 approved action executed and verified",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "11 declined action not executed",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "12 Stop pressed in the panel during a pending approval",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "13 pending operation cancelled, never executed",
+  "ok": true,
+  "detail": "status=cancelled, pending approvals=0"
+ },
+ {
+  "name": "14 session lock released",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "14b the owning agent task ended",
+  "ok": true,
+  "detail": "done: cancelled"
+ },
+ {
+  "name": "15 app stable: a new task controls the desktop after Stop",
+  "ok": true,
+  "detail": "status=completed"
+ },
+ {
+  "name": "app quits normally",
+  "ok": true,
+  "detail": ""
+ },
+ {
+  "name": "cleanup: no helper process left after the app exits",
+  "ok": false,
+  "detail": "helpers while running=1; all gone 1532 ms after quit"
+ }
+]

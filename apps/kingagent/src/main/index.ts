@@ -5,6 +5,10 @@ import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron"
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
 import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
 import { ComputerService, setComputerService } from "./windows/service";
+import { DEFAULT_LIMITS } from "./windows/session";
+import { CapabilityRegistry } from "./core/capabilities";
+import { registerDocumentCapabilities } from "./documents/capabilities";
+import { BUILTIN_TOOLS } from "./agent/tools";
 import { defaultDesktopAdapter } from "./windows/adapter";
 import { disposeUia } from "./windows/uia";
 import type { AppInfo, Settings } from "../shared/types";
@@ -161,9 +165,10 @@ function buildMenu(language?: Settings["language"]): void {
 // Keep our settings, secrets, sessions and the single-instance lock separate.
 // Must run before requestSingleInstanceLock(), which is tied to userData.
 export const USER_DATA_DIR = "KingAgent-Alking";
-// Development only: KINGAGENT_USER_DATA points a dev build at a separate profile (UI checks,
-// tests) so it neither touches nor locks the installed app's data. Ignored when packaged.
-const devUserData = !app.isPackaged ? process.env.KINGAGENT_USER_DATA : undefined;
+// KINGAGENT_USER_DATA points the app at a separate profile (UI checks, tests, packaged E2E) so
+// it neither touches nor locks the user's data. Packaged builds honour it only together with
+// the explicit support switch KINGAGENT_DEVTOOLS=1, which already opens far more than this.
+const devUserData = !app.isPackaged || process.env.KINGAGENT_DEVTOOLS === "1" ? process.env.KINGAGENT_USER_DATA : undefined;
 app.setPath("userData", devUserData ? path.resolve(devUserData) : path.join(app.getPath("appData"), USER_DATA_DIR));
 
 if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
@@ -215,7 +220,10 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     const orch: { current?: Orchestrator } = {};
     // Computer Agent: one service owns the desktop. Global Stop also cancels the task that held it.
     let stopOwner: (sessionId: string) => void = () => {};
-    const computer = new ComputerService(defaultDesktopAdapter(), (snap) => send("computer:changed", snap), (id) => stopOwner(id));
+    // One app-wide CapabilityRegistry: built-in tools (with their own metadata), documents and the Computer Agent.
+    const capabilities = CapabilityRegistry.fromToolRegistry(BUILTIN_TOOLS);
+    registerDocumentCapabilities(capabilities);
+    const computer = new ComputerService(defaultDesktopAdapter(), (snap) => send("computer:changed", snap), (id) => stopOwner(id), DEFAULT_LIMITS, capabilities);
     setComputerService(computer);
     const agent = new AgentManager({
       autoTitles: true,

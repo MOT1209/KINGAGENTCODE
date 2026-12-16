@@ -7,7 +7,7 @@
  * - The Computer Workspace reads snapshots from here and performs the user's own actions
  *   (refresh, select target, capture) through the same session, so they are serialized
  *   with the agent's actions and pass the same protected-window checks. */
-import type { ComputerSnapshot, VisionObservation, WindowInfo } from "../../shared/computer";
+import type { ComputerSnapshot, VisionObservation, VisionState, WindowInfo } from "../../shared/computer";
 import { CapabilityRegistry } from "../core/capabilities";
 import { defaultDesktopAdapter, type DesktopAdapter } from "./adapter";
 import { registerPhase5Capabilities } from "./agents";
@@ -20,14 +20,15 @@ export class ComputerService {
   private owner: string | null = null;
   private windows: WindowInfo[] = [];
   private observation: VisionObservation | null = null;
-  readonly capabilities = new CapabilityRegistry();
-
+  private vision: ComputerSnapshot["vision"] = { state: "not_requested", detail: null };
   constructor(
     readonly adapter: DesktopAdapter = defaultDesktopAdapter(),
     private readonly emit: (s: ComputerSnapshot) => void = () => {},
     /** Called on Global Stop with the owning agent session, to cancel its task. */
     private readonly onStop: (ownerSessionId: string) => void = () => {},
     private readonly limits: SessionLimits = DEFAULT_LIMITS,
+    /** The app's shared registry (main/index.ts); a private one only for tests and the fallback service. */
+    readonly capabilities: CapabilityRegistry = new CapabilityRegistry(),
   ) {
     registerPhase5Capabilities(this.capabilities, adapter);
     this.session = this.fresh();
@@ -56,7 +57,7 @@ export class ComputerService {
     // window the user authorised, with a fresh step budget.
     if (this.session.isStopped || this.session.status === "failed") {
       this.session = this.fresh();
-      this.observation = null;
+      this.setVision("not_requested");
     } else {
       this.session.beginTask();
     }
@@ -75,6 +76,7 @@ export class ComputerService {
   /** Global Stop. */
   stop(): void {
     const owner = this.owner;
+    if (this.vision.state === "running") this.setVision("failed", "vision_cancelled: stopped by the user.");
     this.session.stop();
     this.owner = null;
     this.changed();
@@ -86,12 +88,13 @@ export class ComputerService {
     if (this.owner && !this.session.isStopped) throw new ComputerError("busy", "A task is controlling the desktop; stop it first.");
     this.owner = null;
     this.session = this.fresh();
-    this.observation = null;
-    this.changed();
+    this.setVision("not_requested");
   }
 
-  setObservation(o: VisionObservation | null): void {
-    this.observation = o;
+  /** The vision state of the current screenshot; observations only with "completed". */
+  setVision(state: VisionState, detail?: VisionObservation | string): void {
+    this.observation = state === "completed" && typeof detail === "object" ? detail : null;
+    this.vision = { state, detail: typeof detail === "string" ? detail.slice(0, 300) : null };
     this.changed();
   }
   setWindows(w: WindowInfo[]): void {
@@ -122,6 +125,7 @@ export class ComputerService {
     const t = this.session.target;
     if (!t) throw new ComputerError("no_target", "Select a window first.");
     await this.session.run({ kind: "capture_screen", windowId: t.id }, { approve: allow, user: true });
+    this.setVision("not_requested"); // observations described the previous screenshot
     return this.screenshotDataUrl();
   }
 
@@ -147,6 +151,7 @@ export class ComputerService {
       history: s.history.slice(-50),
       screenshot: s.lastShot?.meta ?? null,
       observation: this.observation,
+      vision: { ...this.vision },
       currentStep: s.currentStep,
       error: s.error,
       steps: s.steps,

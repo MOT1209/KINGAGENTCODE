@@ -11,6 +11,7 @@ import type { ProviderConfig } from "../../shared/types";
 import type { VisionObservation } from "../../shared/computer";
 import { createProviderSession } from "../agent/providers";
 import { canTitle } from "../agent/titles";
+import { redactSecrets } from "../agent/permissionPolicy";
 import type { OpenCodeModelResolver } from "../agent/providers/opencode";
 import type { FreeLlmModel } from "../../shared/freellmapi";
 
@@ -57,6 +58,7 @@ export async function analyzeScreenshot(o: {
   signal: AbortSignal;
   openCodeModel?: OpenCodeModelResolver;
   freeLlmModel?: () => FreeLlmModel | undefined;
+  timeoutMs?: number;
 }): Promise<VisionObservation> {
   if (!canTitle(o.cfg)) throw new Error("vision_unavailable: this provider cannot take side requests (local CLI/ACP agent).");
   const session = createProviderSession({ ...o.cfg, maxTokens: 1500, disableAdaptiveThinking: true, effort: undefined }, o.apiKey, null, {
@@ -67,13 +69,27 @@ export async function analyzeScreenshot(o: {
     if (!session.imageInput) throw new Error("vision_unavailable: the configured model does not accept images.");
     session.addUserMessage("Describe this window screenshot as specified.", [{ mediaType: "image/png", data: o.pngBase64 }]);
     let reply = "";
-    await session.runTurn({
-      system: VISION_SYSTEM,
-      tools: [],
-      cwd: o.cwd,
-      signal: AbortSignal.any([o.signal, AbortSignal.timeout(60_000)]),
-      cb: { onText: (t) => (reply += t), onThinking: () => {}, onUsage: () => {}, onNotice: () => {} },
-    });
+    const timeout = AbortSignal.timeout(o.timeoutMs ?? 60_000);
+    try {
+      await session.runTurn({
+        system: VISION_SYSTEM,
+        tools: [],
+        cwd: o.cwd,
+        signal: AbortSignal.any([o.signal, timeout]),
+        cb: { onText: (t) => (reply += t), onThinking: () => {}, onUsage: () => {}, onNotice: () => {} },
+      });
+    } catch (e) {
+      if (o.signal.aborted) throw new Error("vision_cancelled: the task was stopped.", { cause: e });
+      if (timeout.aborted) throw new Error(`vision_timeout: the model did not answer within ${Math.round((o.timeoutMs ?? 60_000) / 1000)} s.`, { cause: e });
+      const msg = redactSecrets(e instanceof Error ? e.message : String(e)).slice(0, 300);
+      // A model without image input answers 400/422 naming images: "unavailable", not a crash.
+      // Rate limits, outages or a model merely named "vision-…" stay provider errors.
+      if (/\b(400|422)\b/.test(msg) && /image|vision|multimodal/i.test(msg)) throw new Error(`vision_unavailable: the model rejected image input (${msg})`, { cause: e });
+      throw new Error(`vision_provider_error: ${msg}`, { cause: e });
+    }
+    // Some providers end a turn quietly on abort: never take a partial reply as an answer.
+    if (o.signal.aborted) throw new Error("vision_cancelled: the task was stopped.");
+    if (timeout.aborted) throw new Error(`vision_timeout: the model did not answer within ${Math.round((o.timeoutMs ?? 60_000) / 1000)} s.`);
     const obs = parseObservation(reply);
     if (!obs) throw new Error("vision_invalid: the model did not return the requested observation format.");
     return obs;

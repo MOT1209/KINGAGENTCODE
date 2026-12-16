@@ -35,6 +35,10 @@ export interface VisionObservation {
   confidence: number;
 }
 
+/** Vision of the current screenshot: never "completed" unless a model actually returned observations. */
+export type VisionState = "not_requested" | "running" | "completed" | "unavailable" | "failed";
+export const VISION_STATES: readonly VisionState[] = ["not_requested", "running", "completed", "unavailable", "failed"];
+
 /** What the Computer Workspace shows. Sent to the renderer; holds no image bytes. */
 export interface ComputerSnapshot {
   platform: string;
@@ -47,6 +51,7 @@ export interface ComputerSnapshot {
   history: ActionRecord[];
   screenshot: ScreenshotMeta | null;
   observation: VisionObservation | null;
+  vision: { state: VisionState; detail: string | null };
   /** Current step, e.g. "click — Save". */
   currentStep: string | null;
   error: string | null;

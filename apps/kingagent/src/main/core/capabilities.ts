@@ -35,9 +35,9 @@ export class CapabilityRegistry {
   list(domain?: TaskDomain): Capability[] {
     return [...this.caps.values()].filter((c) => !domain || c.domain === domain);
   }
-  /** Adapter: existing built-in tools keep their implementation and gate. */
-  static fromToolRegistry(registry: ToolRegistry): CapabilityRegistry {
-    const out = new CapabilityRegistry();
+  /** Adapter: existing built-in tools keep their implementation and gate. A tool's own
+   * `capability` metadata replaces the file-tool defaults (e.g. computer tools). */
+  static fromToolRegistry(registry: ToolRegistry, out = new CapabilityRegistry()): CapabilityRegistry {
     for (const name of registry.names()) {
       const tool = registry.get(name)!;
       const write = tool.access === "write";
@@ -48,6 +48,7 @@ export class CapabilityRegistry {
         requiredPermissions: [write ? "writeFiles" : "readFiles"],
         approvalPolicy: write ? "ask" : "never", executionEnvironment: "builtin",
         availability: "available", supportedPlatforms: ALL_PLATFORMS,
+        ...tool.capability,
       });
     }
     return out;

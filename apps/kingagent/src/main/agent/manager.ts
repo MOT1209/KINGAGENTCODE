@@ -21,6 +21,7 @@ import type { ToolLog } from "../toolLog";
 import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { canTitle, generateTitle } from "./titles";
+import { analyzeScreenshot, type VisionFn } from "../windows/vision";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type UserImage } from "./providers/types";
 import type { TranscriptAttachment } from "../../shared/attachments";
 import { buildSystemPrompt } from "./systemPrompt";
@@ -587,6 +588,7 @@ export class AgentManager {
               signal,
               ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
               ...(delegation ? { delegation } : {}),
+              vision: this.visionFor(l),
             },
             mcpTools,
           );
@@ -635,6 +637,24 @@ export class AgentManager {
       this.deps.emit({ type: "done", sessionId: id, reason });
     }
     if (this.deps.autoTitles && reason === "completed" && l.autoTitle && l.autoTitle === l.record.title) void this.writeTitle(l, text);
+  }
+
+  /** Vision side requests use the session's own provider (the user's choice, or the ModelRouter's for a delegated agent). */
+  private visionFor(l: Live): VisionFn {
+    return (pngBase64, signal) => {
+      const settings = this.deps.getSettings();
+      const cfg = settings.providers.find((p) => p.id === (l.record.providerId ?? settings.activeProviderId));
+      if (!cfg || cfg.disabled) return Promise.reject(new Error("vision_unavailable: no provider is configured for this session."));
+      return analyzeScreenshot({
+        cfg,
+        apiKey: this.deps.getSecret(cfg.id),
+        pngBase64,
+        cwd: l.record.projectPath,
+        signal,
+        openCodeModel: this.deps.openCodeModel ? (s) => this.deps.openCodeModel!(cfg, s) : undefined,
+        freeLlmModel: this.deps.freeLlmModel ? () => this.deps.freeLlmModel!(cfg) : undefined,
+      });
+    };
   }
 
   /** Asks the session's model for a short title after the first answer (once per session). */

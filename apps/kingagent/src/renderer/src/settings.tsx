@@ -54,7 +54,7 @@ const TABS: TabDef[] = [
   {
     id: "permissions",
     icon: "shield",
-    keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.ask"],
+    keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.computerUse", "perm.ask"],
     terms: "approval approve",
   },
   {
@@ -83,7 +83,7 @@ const TABS: TabDef[] = [
   },
 ];
 
-const PERMISSION_KEYS: Array<keyof ToolPermissions> = ["readFiles", "writeFiles", "runCommands", "mcpTools", "git"];
+const PERMISSION_KEYS: Array<keyof ToolPermissions> = ["readFiles", "writeFiles", "runCommands", "mcpTools", "git", "computerUse"];
 const FONT_SCALES: Array<[number, MessageKey]> = [
   [0.9, "settings.fontScale.small"],
   [1, "settings.fontScale.normal"],

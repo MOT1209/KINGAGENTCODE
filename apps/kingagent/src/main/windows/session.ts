@@ -1,118 +1,240 @@
-/** Supervised computer session (Phase 5): serialized actions, per-action
- * approval, protected-area blocks, global Stop, post-action verification.
- * One session controls the desktop at a time. */
+/** Supervised computer session (Phase 5, completed in 5.1).
+ *
+ * - Actions are serialized: two workflows can never interleave input.
+ * - Every action is bound to the authorised target window; its identity (handle + process)
+ *   is re-validated against the live desktop before the protected-area check and before acting.
+ * - Every action passes the approver (the Permission Gateway), which allows, asks or denies.
+ * - Each operation gets the session's Stop signal, the caller's signal and a timeout.
+ * - After Stop, nothing that was in flight may change the session (late results are dropped).
+ * - Consequential actions are verified: the window must still exist, and a fresh screenshot
+ *   is taken as evidence. Broken assumptions end the workflow instead of guessing. */
 import type { ActionRecord, ComputerAction, ComputerStatus, UiElement, WindowInfo } from "../../shared/computer";
-import type { DesktopAdapter } from "./adapter";
-import { approvalRequired, checkProtected, MAX_WORKFLOW_STEPS, validateAction } from "./policy";
+import type { Capture, DesktopAdapter } from "./adapter";
+import { checkProtected, CONSEQUENTIAL, MAX_WORKFLOW_STEPS, validateAction } from "./policy";
 
-export type Approver = (action: ComputerAction) => Promise<boolean>;
-export type Verifier = (action: ComputerAction, result: unknown) => Promise<boolean>;
+/** Returns true to run the action, or a reason it may not run. */
+export type Approver = (action: ComputerAction, target: WindowInfo | undefined) => Promise<true | string>;
+
+/** `user`: the user's own action from the Computer Workspace (not counted against the agent's step limit). */
+export interface RunOptions { approve: Approver; signal?: AbortSignal; user?: boolean }
+
+export interface SessionLimits { maxSteps: number; opTimeoutMs: number; historyMax: number }
+export const DEFAULT_LIMITS: SessionLimits = { maxSteps: MAX_WORKFLOW_STEPS, opTimeoutMs: 30_000, historyMax: 200 };
+
+export class ComputerError extends Error {
+  constructor(readonly code: string, message?: string) {
+    super(message ?? code);
+  }
+}
+
+const SELECTION_BREAKERS = /window_gone|identity_changed/;
 
 export class ComputerSession {
   status: ComputerStatus = "idle";
   readonly history: ActionRecord[] = [];
-  private controller = new AbortController();
+  error: string | null = null;
+  currentStep: string | null = null;
+  steps = 0;
+  target: WindowInfo | null = null;
+  lastShot: Capture | null = null;
+  /** Elements of the last inspection of the target: only these can be clicked or typed into. */
+  private elements = new Map<string, UiElement>();
+  private readonly controller = new AbortController();
   private queue: Promise<unknown> = Promise.resolve();
-  private stopped = false;
-  private steps = 0;
-  /** Screenshot retention: metadata only by default, bounded. */
-  readonly screenshots: Array<{ at: number; windowId?: string }> = [];
 
   constructor(
     private readonly adapter: DesktopAdapter,
-    private readonly approve: Approver,
-    private readonly verify?: Verifier,
+    private readonly onChange: () => void = () => {},
+    private readonly limits: SessionLimits = DEFAULT_LIMITS,
   ) {}
 
-  /** Global Stop: reject pending work, abort in-flight, block continuation. */
+  get isStopped(): boolean { return this.controller.signal.aborted; }
+  get signal(): AbortSignal { return this.controller.signal; }
+
+  /** Global Stop: abort in-flight work (the helper is killed) and refuse everything after. */
   stop(): void {
-    this.stopped = true;
-    this.status = "cancelled";
+    if (this.isStopped) return;
     this.controller.abort();
-    this.history.push({ action: "list_windows", at: Date.now(), outcome: "cancelled", detail: "global_stop" });
-  }
-  get isStopped(): boolean { return this.stopped; }
-
-  private record(action: ComputerAction, outcome: ActionRecord["outcome"], detail?: string): void {
-    this.history.push({ action: action.kind, at: Date.now(), outcome, detail });
+    this.status = "cancelled";
+    this.currentStep = null;
+    this.record("stop", "cancelled", "global_stop");
   }
 
-  /** Actions are serialized; concurrent workflows cannot interleave input. */
-  run<T>(action: ComputerAction, ctx: { window?: WindowInfo; element?: UiElement } = {}): Promise<T> {
-    const task = this.queue.then(() => this.execute(action, ctx) as Promise<T>);
+  /** A new task on the same desktop session: new step budget, target kept. */
+  beginTask(): void {
+    this.steps = 0;
+    this.status = "idle";
+    this.error = null;
+  }
+
+  /** The owning task ended: a session that did not fail or get stopped is completed. */
+  finish(): void {
+    if (this.status !== "failed" && this.status !== "cancelled") this.status = "completed";
+    this.currentStep = null;
+    this.onChange();
+  }
+
+  /** Bind the session to a window the user (or an approved agent request) authorised. */
+  setTarget(win: WindowInfo, by: "user" | "agent"): void {
+    if (this.isStopped) throw new ComputerError("cancelled", "Computer session stopped.");
+    const hit = checkProtected({ kind: "focus", windowId: win.id }, win);
+    if (hit) {
+      this.record("select_window", "blocked", `protected:${hit}`);
+      throw new ComputerError("protected", `Protected interface (${hit}): KingAgent will not control this window.`);
+    }
+    this.target = win;
+    this.elements.clear();
+    this.lastShot = null;
+    this.error = null;
+    this.record("select_window", "approved", `${by}:${win.title}`);
+  }
+
+  private record(action: ActionRecord["action"], outcome: ActionRecord["outcome"], detail?: string): void {
+    this.history.push({ action, at: Date.now(), outcome, detail });
+    if (this.history.length > this.limits.historyMax) this.history.shift();
+    this.onChange();
+  }
+
+  private fail(action: ComputerAction["kind"], outcome: ActionRecord["outcome"], code: string, message: string): never {
+    this.record(action, outcome, code);
+    if (outcome !== "cancelled") { this.status = "failed"; this.error = message; }
+    this.currentStep = null;
+    this.onChange();
+    throw new ComputerError(code, message);
+  }
+
+  /** Actions are serialized; concurrent callers wait their turn. */
+  run<T>(action: ComputerAction, opts: RunOptions): Promise<T> {
+    const task = this.queue.then(() => this.execute(action, opts) as Promise<T>);
     this.queue = task.catch(() => undefined);
     return task;
   }
 
-  private async execute(action: ComputerAction, ctx: { window?: WindowInfo; element?: UiElement }): Promise<unknown> {
-    if (this.stopped) { this.record(action, "cancelled"); throw new Error("Computer session stopped."); }
-    if (++this.steps > MAX_WORKFLOW_STEPS) { this.status = "paused"; throw new Error("Workflow step limit reached."); }
+  private ensureLive(action: ComputerAction["kind"]): void {
+    if (this.isStopped) this.fail(action, "cancelled", "cancelled", "Computer session stopped.");
+  }
+
+  private async execute(action: ComputerAction, opts: RunOptions): Promise<unknown> {
+    const k = action.kind;
+    this.ensureLive(k);
+    if (opts.signal?.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
+    if (opts.user !== true) {
+      if (this.steps >= this.limits.maxSteps) this.fail(k, "blocked", "step_limit", `Workflow step limit (${this.limits.maxSteps}) reached; start a new task.`);
+      this.steps++;
+    }
     const invalid = validateAction(action);
-    if (invalid) { this.record(action, "blocked", invalid); throw new Error(`Action rejected: ${invalid}`); }
-    const protectedHit = checkProtected(action, ctx.window, ctx.element);
-    if (protectedHit) {
-      this.status = "paused";
-      this.record(action, "blocked", `protected:${protectedHit}`);
-      throw new Error(`Protected interface (${protectedHit}): the user must handle this step directly.`);
-    }
-    if (approvalRequired(action)) {
-      this.status = "waiting_approval";
-      const ok = await this.approve(action);
-      if (this.stopped) { this.record(action, "cancelled"); throw new Error("Computer session stopped."); }
-      if (!ok) { this.status = "paused"; this.record(action, "rejected"); throw new Error("Action not approved."); }
-      this.record(action, "approved");
-    }
-    this.status = "executing";
-    const signal = this.controller.signal;
-    let result: unknown;
-    try {
-      switch (action.kind) {
-        case "list_windows": result = await this.adapter.listWindows(signal); break;
-        case "inspect_window": {
-          const wins = await this.adapter.listWindows(signal);
-          result = wins.find((w) => w.id === action.windowId);
-          if (!result) throw new Error("Window disappeared.");
-          break;
-        }
-        case "capture_screen": {
-          const shot = await this.adapter.capture(action.windowId, signal);
-          this.screenshots.push({ at: shot.meta.capturedAt, windowId: shot.meta.windowId });
-          if (this.screenshots.length > 5) this.screenshots.shift();
-          result = shot.meta; // image stays in main; renderer gets it via IPC only on request
-          break;
-        }
-        case "inspect_ui": result = await this.adapter.inspectUi(action.windowId, signal); break;
-        case "click": await this.adapter.click(action.windowId, action.elementId, signal); break;
-        case "type": await this.adapter.type(action.windowId, action.elementId, action.text, signal); break;
-        case "keyboard_shortcut": await this.adapter.shortcut(action.windowId, action.keys, signal); break;
-        case "scroll": await this.adapter.scroll(action.windowId, action.deltaY, signal); break;
+    if (invalid) this.fail(k, "blocked", invalid, `Action rejected: ${invalid}.`);
+
+    // A fresh timeout per phase: the time the user takes to approve never counts against it.
+    const phase = () => AbortSignal.any([this.controller.signal, AbortSignal.timeout(this.limits.opTimeoutMs), ...(opts.signal ? [opts.signal] : [])]);
+    let signal = phase();
+    this.status = "running";
+    this.error = null;
+    this.currentStep = k;
+    this.onChange();
+
+    let element: UiElement | undefined;
+    if (k !== "list_windows") {
+      const target = this.target;
+      if (!target) this.fail(k, "blocked", "no_target", "No target window is selected.");
+      if ("windowId" in action && action.windowId !== target.id) this.fail(k, "blocked", "target_mismatch", "The action is not for the authorised target window.");
+      // Identity and protected check against the live window, not a remembered title.
+      const live = await this.guard(k, () => this.adapter.check(target, signal), signal);
+      target.title = live.title || target.title;
+      target.isActive = live.isActive;
+      if (k === "click" || k === "type") {
+        element = this.elements.get(action.elementId);
+        if (!element) this.fail(k, "blocked", "unknown_element", "Unknown element: inspect the window first and use an id from that list.");
       }
-    } catch (err) {
-      this.status = this.stopped ? "cancelled" : "failed";
-      this.record(action, this.stopped ? "cancelled" : "failed", err instanceof Error ? err.message : String(err));
-      throw err;
+      const hit = checkProtected(action, target, element);
+      if (hit) this.fail(k, "blocked", `protected:${hit}`, `Protected interface (${hit}): the user must handle this step directly.`);
+      this.currentStep = element ? `${k} — ${element.name || element.role}` : k;
     }
-    this.record(action, "executed");
-    if (this.verify) {
-      this.status = "verifying";
-      const ok = await this.verify(action, result);
-      this.record(action, ok ? "verified" : "failed", ok ? undefined : "verification_failed");
-      if (!ok) { this.status = "paused"; throw new Error("Post-action verification failed; paused instead of guessing."); }
+
+    this.status = "awaiting_approval";
+    this.onChange();
+    const decision = await opts.approve(action, this.target ?? undefined);
+    this.ensureLive(k);
+    if (opts.signal?.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
+    if (decision !== true) {
+      this.record(k, "rejected", decision);
+      this.status = "idle";
+      this.currentStep = null;
+      this.onChange();
+      throw new ComputerError("rejected", decision);
     }
-    this.status = "observing";
+    this.record(k, "approved");
+    this.status = "running";
+    this.onChange();
+    signal = phase();
+
+    const result = await this.guard(k, () => this.perform(action, signal), signal);
+    this.record(k, "executed");
+
+    if (CONSEQUENTIAL.has(k) && this.target) {
+      const target = this.target;
+      await this.guard(k, () => this.adapter.check(target, signal), signal);
+      if (this.adapter.captureAvailable()) {
+        this.lastShot = await this.guard(k, () => this.adapter.capture(target, signal), signal).catch(() => this.lastShot);
+      }
+      this.record(k, "verified", "window_present");
+    }
+    this.status = "idle";
+    this.currentStep = null;
+    this.onChange();
     return result;
   }
-}
 
-/** Single-desktop lock: a second concurrent session is refused. */
-let active: ComputerSession | undefined;
-export function acquireComputerSession(session: ComputerSession): ComputerSession {
-  if (active && !active.isStopped && active.status !== "completed" && active.status !== "failed") {
-    throw new Error("Another computer session is already controlling the desktop.");
+  /** Runs one adapter call; maps Stop, timeout and broken window identity to clear outcomes. */
+  private async guard<T>(k: ComputerAction["kind"], fn: () => Promise<T>, signal: AbortSignal): Promise<T> {
+    let value: T;
+    try {
+      value = await fn();
+    } catch (e) {
+      if (this.isStopped) this.fail(k, "cancelled", "cancelled", "Computer session stopped.");
+      if (signal.aborted && signal.reason instanceof DOMException && signal.reason.name === "TimeoutError") {
+        this.fail(k, "failed", "timeout", `The desktop did not respond within ${this.limits.opTimeoutMs / 1000} s.`);
+      }
+      if (signal.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
+      const msg = e instanceof Error ? e.message : String(e);
+      if (SELECTION_BREAKERS.test(msg)) {
+        this.target = null; // the workflow's assumption broke: the user must select again
+        this.elements.clear();
+        this.fail(k, "failed", msg.includes("identity") ? "identity_changed" : "window_gone", "The target window closed or was replaced; the workflow stopped.");
+      }
+      this.fail(k, "failed", "action_failed", msg);
+    }
+    // A result that arrives after Stop must not change a cancelled session.
+    if (this.isStopped) this.fail(k, "cancelled", "cancelled", "Computer session stopped.");
+    return value;
   }
-  active = session;
-  return session;
-}
-export function releaseComputerSession(session: ComputerSession): void {
-  if (active === session) active = undefined;
+
+  private async perform(action: ComputerAction, signal: AbortSignal): Promise<unknown> {
+    const t = this.target!;
+    switch (action.kind) {
+      case "list_windows": return this.adapter.listWindows(signal);
+      case "inspect_window": return t;
+      case "capture_screen": return (this.lastShot = await this.adapter.capture(t, signal));
+      case "inspect_ui": {
+        const els = await this.adapter.inspectUi(t, signal);
+        this.elements = new Map(els.map((e) => [e.id, e]));
+        return els;
+      }
+      case "focus": return this.adapter.focus(t, signal);
+      case "wait": return this.wait(t, action.ms, signal);
+      case "click": return this.adapter.click(t, action.elementId, signal);
+      case "type": return this.adapter.type(t, action.elementId, action.text, signal);
+      case "keyboard_shortcut": return this.adapter.shortcut(t, action.keys, signal);
+      case "scroll": return this.adapter.scroll(t, action.deltaY, signal);
+    }
+  }
+
+  /** Waits, then confirms the window is still there (a UI state check after an action). */
+  private async wait(t: WindowInfo, ms: number, signal: AbortSignal): Promise<{ title: string; isActive: boolean }> {
+    await new Promise<void>((resolve, reject) => {
+      const timer = setTimeout(resolve, ms);
+      signal.addEventListener("abort", () => { clearTimeout(timer); reject(new Error("cancelled")); }, { once: true });
+    });
+    return this.adapter.check(t, signal);
+  }
 }

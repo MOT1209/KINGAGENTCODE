@@ -47,6 +47,18 @@ KINGAGENTCODE/
 - **Main** holds the open workspace root. Every path from the renderer or the model goes through `resolveInWorkspace`, which canonicalizes the deepest existing ancestor (resolving symlinks/junctions) and rejects anything outside the root. Writes into `.git/` are refused.
 - Navigation and new windows are blocked; only `https://` links open, in the system browser. All web permission requests (camera, notifications, …) are denied.
 
+## Computer Agent (Phase 5.1)
+
+Desktop control is part of the normal agent loop, not a separate engine:
+
+- **Tools** (`src/main/agent/builtins/computerTools.ts`, registered in `BUILTIN_TOOLS`): `computer_observe` (read: list/select window, screenshot + optional vision, inspect UI, wait) and `computer_act` (write, so not offered in Plan: focus, click, type, key, scroll). Standard orchestrator roles never get them; the `computer` role (task kind `computer-use`) gets only these two.
+- **Permission Gateway**: every action calls `h.gate()` → `decide({ kind: "computer" })` → `ApprovalBroker`. Screen capture and all input always ask (cannot be set to Allow); `computerUse: deny` refuses everything; Plan refuses input. Subagents are capped by `capPermissions`.
+- **Session** (`src/main/windows/session.ts`): serialized actions; binding to one authorised target window; live identity (HWND + PID) and protected-area check before approval; per-phase timeout; Stop/caller/timeout signals combined; results that arrive after Stop are dropped; consequential actions verified (window still present + fresh screenshot); step limit per task. States: idle, running, awaiting_approval, completed, failed, cancelled.
+- **Service** (`src/main/windows/service.ts`): one desktop lock per agent session (released when the task's `done` event arrives), Global Stop (aborts the session, kills the helper, cancels the owning task), snapshots for the UI (no image bytes).
+- **Windows adapter** (`src/main/windows/adapter.ts`, `uia.ts`): a fixed PowerShell script using .NET UI Automation (client-side providers registered) and a few `user32` calls, kept running and fed one JSON request per line; it re-validates window identity and refuses password elements itself. Pixels come from Electron `desktopCapturer` (`window:<HWND>:0`). Off Windows, `UnavailableDesktopAdapter` reports unavailable.
+- **Vision** (`src/main/windows/vision.ts`): one side request to the session's own provider (user's choice or the ModelRouter's route for a subagent) when it accepts images; JSON validated and clamped with zod; screen content wrapped as untrusted for the model.
+- **UI/IPC**: side panel *Computer* (`src/renderer/src/computer.tsx`) via `computer:*` IPC channels (sender-checked, window ids validated); approvals use the standard dialog.
+
 ## Agent loop
 
 `AgentManager.send()` (src/main/agent/manager.ts):

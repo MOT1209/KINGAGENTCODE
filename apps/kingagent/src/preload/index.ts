@@ -25,6 +25,7 @@ import type { RemoteInfo, RemotePairRequest, RemoteStatus, TerminalProfileId, Te
 import type { ConnectionResult, FreeLlmCatalogScope, FreeLlmCatalogView, FreeTiersResult, ModelTestResult } from "../shared/freellmapi";
 import type { CatalogView, ProviderTestResult } from "../shared/modelCatalog";
 import type { CustomCommand, SendPayload, SkillInfo } from "../shared/attachments";
+import type { ComputerSnapshot } from "../shared/computer";
 
 const invoke = <T>(channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args) as Promise<T>;
 
@@ -39,6 +40,7 @@ interface EventMap {
   "menu:command": [string];
   "update:status": [UpdateStatus];
   "agents:changed": [];
+  "computer:changed": [ComputerSnapshot];
   "remote:changed": [];
   "remote:pairRequest": [RemotePairRequest];
 }
@@ -149,6 +151,15 @@ const api = {
     registrySearch: (query: string, cursor?: string) => invoke<RegistrySearchResult>("mcp:registrySearch", query, cursor),
     callTool: (serverId: string, tool: string, args: Record<string, unknown>) =>
       invoke<{ text: string; isError: boolean }>("mcp:callTool", serverId, tool, args),
+  },
+  computer: {
+    state: () => invoke<ComputerSnapshot>("computer:state"),
+    refresh: () => invoke<ComputerSnapshot>("computer:refresh"),
+    selectTarget: (windowId: string) => invoke<ComputerSnapshot>("computer:selectTarget", windowId),
+    capture: () => invoke<string | null>("computer:capture"),
+    screenshot: () => invoke<string | null>("computer:screenshot"),
+    stop: () => invoke<ComputerSnapshot>("computer:stop"),
+    reset: () => invoke<ComputerSnapshot>("computer:reset"),
   },
   logs: {
     recent: () => invoke<ToolLogEntry[]>("logs:recent"),

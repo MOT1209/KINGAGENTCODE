@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { defineConfig, type Plugin } from "vitest/config";
 
 /**
@@ -19,7 +20,7 @@ function nodeWorkerInProcess(): Plugin {
     load(id) {
       if (!id.startsWith(PREFIX)) return null;
       const target = JSON.stringify(id.slice(PREFIX.length));
-      const support = JSON.stringify(new URL("./tests/support/inProcessWorker.ts", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1"));
+      const support = JSON.stringify(fileURLToPath(new URL("./tests/support/inProcessWorker.ts", import.meta.url)).replace(/\\/g, "/"));
       return `import { handle } from ${target};\nimport { inProcessWorkerFactory } from ${support};\nexport default inProcessWorkerFactory(handle);\n`;
     },
   };

@@ -38,6 +38,7 @@ import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./work
 import { AttachmentError, findProjectFiles, listCustomCommands, listSkills, loadConversations, loadSkills, readMentionedFiles, validatePayload } from "./attachments";
 import { composeMessage, type MentionedFile, type SendPayload, type TranscriptAttachment } from "../shared/attachments";
 import { tm } from "./i18n";
+import type { ComputerService } from "./windows/service";
 
 export interface IpcDeps {
   window: () => BrowserWindow | null;
@@ -46,6 +47,8 @@ export interface IpcDeps {
   updates: UpdateController;
   /** Multi-agent orchestrator (dashboard queries and controls); undefined until it is created. */
   orchestrator: () => Orchestrator | undefined;
+  /** Computer Agent (desktop control); absent in tests that do not need it. */
+  computer?: ComputerService;
   settings: SettingsStore;
   sessions: SessionStore;
   agent: AgentManager;
@@ -73,6 +76,12 @@ export function optStr(v: unknown, name: string, max = 4096): string | undefined
 export function int(v: unknown, name: string, min: number, max: number): number {
   if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${name}.`);
   return v;
+}
+/** A window handle as the Computer Workspace sends it: decimal digits only. */
+export function windowId(v: unknown): string {
+  const s = str(v, "window id", 12);
+  if (!/^\d{1,12}$/.test(s)) throw new Error("Invalid window id.");
+  return s;
 }
 export function obj(v: unknown, name: string): Record<string, unknown> {
   if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(`Invalid ${name}.`);
@@ -460,6 +469,31 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
   });
 
   handle("logs:recent", () => d.log.recent());
+
+  // Computer Workspace: the user's own actions. The renderer never gets OS access, only these.
+  const computer = () => {
+    if (!d.computer) throw new Error("Computer control is not available.");
+    return d.computer;
+  };
+  handle("computer:state", () => computer().snapshot());
+  handle("computer:refresh", async () => {
+    await computer().refreshWindows();
+    return computer().snapshot();
+  });
+  handle("computer:selectTarget", (id: unknown) => {
+    computer().selectTarget(windowId(id));
+    return computer().snapshot();
+  });
+  handle("computer:capture", () => computer().captureTarget());
+  handle("computer:screenshot", () => computer().screenshotDataUrl());
+  handle("computer:stop", () => {
+    computer().stop();
+    return computer().snapshot();
+  });
+  handle("computer:reset", () => {
+    computer().reset();
+    return computer().snapshot();
+  });
 
   handle("terminal:profiles", (refresh: unknown) => d.terminals.profiles(refresh === true).map((p) => ({ id: p.id, file: p.file })));
   handle("terminal:create", (cols: unknown, rows: unknown, profile: unknown) =>

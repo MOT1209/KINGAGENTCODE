@@ -201,3 +201,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Floods | 60 calls per 10 s per connection, 20 MB message cap, 10 s to say hello. |
 | The phone page is served with the app | Only `remote.html`, its manifest, icons and hashed assets are served (no directory listing, no path traversal); strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. |
 | Accountability | Every call, pairing and refusal is appended to `logs/remote-audit.jsonl` (device, address, method; no message text). |
+
+## 19. Computer Agent (Phase 5.1)
+
+Full review: [reports/PHASE_5_1_SECURITY_REVIEW.md](../reports/PHASE_5_1_SECURITY_REVIEW.md). In short: desktop actions go through the same `decide()` gate as every tool; screenshots and all input always ask; the target window is authorised once and re-validated by handle and process id before every step; password fields, sign-in, payment, security, credential-store and UAC windows are refused before any dialog (and password elements again inside the helper); the helper is a fixed script fed JSON (no model-supplied code); keys are allowlisted; Stop aborts and kills the helper and cancels the owning task; screen text reaches the model only inside an untrusted-content wrapper.

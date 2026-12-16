@@ -1227,6 +1227,10 @@ export const en = {
   "computer.title": "Computer",
   "computer.status": "Status",
   "computer.stop": "Stop",
+  "computer.instant": "Instant command",
+  "computer.instantPlaceholder": "scroll down 2, page down, next tab, find, press ctrl+f …",
+  "computer.instantRun": "Run",
+  "computer.stopShortcut": "Stop computer control (Ctrl+Alt+Esc works from any app)",
   "computer.pendingApproval": "Waiting for your approval in the dialog",
   "computer.status.idle": "Idle",
   "computer.status.running": "Running",
@@ -1264,5 +1268,6 @@ export const en = {
   "perm.computerUse.hint": "Lets the Computer Agent see and control windows. Screenshots and every click, key or text always ask; 'Never' turns it off.",
   "approval.kind.computer": "Desktop action",
   "main.policy.computerAsk": "Desktop actions and screenshots always need your approval.",
+  "main.policy.computerLowRisk": "Low-risk desktop input (scrolling, moving focus, one line into a named field). Allowed because you allowed computer use; sending, deleting, paying and confirming still ask.",
   "main.policy.planNoComputer": "Plan mode is read-only: the Computer Agent cannot click, type or press keys until the plan is approved.",
 } as const;

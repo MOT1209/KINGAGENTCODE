@@ -1229,6 +1229,10 @@ export const ar: Record<keyof typeof en, string> = {
   "computer.title": "الحاسوب",
   "computer.status": "الحالة",
   "computer.stop": "إيقاف",
+  "computer.instant": "أمر فوري",
+  "computer.instantPlaceholder": "مرر لتحت 2، صفحة لتحت، التبويب التالي، بحث، اضغط ctrl+f …",
+  "computer.instantRun": "تنفيذ",
+  "computer.stopShortcut": "إيقاف التحكم بالحاسوب (Ctrl+Alt+Esc يعمل من أي برنامج)",
   "computer.pendingApproval": "بانتظار موافقتك في نافذة الحوار",
   "computer.status.idle": "خامل",
   "computer.status.running": "قيد التنفيذ",
@@ -1266,5 +1270,6 @@ export const ar: Record<keyof typeof en, string> = {
   "perm.computerUse.hint": "يسمح لوكيل الحاسوب برؤية النوافذ والتحكم بها. لقطات الشاشة وكل نقرة أو مفتاح أو نص تطلب الموافقة دائمًا؛ «أبدًا» يعطّله.",
   "approval.kind.computer": "إجراء على سطح المكتب",
   "main.policy.computerAsk": "إجراءات سطح المكتب ولقطات الشاشة تحتاج دائمًا إلى موافقتك.",
+  "main.policy.computerLowRisk": "إدخال منخفض الخطورة على سطح المكتب (تمرير، نقل التركيز، سطر واحد في حقل مسمّى). مسموح لأنك سمحت بالتحكم بالحاسوب؛ الإرسال والحذف والدفع والتأكيد ما زالت تطلب موافقتك.",
   "main.policy.planNoComputer": "وضع التخطيط للقراءة فقط: لا يستطيع وكيل الحاسوب النقر أو الكتابة أو ضغط المفاتيح قبل اعتماد الخطة.",
 };

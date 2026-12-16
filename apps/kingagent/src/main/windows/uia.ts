@@ -51,9 +51,18 @@ $AE = [System.Windows.Automation.AutomationElement]
   function Find-El($win) {
     if (-not $req.elementId) { Fail 'element_required' }
     foreach ($el in $win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
-      if ((Get-Rid $el) -eq $req.elementId) { return $el }
+      if ((Get-Rid $el) -eq $req.elementId) { Assert-Same $el; return $el }
     }
     Fail 'element_gone'
+  }
+  # Phase 5.3: the element must still be what the inspection (and the approval) described.
+  function Assert-Same($el) {
+    if ($req.expectRole -and ($el.Current.ControlType.ProgrammaticName.Replace('ControlType.', '').ToLower() -cne [string]$req.expectRole)) { Fail 'element_changed' }
+    if ($null -ne $req.expectName) {
+      $n = [string]$el.Current.Name; if ($n.Length -gt 200) { $n = $n.Substring(0, 200) }
+      $n = ($n -replace '[‎‏‪-‮⁦-⁩]', '').Trim()
+      if ($n -cne [string]$req.expectName) { Fail 'element_changed' }
+    }
   }
   function Focus-Win {
     $h = [IntPtr][long]$req.hwnd
@@ -152,6 +161,9 @@ export interface UiaRequest {
   hwnd?: number;
   pid?: number;
   elementId?: string;
+  /** click/type: refuse with element_changed when the element no longer has this name/role. */
+  expectName?: string;
+  expectRole?: string;
   text?: string;
   keys?: string;
   deltaY?: number;

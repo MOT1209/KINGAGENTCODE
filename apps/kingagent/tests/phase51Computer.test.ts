@@ -140,7 +140,7 @@ describe("Phase 5.1 Permission Gateway", () => {
     await selectAndInspect(c);
     await call(c, "computer_act", { action: "type", element_id: "e2", text: "key sk-ant-abcdefghijklmnopqrstu" });
     expect(asked.at(-1)!.detail).not.toContain("sk-ant-abcdefghijklmnopqrstu");
-    expect(adapter.type).toHaveBeenCalledWith(expect.anything(), "e2", "key sk-ant-abcdefghijklmnopqrstu", expect.anything());
+    expect(adapter.type).toHaveBeenCalledWith(expect.anything(), "e2", "key sk-ant-abcdefghijklmnopqrstu", expect.anything(), expect.objectContaining({ name: "Body", role: "edit" }));
   });
   it("password fields and protected windows are blocked before any dialog", async () => {
     const { c, asked } = ctx();

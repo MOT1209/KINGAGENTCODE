@@ -486,6 +486,10 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
   });
   handle("computer:capture", () => computer().captureTarget());
   handle("computer:screenshot", () => computer().screenshotDataUrl());
+  handle("computer:instant", async (text: unknown) => {
+    await computer().runInstant(str(text, "instant command", 100));
+    return computer().snapshot();
+  });
   handle("computer:stop", () => {
     computer().stop();
     return computer().snapshot();

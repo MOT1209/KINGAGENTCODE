@@ -158,6 +158,8 @@ const api = {
     selectTarget: (windowId: string) => invoke<ComputerSnapshot>("computer:selectTarget", windowId),
     capture: () => invoke<string | null>("computer:capture"),
     screenshot: () => invoke<string | null>("computer:screenshot"),
+    /** Phase 5.3: an instant command on the selected window ("scroll down", "مرر لتحت"). */
+    instant: (text: string) => invoke<ComputerSnapshot>("computer:instant", text),
     stop: () => invoke<ComputerSnapshot>("computer:stop"),
     reset: () => invoke<ComputerSnapshot>("computer:reset"),
   },

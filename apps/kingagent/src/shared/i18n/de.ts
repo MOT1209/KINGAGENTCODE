@@ -1231,6 +1231,10 @@ export const de: Record<keyof typeof en, string> = {
   "computer.title": "Computer",
   "computer.status": "Status",
   "computer.stop": "Stopp",
+  "computer.instant": "Sofortbefehl",
+  "computer.instantPlaceholder": "runter 2, seite runter, nächster tab, suchen, drücke ctrl+f …",
+  "computer.instantRun": "Ausführen",
+  "computer.stopShortcut": "Computersteuerung stoppen (Strg+Alt+Esc funktioniert in jeder App)",
   "computer.pendingApproval": "Wartet auf Ihre Freigabe im Dialog",
   "computer.status.idle": "Bereit",
   "computer.status.running": "Läuft",
@@ -1268,5 +1272,6 @@ export const de: Record<keyof typeof en, string> = {
   "perm.computerUse.hint": "Erlaubt dem Computer-Agenten, Fenster zu sehen und zu steuern. Bildschirmfotos und jeder Klick, jede Taste und jeder Text fragen immer; „Nie“ schaltet es ab.",
   "approval.kind.computer": "Desktop-Aktion",
   "main.policy.computerAsk": "Desktop-Aktionen und Bildschirmfotos brauchen immer Ihre Freigabe.",
+  "main.policy.computerLowRisk": "Risikoarme Desktop-Eingabe (Scrollen, Fokus wechseln, eine Zeile in ein benanntes Feld). Erlaubt, weil Sie die Computersteuerung erlaubt haben; Senden, Löschen, Bezahlen und Bestätigen fragen weiterhin.",
   "main.policy.planNoComputer": "Der Plan-Modus ist schreibgeschützt: Der Computer-Agent darf erst nach Freigabe des Plans klicken, tippen oder Tasten drücken.",
 };

@@ -2,6 +2,9 @@
 export type ComputerStatus = "idle" | "running" | "awaiting_approval" | "completed" | "failed" | "cancelled";
 export const COMPUTER_STATUSES: readonly ComputerStatus[] = ["idle", "running", "awaiting_approval", "completed", "failed", "cancelled"];
 
+/** Electron accelerator for Global Stop from any app (Phase 5.3). */
+export const STOP_SHORTCUT = "Control+Alt+Escape";
+
 export interface Rect { x: number; y: number; w: number; h: number; }
 /** `id` is the window handle (decimal); `pid` binds the identity (a reused handle has another process). */
 export interface WindowInfo { id: string; title: string; appName?: string; pid?: number; isActive?: boolean; rect?: Rect | null; }
@@ -24,6 +27,8 @@ export interface ActionRecord {
   at: number;
   outcome: "approved" | "rejected" | "executed" | "verified" | "blocked" | "cancelled" | "failed";
   detail?: string;
+  /** Phase 5.3 timing: approval wait (approved), action (executed) or verification (verified), in ms. */
+  ms?: number;
 }
 export interface ScreenshotMeta { width: number; height: number; capturedAt: number; windowId?: string; }
 

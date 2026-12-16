@@ -60,6 +60,10 @@ describe.skipIf(!live)("Phase 5.1 live Windows UI Automation", () => {
     const els = await adapter.inspectUi(target, signal());
     const pw = els.find((e) => e.isPassword)!;
     await expect(adapter.type(target, pw.id, "x", signal())).rejects.toThrow(/password_field/);
+    // Phase 5.3: the helper refuses an element that no longer matches the inspection.
+    const btn = els.find((e) => e.name === "Mark done")!;
+    await expect(adapter.click(target, btn.id, signal(), { name: "Something else", role: "button" })).rejects.toThrow(/element_changed/);
+    await expect(adapter.click(target, btn.id, signal(), { name: "Mark done", role: "edit" })).rejects.toThrow(/element_changed/);
     await expect(adapter.check({ ...target, pid: 1 }, signal())).rejects.toThrow(/identity_changed/);
     await expect(runUia({ op: "keys", hwnd: Number(target.id), pid: target.pid, keys: "%{F4}" }, signal())).rejects.toThrow(/keys_not_allowed/);
   }, 60_000);

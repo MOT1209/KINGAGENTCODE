@@ -20,6 +20,8 @@ export function ComputerWorkspaceView(props: {
   onCapture?: () => void;
   onStop?: () => void;
   onReset?: () => void;
+  /** Phase 5.3: an instant command on the selected window. */
+  onInstant?: (text: string) => void;
 }) {
   const { t, time } = useT();
   const k = (key: string, vars?: Record<string, string | number>) => t(key as MessageKey, vars);
@@ -34,7 +36,7 @@ export function ComputerWorkspaceView(props: {
         {k("computer.title")}
         <span className="spacer" />
         {canStop ? (
-          <button className="btn danger sm computer-stop" onClick={props.onStop} data-ui="computer-stop">
+          <button className="btn danger sm computer-stop" onClick={props.onStop} data-ui="computer-stop" title={k("computer.stopShortcut")}>
             {k("computer.stop")}
           </button>
         ) : null}
@@ -85,6 +87,30 @@ export function ComputerWorkspaceView(props: {
         ) : (
           <div className="empty fs-sm">{k("computer.noTarget")}</div>
         )}
+
+        {snap.target && !stopped ? (
+          <form
+            className="row computer-instant"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const input = e.currentTarget.elements.namedItem("instant") as HTMLInputElement;
+              const text = input.value.trim();
+              if (text) { props.onInstant?.(text); input.value = ""; }
+            }}
+          >
+            <input
+              name="instant"
+              className="grow"
+              dir="auto"
+              maxLength={100}
+              placeholder={k("computer.instantPlaceholder")}
+              aria-label={k("computer.instant")}
+              disabled={props.busy || canStop}
+              data-ui="computer-instant"
+            />
+            <button className="btn ghost sm" type="submit" disabled={props.busy || canStop}>{k("computer.instantRun")}</button>
+          </form>
+        ) : null}
 
         <div className="panel-head-sub">{k("computer.screenshot")}</div>
         {props.screenshot && snap.screenshot ? (
@@ -149,6 +175,7 @@ export function ComputerWorkspaceView(props: {
           {[...snap.history].reverse().map((h, i) => (
             <li key={i}>
               <span className="mono">{time(new Date(h.at).toISOString())}</span> {h.action} — {h.outcome}
+              {h.ms !== undefined ? <span className="faint mono"> · {h.ms} ms</span> : null}
               {h.detail ? <span className="faint" dir="auto"> ({h.detail})</span> : null}
             </li>
           ))}
@@ -210,6 +237,7 @@ export function ComputerWorkspacePanel() {
       // Stop is never blocked by a busy UI.
       onStop={() => void king.computer.stop().then(setSnap, (e) => setUiError(errorText(e)))}
       onReset={() => void act(() => king.computer.reset().then(setSnap))}
+      onInstant={(text) => void act(() => king.computer.instant(text).then(setSnap))}
     />
   );
 }

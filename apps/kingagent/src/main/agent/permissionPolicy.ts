@@ -41,7 +41,7 @@ export type Operation =
     }
   | { kind: "mcp"; tool: string; permission: PermissionMode }
   /** A desktop action of the Computer Agent (windows/policy.ts says which ones change the desktop). */
-  | { kind: "computer"; action: string; consequential: boolean };
+  | { kind: "computer"; action: string; consequential: boolean; /** windows/policy.ts lowRiskInput: cannot send, delete, pay or sign in. */ lowRisk?: boolean };
 
 export interface PolicyDecision {
   action: PolicyAction;
@@ -345,6 +345,10 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
         return d("deny", "high", "computer:plan", "Plan mode is read-only: the Computer Agent cannot click, type or press keys until the plan is approved.", "main.policy.planNoComputer");
       }
       if (!approvalRequired({ kind: op.action as "list_windows" })) return fromSetting(setting, "low", "computer", "Computer use");
+      // Only the user's explicit "allow" lifts the prompt, and only for input that cannot send, delete, pay or sign in.
+      if (setting === "allow" && op.consequential && op.lowRisk === true) {
+        return d("allow", "low", `computer:${op.action}:low-risk`, "Low-risk desktop input, allowed by the permission settings.", "main.policy.computerLowRisk");
+      }
       // Screenshots leave the window's content with the model; input changes the desktop. Always ask.
       return d("ask", op.consequential ? "high" : "medium", `computer:${op.action}`, "Desktop actions and screenshots always need the user's approval.", "main.policy.computerAsk");
     }

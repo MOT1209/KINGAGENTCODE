@@ -16,6 +16,9 @@ Source: review of https://github.com/walidboulanouar/freefall (MIT). Ideas are p
 | 7 | **Native UIA helper** (C#/Rust, COM with cache requests) instead of one PowerShell process per call. Freefall's `clients/windows/src/uia.rs` is the reference. | `windows/adapter.ts` | later; lower value than expected: the helper is already one long-lived process, compiled once |
 | 8 | **Guide mode** (point/highlight on an overlay, never act), **local Whisper voice input** (loopback only, Arabic), **per-app notes**. | renderer + main | later |
 
+## Delivery
+Items 1–6 merged in PR #59 (`7ff098c`) and released in **0.3.5** (2026-12-16) together with the dependency fixes of PR #60. Items 7–8 are deferred: 7 needs timing data first (item 6 now records it); 8 are separate product decisions.
+
 ## Rules kept from Phase 5.2
 Protected areas, password fields, target binding, approval TTL, Plan-mode refusal and Stop races are unchanged.
 Low risk never overrides a protected match, and it applies only when the user chose `allow`.

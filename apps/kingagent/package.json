@@ -29,7 +29,7 @@
     "fflate": "0.8.4",
     "pdfjs-dist": "6.5.438",
     "qrcode-generator": "2.0.4",
-    "rea-agents": "7.0.0",
+    "rea-agents": "7.1.0",
     "ws": "8.23.2",
     "zod": "^4.1.0"
   },
@@ -57,5 +57,9 @@
   },
   "allowScripts": {
     "frida@17.23.2": true
+  },
+  "overrides": {
+    "semver@>=7.0.0 <7.8.6": "7.8.6",
+    "tar": "^8.1.9"
   }
 }

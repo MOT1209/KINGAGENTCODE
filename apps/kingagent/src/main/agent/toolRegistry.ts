@@ -11,6 +11,7 @@ import type { z } from "zod";
 import type { ApprovalRequest, PermissionRecord } from "../../shared/types";
 import type { Operation } from "./permissionPolicy";
 import type { ToolSpec } from "./providers/types";
+import type { Capability } from "../core/capabilities";
 import type { ToolContext, ToolOutcome } from "./tools";
 
 export type GateResult = ({ ok: true } | { ok: false; reason: string }) & { approved: boolean | null; permission: PermissionRecord };
@@ -36,6 +37,8 @@ export interface ToolHelpers {
  */
 export type ToolAccess = "read" | "write";
 
+export type ToolCapabilityMeta = Partial<Pick<Capability, "domain" | "riskLevel" | "requiredPermissions" | "approvalPolicy" | "supportedPlatforms">>;
+
 export interface BuiltinTool {
   readonly spec: ToolSpec;
   readonly planSpec?: ToolSpec;
@@ -43,6 +46,8 @@ export interface BuiltinTool {
   readonly schema: z.ZodType;
   /** Operation used to refuse a write tool in Plan mode before anything is resolved. */
   planRefusal?(input: Record<string, unknown>): Operation;
+  /** Capability metadata when the read/write default (coding, file permissions) would misdescribe it. */
+  readonly capability?: ToolCapabilityMeta;
   run(input: unknown, ctx: ToolContext, h: ToolHelpers): Promise<ToolOutcome>;
 }
 
@@ -53,6 +58,7 @@ export function defineTool<S extends z.ZodType>(t: {
   access: ToolAccess;
   schema: S;
   planRefusal?(input: z.infer<S>): Operation;
+  capability?: ToolCapabilityMeta;
   run(input: z.infer<S>, ctx: ToolContext, h: ToolHelpers): Promise<ToolOutcome>;
 }): BuiltinTool {
   return {
@@ -60,6 +66,7 @@ export function defineTool<S extends z.ZodType>(t: {
     ...(t.planSpec ? { planSpec: t.planSpec } : {}),
     access: t.access,
     schema: t.schema,
+    ...(t.capability ? { capability: t.capability } : {}),
     ...(t.planRefusal ? { planRefusal: (input: Record<string, unknown>) => t.planRefusal!(input as z.infer<S>) } : {}),
     run: (input, ctx, h) => t.run(input as z.infer<S>, ctx, h),
   };

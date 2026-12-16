@@ -13,7 +13,7 @@ import { CONSEQUENTIAL, MAX_TYPE_LENGTH, MAX_WAIT_MS } from "../../windows/polic
 import { getComputerService } from "../../windows/service";
 import { ComputerError, type Approver, type ComputerSession } from "../../windows/session";
 import { redactSecrets } from "../permissionPolicy";
-import { defineTool, type BuiltinTool, type ToolHelpers } from "../toolRegistry";
+import { defineTool, type BuiltinTool, type ToolCapabilityMeta, type ToolHelpers } from "../toolRegistry";
 import type { ToolContext, ToolOutcome } from "../tools";
 
 export const COMPUTER_TOOL_NAMES = ["computer_observe", "computer_act"] as const;
@@ -49,12 +49,16 @@ function sessionFor(ctx: ToolContext, h: ToolHelpers): ComputerSession | ToolOut
 }
 
 function outcomeOf(e: unknown, h: ToolHelpers): ToolOutcome {
-  if (e instanceof ComputerError && /^(rejected|busy|cancelled|protected)/.test(e.code)) return h.deny(e.message);
+  if (e instanceof ComputerError && /^(rejected|busy|cancelled|protected|approval_expired|target_changed)/.test(e.code)) return h.deny(e.message);
   return h.fail(e instanceof Error ? e.message : String(e));
 }
 
+// Metadata for the shared CapabilityRegistry: screenshots leave the window's content with the model.
+const OBSERVE_CAPABILITY: ToolCapabilityMeta = { domain: "computer_use", riskLevel: "high", requiredPermissions: ["computerUse"], approvalPolicy: "ask", supportedPlatforms: ["win32"] };
+
 const observe = defineTool({
   access: "read",
+  capability: OBSERVE_CAPABILITY,
   schema: z.object({
     action: z.enum(["list_windows", "select_window", "screenshot", "inspect_ui", "wait"]),
     window_id: z.string().regex(/^\d{1,12}$/).optional(),
@@ -112,16 +116,25 @@ const observe = defineTool({
       }
       // screenshot
       const shot = await s.run<{ meta: { width: number; height: number }; pngBase64: string }>({ kind: "capture_screen", windowId: t.id }, opts);
-      svc.setObservation(null);
+      svc.setVision("not_requested");
       let text = `Screenshot captured (${shot.meta.width}×${shot.meta.height}) of ${winLabel(t)}; it is shown to the user in the Computer panel.`;
       if (input.analyze) {
-        if (!ctx.vision) return h.ok(`${text}\nVision is unavailable in this session.`);
+        if (!ctx.vision) {
+          svc.setVision("unavailable", "vision_unavailable: no vision for this session.");
+          return h.ok(`${text}\nVision is unavailable in this session.`);
+        }
+        svc.setVision("running");
+        // A result for a stopped session or an older screenshot is dropped, never shown.
+        const current = () => svc.current === s && !s.isStopped && s.lastShot === shot;
         try {
           const obs = await ctx.vision(shot.pngBase64, ctx.signal);
-          svc.setObservation(obs);
+          if (!current()) return h.deny("Computer session stopped or the screenshot changed; the vision result was dropped.");
+          svc.setVision("completed", obs);
           text += `\nVision observations (confidence ${Math.round(obs.confidence * 100)}%):\n${untrusted(JSON.stringify(obs, null, 1))}`;
         } catch (e) {
-          text += `\nVision failed: ${(e as Error).message}`;
+          const msg = (e as Error).message;
+          if (current()) svc.setVision(/^vision_unavailable/.test(msg) ? "unavailable" : "failed", msg);
+          text += `\nVision failed (no observations were produced): ${msg}`;
         }
       }
       return h.ok(text);
@@ -135,6 +148,7 @@ const ALLOWED_KEYS = "ctrl+c, ctrl+v, ctrl+x, ctrl+z, ctrl+y, ctrl+a, ctrl+s, ct
 
 const act = defineTool({
   access: "write",
+  capability: { ...OBSERVE_CAPABILITY, approvalPolicy: "always_ask" },
   schema: z.object({
     action: z.enum(["focus", "click", "type", "key", "scroll"]),
     element_id: z.string().min(1).max(200).optional(),

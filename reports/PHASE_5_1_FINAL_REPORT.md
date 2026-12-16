@@ -15,7 +15,7 @@
 | G — Tests | Done | 52 Computer Agent/registry tests pass; ESLint and typecheck clean: `PHASE_5_1_TEST_RESULTS.md` |
 | H — Windows 11 validation | **Partially verified** | UIA layer 5/5 live; app end to end **NOT VERIFIED**: `PHASE_5_1_WINDOWS_VALIDATION.md` |
 | I — Documentation | Done | README, ARCHITECTURE, SECURITY_REVIEW §19, KNOWN_LIMITATIONS, capability matrix, Phase 5 report corrected |
-| J — Delivery | Branch + PR (not merged) | `feat/phase-5-1-computer-agent-completion` |
+| J — Delivery | PR #57 merged into `main` (merge `b538f44`) | `feat/phase-5-1-computer-agent-completion`. Merging did not complete the phase: the status above stays PARTIALLY COMPLETE; the open items are carried into Phase 5.2 (`PHASE_5_2_FINAL_REPORT.md`). |
 
 ## Remaining before Phase 5.1 can be called complete
 

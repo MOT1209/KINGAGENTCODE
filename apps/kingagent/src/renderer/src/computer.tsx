@@ -98,7 +98,11 @@ export function ComputerWorkspaceView(props: {
           <div className="empty fs-sm">{k("computer.noScreenshot")}</div>
         )}
 
-        {snap.observation ? (
+        <div className="fs-xs" role="status" data-ui="computer-vision">
+          {k("computer.vision")}: {k(`computer.vision.${snap.vision.state}`)}
+          {snap.vision.detail ? <span className="faint" dir="auto"> ({snap.vision.detail})</span> : null}
+        </div>
+        {snap.observation && snap.vision.state === "completed" ? (
           <>
             <div className="panel-head-sub">{k("computer.observations")}</div>
             <div className="faint fs-xs">{k("computer.untrusted")}</div>
@@ -154,6 +158,15 @@ export function ComputerWorkspaceView(props: {
   );
 }
 
+function ComputerLoading(props: { error: string | null }) {
+  const { t } = useT();
+  return (
+    <div className="sidepanel" aria-busy={!props.error}>
+      <div className="empty" role={props.error ? "alert" : "status"}>{props.error ?? t("common.loading")}</div>
+    </div>
+  );
+}
+
 /** Mounted in the side bar: loads the state, follows changes, performs the user's actions. */
 export function ComputerWorkspacePanel() {
   const [snap, setSnap] = useState<ComputerSnapshot | null>(null);
@@ -184,7 +197,7 @@ export function ComputerWorkspacePanel() {
     }
   }, []);
 
-  if (!snap) return <div className="sidepanel">{uiError ? <div className="empty">{uiError}</div> : null}</div>;
+  if (!snap) return <ComputerLoading error={uiError} />;
   return (
     <ComputerWorkspaceView
       snap={snap}

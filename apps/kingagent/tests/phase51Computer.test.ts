@@ -278,6 +278,7 @@ describe("Phase 5.1 Computer Workspace UI", async () => {
     status: "awaiting_approval", ownerSessionId: "A", target: { ...win }, windows: [win],
     history: [{ action: "click", at: 0, outcome: "approved" }], screenshot: { width: 10, height: 10, capturedAt: 0 },
     observation: { summary: "Editor", elements: [{ label: "Save", role: "button", confidence: 0.9 }], warnings: ["w"], confidence: 0.8 },
+    vision: { state: "completed", detail: null },
     currentStep: "click — Save", error: "boom", steps: 3, maxSteps: 50, ...over,
   });
   const render = (lang: "ar" | "en" | "de", s: ComputerSnapshot) =>

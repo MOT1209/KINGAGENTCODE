@@ -4,10 +4,10 @@
 
 # KingAgent
 
-### The AI coding desktop that asks before it acts.
+### KINGAGENT — General-Purpose AI Agent that asks before it acts.
 
-Plan with an agent, approve every edit and command, run your tests, and keep going from your phone.<br/>
-With a reverse-engineering workbench built in.
+Code, research, documents, data and supervised desktop control — you approve every edit, command and desktop step,<br/>
+and keep going from your phone. With a reverse-engineering workbench built in.
 
 [![Latest release](https://img.shields.io/github/v/release/MOT1209/KINGAGENTCODE?style=for-the-badge&color=F5B83D&label=release)](https://github.com/MOT1209/KINGAGENTCODE/releases/latest)
 [![CI](https://img.shields.io/github/actions/workflow/status/MOT1209/KINGAGENTCODE/ci.yml?branch=main&style=for-the-badge&label=CI)](https://github.com/MOT1209/KINGAGENTCODE/actions/workflows/ci.yml)
@@ -32,7 +32,7 @@ With a reverse-engineering workbench built in.
 
 ---
 
-KingAgent opens a local repository, **plans** a change with an AI agent, **implements** it while you approve each file edit and command, **runs your tests** and **reports** what it did. You pick the model (50+ providers, local models included) and how much it may do on its own. Its reverse-engineering workspace is powered by [REA](https://github.com/morluto/rea) (MIT).
+KingAgent is a general-purpose AI agent for your Windows desktop. It handles coding, research, documents and data, and can operate a desktop window you hand over. For code it opens a local repository, **plans** a change, **implements** it while you approve each file edit and command, **runs your tests** and **reports** what it did. You pick the model (50+ providers, local models included) and how much it may do on its own. Its reverse-engineering workspace is powered by [REA](https://github.com/morluto/rea) (MIT).
 
 ```
  Open a repository ──► Describe a task ──► Agent plans (read-only)

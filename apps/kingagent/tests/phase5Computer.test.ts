@@ -89,14 +89,15 @@ describe("Phase 5 computer session", () => {
     expect(adapter.click).not.toHaveBeenCalled();
   });
   it("a replaced window (identity changed) ends the workflow and clears the target", async () => {
-    let n = 0;
+    let replaced = false;
     const adapter = fakeAdapter({
       check: async () => {
-        if (++n > 1) throw new Error("identity_changed");
+        if (replaced) throw new Error("identity_changed");
         return { title: "Notes", isActive: true };
       },
     });
     const s = await ready(adapter);
+    replaced = true;
     await expect(s.run(click, { approve: yes })).rejects.toThrow(/closed or was replaced/);
     expect(s.target).toBeNull();
     expect(s.status).toBe("failed");

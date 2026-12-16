@@ -18,8 +18,9 @@ export type Approver = (action: ComputerAction, target: WindowInfo | undefined) 
 /** `user`: the user's own action from the Computer Workspace (not counted against the agent's step limit). */
 export interface RunOptions { approve: Approver; signal?: AbortSignal; user?: boolean }
 
-export interface SessionLimits { maxSteps: number; opTimeoutMs: number; historyMax: number }
-export const DEFAULT_LIMITS: SessionLimits = { maxSteps: MAX_WORKFLOW_STEPS, opTimeoutMs: 30_000, historyMax: 200 };
+/** `approvalTtlMs`: an answer that arrives later is refused (the screen it described may be gone). */
+export interface SessionLimits { maxSteps: number; opTimeoutMs: number; historyMax: number; approvalTtlMs?: number }
+export const DEFAULT_LIMITS: SessionLimits = { maxSteps: MAX_WORKFLOW_STEPS, opTimeoutMs: 30_000, historyMax: 200, approvalTtlMs: 120_000 };
 
 export class ComputerError extends Error {
   constructor(readonly code: string, message?: string) {
@@ -103,6 +104,15 @@ export class ComputerSession {
     throw new ComputerError(code, message);
   }
 
+  /** Not run, but nothing broke: back to idle instead of failed. */
+  private refuse(action: ComputerAction["kind"], code: string, message: string): never {
+    this.record(action, "blocked", code);
+    this.status = "idle";
+    this.currentStep = null;
+    this.onChange();
+    throw new ComputerError(code, message);
+  }
+
   /** Actions are serialized; concurrent callers wait their turn. */
   run<T>(action: ComputerAction, opts: RunOptions): Promise<T> {
     const task = this.queue.then(() => this.execute(action, opts) as Promise<T>);
@@ -133,27 +143,24 @@ export class ComputerSession {
     this.currentStep = k;
     this.onChange();
 
+    // The window this action (and its approval) is bound to.
+    const bound = k === "list_windows" ? null : this.target;
     let element: UiElement | undefined;
     if (k !== "list_windows") {
-      const target = this.target;
-      if (!target) this.fail(k, "blocked", "no_target", "No target window is selected.");
-      if ("windowId" in action && action.windowId !== target.id) this.fail(k, "blocked", "target_mismatch", "The action is not for the authorised target window.");
-      // Identity and protected check against the live window, not a remembered title.
-      const live = await this.guard(k, () => this.adapter.check(target, signal), signal);
-      target.title = live.title || target.title;
-      target.isActive = live.isActive;
+      if (!bound) this.fail(k, "blocked", "no_target", "No target window is selected.");
+      if ("windowId" in action && action.windowId !== bound.id) this.fail(k, "blocked", "target_mismatch", "The action is not for the authorised target window.");
       if (k === "click" || k === "type") {
         element = this.elements.get(action.elementId);
         if (!element) this.fail(k, "blocked", "unknown_element", "Unknown element: inspect the window first and use an id from that list.");
       }
-      const hit = checkProtected(action, target, element);
-      if (hit) this.fail(k, "blocked", `protected:${hit}`, `Protected interface (${hit}): the user must handle this step directly.`);
+      await this.checkLive(k, action, bound, element, signal);
       this.currentStep = element ? `${k} — ${element.name || element.role}` : k;
     }
 
     this.status = "awaiting_approval";
     this.onChange();
-    const decision = await opts.approve(action, this.target ?? undefined);
+    const askedAt = Date.now();
+    const decision = await opts.approve(action, bound ?? undefined);
     this.ensureLive(k);
     if (opts.signal?.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
     if (decision !== true) {
@@ -163,19 +170,34 @@ export class ComputerSession {
       this.onChange();
       throw new ComputerError("rejected", decision);
     }
+    // An approval is for this action on this window, now: not for a window selected meanwhile,
+    // not after the screen it described may have changed.
+    // Refused like a rejection: nothing ran, the session (and the user's target) stays usable.
+    if (bound && this.target !== bound) this.refuse(k, "target_changed", "The target window changed while waiting for approval; the action was not run.");
+    if (this.limits.approvalTtlMs && Date.now() - askedAt > this.limits.approvalTtlMs) {
+      this.refuse(k, "approval_expired", "The approval came too late; the action was not run. Inspect the window again.");
+    }
+    signal = phase();
+    if (bound) await this.checkLive(k, action, bound, element, signal);
     this.record(k, "approved");
     this.status = "running";
     this.onChange();
-    signal = phase();
 
-    const result = await this.guard(k, () => this.perform(action, signal), signal);
+    const result = await this.guard(k, () => this.perform(action, bound, signal), signal);
+    // Applied only here, after guard() dropped a result that arrived after Stop, and only
+    // while the window is still the target (the user may have selected another meanwhile).
+    if (this.target === bound && k === "capture_screen") this.lastShot = result as Capture;
+    if (this.target === bound && k === "inspect_ui") this.elements = new Map((result as UiElement[]).map((e) => [e.id, e]));
     this.record(k, "executed");
 
-    if (CONSEQUENTIAL.has(k) && this.target) {
-      const target = this.target;
+    if (CONSEQUENTIAL.has(k) && bound) {
+      const target = bound;
       await this.guard(k, () => this.adapter.check(target, signal), signal);
       if (this.adapter.captureAvailable()) {
-        this.lastShot = await this.guard(k, () => this.adapter.capture(target, signal), signal).catch(() => this.lastShot);
+        // Evidence is best effort: a failed capture keeps the last one and does not fail the action.
+        const shot = await this.adapter.capture(target, signal).catch(() => null);
+        this.ensureLive(k);
+        if (shot && this.target === bound) this.lastShot = shot;
       }
       this.record(k, "verified", "window_present");
     }
@@ -183,6 +205,15 @@ export class ComputerSession {
     this.currentStep = null;
     this.onChange();
     return result;
+  }
+
+  /** Identity and protected check against the live window, not a remembered title. */
+  private async checkLive(k: ComputerAction["kind"], action: ComputerAction, target: WindowInfo, element: UiElement | undefined, signal: AbortSignal): Promise<void> {
+    const live = await this.guard(k, () => this.adapter.check(target, signal), signal);
+    target.title = live.title || target.title;
+    target.isActive = live.isActive;
+    const hit = checkProtected(action, target, element);
+    if (hit) this.fail(k, "blocked", `protected:${hit}`, `Protected interface (${hit}): the user must handle this step directly.`);
   }
 
   /** Runs one adapter call; maps Stop, timeout and broken window identity to clear outcomes. */
@@ -209,17 +240,13 @@ export class ComputerSession {
     return value;
   }
 
-  private async perform(action: ComputerAction, signal: AbortSignal): Promise<unknown> {
-    const t = this.target!;
+  private async perform(action: ComputerAction, bound: WindowInfo | null, signal: AbortSignal): Promise<unknown> {
+    const t = bound!;
     switch (action.kind) {
       case "list_windows": return this.adapter.listWindows(signal);
       case "inspect_window": return t;
-      case "capture_screen": return (this.lastShot = await this.adapter.capture(t, signal));
-      case "inspect_ui": {
-        const els = await this.adapter.inspectUi(t, signal);
-        this.elements = new Map(els.map((e) => [e.id, e]));
-        return els;
-      }
+      case "capture_screen": return this.adapter.capture(t, signal);
+      case "inspect_ui": return this.adapter.inspectUi(t, signal);
       case "focus": return this.adapter.focus(t, signal);
       case "wait": return this.wait(t, action.ms, signal);
       case "click": return this.adapter.click(t, action.elementId, signal);

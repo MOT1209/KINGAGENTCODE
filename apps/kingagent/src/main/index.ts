@@ -1,10 +1,11 @@
 import path from "node:path";
 import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
-import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
+import { app, BrowserWindow, globalShortcut, Menu, powerMonitor, safeStorage, session, shell } from "electron";
+import { STOP_SHORTCUT } from "../shared/computer";
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
 import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
-import { ComputerService, setComputerService } from "./windows/service";
+import { ComputerService, setComputerService, setIdleProbe } from "./windows/service";
 import { DEFAULT_LIMITS } from "./windows/session";
 import { CapabilityRegistry } from "./core/capabilities";
 import { registerDocumentCapabilities } from "./documents/capabilities";
@@ -225,6 +226,14 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     registerDocumentCapabilities(capabilities);
     const computer = new ComputerService(defaultDesktopAdapter(), (snap) => send("computer:changed", snap), (id) => stopOwner(id), DEFAULT_LIMITS, capabilities);
     setComputerService(computer);
+    setIdleProbe(() => powerMonitor.getSystemIdleTime());
+    // Phase 5.3: Global Stop from any app. Only while the agent controls the desktop, so an idle
+    // session is never put into the stopped state by a stray key press.
+    const stopRegistered = globalShortcut.register(STOP_SHORTCUT, () => {
+      const s = computer.snapshot();
+      if (s.status === "running" || s.status === "awaiting_approval" || s.ownerSessionId !== null) computer.stop();
+    });
+    if (!stopRegistered) console.warn(`[computer] global Stop shortcut ${STOP_SHORTCUT} is taken by another app; use the Stop button.`);
     const agent = new AgentManager({
       autoTitles: true,
       systemLocale: () => app.getLocale(),
@@ -336,6 +345,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     updates.start();
 
     app.on("before-quit", () => {
+      globalShortcut.unregisterAll();
       disposeSharedPowerShellAnalyzer();
       disposeUia();
       updates.stop();

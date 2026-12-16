@@ -13,7 +13,7 @@ import type { Capture, DesktopAdapter } from "./adapter";
 import { checkProtected, CONSEQUENTIAL, MAX_WORKFLOW_STEPS, validateAction } from "./policy";
 
 /** Returns true to run the action, or a reason it may not run. */
-export type Approver = (action: ComputerAction, target: WindowInfo | undefined) => Promise<true | string>;
+export type Approver = (action: ComputerAction, target: WindowInfo | undefined, element?: UiElement) => Promise<true | string>;
 
 /** `user`: the user's own action from the Computer Workspace (not counted against the agent's step limit). */
 export interface RunOptions { approve: Approver; signal?: AbortSignal; user?: boolean }
@@ -29,6 +29,8 @@ export class ComputerError extends Error {
 }
 
 const SELECTION_BREAKERS = /window_gone|identity_changed/;
+/** Desktop-changing actions that inject input: their end time tells our own input apart from the user's. */
+const INJECTS = new Set<ComputerAction["kind"]>(["click", "type", "keyboard_shortcut", "scroll", "focus"]);
 
 export class ComputerSession {
   status: ComputerStatus = "idle";
@@ -38,6 +40,8 @@ export class ComputerSession {
   steps = 0;
   target: WindowInfo | null = null;
   lastShot: Capture | null = null;
+  /** When our own last injected input ended (ms): input the OS saw before then may be ours. */
+  lastInputAt = 0;
   /** Elements of the last inspection of the target: only these can be clicked or typed into. */
   private elements = new Map<string, UiElement>();
   private readonly controller = new AbortController();
@@ -90,8 +94,9 @@ export class ComputerSession {
     this.record("select_window", "approved", `${by}:${win.title}`);
   }
 
-  private record(action: ActionRecord["action"], outcome: ActionRecord["outcome"], detail?: string): void {
-    this.history.push({ action, at: Date.now(), outcome, detail });
+  /** `ms`: how long this phase took (approval wait, action, verification): Phase 5.3 timing. */
+  private record(action: ActionRecord["action"], outcome: ActionRecord["outcome"], detail?: string, ms?: number): void {
+    this.history.push({ action, at: Date.now(), outcome, detail, ...(ms === undefined ? {} : { ms }) });
     if (this.history.length > this.limits.historyMax) this.history.shift();
     this.onChange();
   }
@@ -160,7 +165,7 @@ export class ComputerSession {
     this.status = "awaiting_approval";
     this.onChange();
     const askedAt = Date.now();
-    const decision = await opts.approve(action, bound ?? undefined);
+    const decision = await opts.approve(action, bound ?? undefined, element);
     this.ensureLive(k);
     if (opts.signal?.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
     if (decision !== true) {
@@ -179,18 +184,25 @@ export class ComputerSession {
     }
     signal = phase();
     if (bound) await this.checkLive(k, action, bound, element, signal);
-    this.record(k, "approved");
+    this.record(k, "approved", undefined, Date.now() - askedAt);
     this.status = "running";
     this.onChange();
 
-    const result = await this.guard(k, () => this.perform(action, bound, signal), signal);
+    const actAt = Date.now();
+    let result: unknown;
+    try {
+      result = await this.guard(k, () => this.perform(action, bound, element, signal), signal);
+    } finally {
+      if (INJECTS.has(k)) this.lastInputAt = Date.now();
+    }
     // Applied only here, after guard() dropped a result that arrived after Stop, and only
     // while the window is still the target (the user may have selected another meanwhile).
     if (this.target === bound && k === "capture_screen") this.lastShot = result as Capture;
     if (this.target === bound && k === "inspect_ui") this.elements = new Map((result as UiElement[]).map((e) => [e.id, e]));
-    this.record(k, "executed");
+    this.record(k, "executed", undefined, Date.now() - actAt);
 
     if (CONSEQUENTIAL.has(k) && bound) {
+      const verifyAt = Date.now();
       const target = bound;
       await this.guard(k, () => this.adapter.check(target, signal), signal);
       if (this.adapter.captureAvailable()) {
@@ -199,7 +211,7 @@ export class ComputerSession {
         this.ensureLive(k);
         if (shot && this.target === bound) this.lastShot = shot;
       }
-      this.record(k, "verified", "window_present");
+      this.record(k, "verified", "window_present", Date.now() - verifyAt);
     }
     this.status = "idle";
     this.currentStep = null;
@@ -228,6 +240,10 @@ export class ComputerSession {
       }
       if (signal.aborted) this.fail(k, "cancelled", "cancelled", "Task was cancelled.");
       const msg = e instanceof Error ? e.message : String(e);
+      if (/element_changed/.test(msg)) {
+        this.elements.clear(); // ids from the old inspection can no longer be trusted
+        this.fail(k, "blocked", "element_changed", "The element changed since the window was inspected; nothing was done. Inspect the window again.");
+      }
       if (SELECTION_BREAKERS.test(msg)) {
         this.target = null; // the workflow's assumption broke: the user must select again
         this.elements.clear();
@@ -240,7 +256,7 @@ export class ComputerSession {
     return value;
   }
 
-  private async perform(action: ComputerAction, bound: WindowInfo | null, signal: AbortSignal): Promise<unknown> {
+  private async perform(action: ComputerAction, bound: WindowInfo | null, element: UiElement | undefined, signal: AbortSignal): Promise<unknown> {
     const t = bound!;
     switch (action.kind) {
       case "list_windows": return this.adapter.listWindows(signal);
@@ -249,8 +265,8 @@ export class ComputerSession {
       case "inspect_ui": return this.adapter.inspectUi(t, signal);
       case "focus": return this.adapter.focus(t, signal);
       case "wait": return this.wait(t, action.ms, signal);
-      case "click": return this.adapter.click(t, action.elementId, signal);
-      case "type": return this.adapter.type(t, action.elementId, action.text, signal);
+      case "click": return this.adapter.click(t, action.elementId, signal, element);
+      case "type": return this.adapter.type(t, action.elementId, action.text, signal, element);
       case "keyboard_shortcut": return this.adapter.shortcut(t, action.keys, signal);
       case "scroll": return this.adapter.scroll(t, action.deltaY, signal);
     }

@@ -40,9 +40,38 @@ export function checkProtected(action: ComputerAction, window?: WindowInfo, elem
   return undefined;
 }
 
-const ALLOWED_SHORTCUTS = new Set(["ctrl+c","ctrl+v","ctrl+x","ctrl+z","ctrl+y","ctrl+a","ctrl+s","ctrl+f","tab","shift+tab","enter","escape","arrowup","arrowdown","arrowleft","arrowright","home","end","pageup","pagedown"]);
+const ALLOWED_SHORTCUTS = new Set(["ctrl+c","ctrl+v","ctrl+x","ctrl+z","ctrl+y","ctrl+a","ctrl+s","ctrl+f","tab","shift+tab","enter","escape","arrowup","arrowdown","arrowleft","arrowright","home","end","pageup","pagedown","ctrl+tab","ctrl+home","ctrl+end"]);
 export function shortcutAllowed(keys: string[]): boolean {
   return ALLOWED_SHORTCUTS.has(keys.map((k) => k.toLowerCase()).join("+"));
+}
+
+/* ---------- Phase 5.3: risk tiers (after Freefall's safety gate) ---------- */
+
+/** A target named like this may send, delete, pay, confirm or install: it always asks. */
+const RISKY_NAME = /send|submit|delete|remove|erase|discard|pay|buy|purchase|order|checkout|confirm|post\b|publish|share|transfer|install|uninstall|run\b|allow|accept|agree|yes\b|ok\b|apply|save|overwrite|reply|sign|إرسال|ارسال|أرسل|ارسل|حذف|احذف|إزالة|ازالة|دفع|ادفع|شراء|اشتر|تأكيد|تاكيد|أكد|نشر|انشر|مشاركة|تثبيت|موافق|نعم|حفظ|senden|löschen|entfernen|bezahlen|kaufen|bestellen|bestätigen|veröffentlichen|teilen|installieren|speichern|zustimmen|übernehmen/i;
+/** Keys that only move focus, select, copy, search or undo. Enter (may send), paste, cut and save are not here. */
+const LOW_RISK_KEYS = new Set(["tab","shift+tab","escape","arrowup","arrowdown","arrowleft","arrowright","home","end","pageup","pagedown","ctrl+tab","ctrl+home","ctrl+end","ctrl+c","ctrl+a","ctrl+f","ctrl+z","ctrl+y"]);
+
+/** Input that cannot send, delete, pay or sign in: allowed without a prompt when the user set computerUse to allow.
+ * `element` is the inspected target of a click/type. Unnamed elements and anything with a risky name ask. */
+export function lowRiskInput(action: ComputerAction, element?: Pick<UiElement, "name" | "role" | "isPassword">): boolean {
+  switch (action.kind) {
+    case "focus":
+    case "scroll":
+      return true;
+    case "keyboard_shortcut":
+      return LOW_RISK_KEYS.has(action.keys.map((k) => k.toLowerCase()).join("+"));
+    case "click":
+    case "type": {
+      const name = element?.name.trim() ?? "";
+      if (!element || !name || element.isPassword || RISKY_NAME.test(name) || protectedReason(name)) return false;
+      if (action.kind === "click") return true;
+      // One plain line into an ordinary edit field: a line break would press Enter mid-text.
+      return element.role === "edit" && !/[\r\n\u2028\u2029]/.test(action.text) && !protectedReason(action.text);
+    }
+    default:
+      return false;
+  }
 }
 
 export const MAX_WORKFLOW_STEPS = 50;

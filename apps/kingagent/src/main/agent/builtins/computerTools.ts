@@ -9,8 +9,8 @@
 import { z } from "zod";
 import type { ComputerAction, WindowInfo } from "../../../shared/computer";
 import { tm } from "../../i18n";
-import { CONSEQUENTIAL, MAX_TYPE_LENGTH, MAX_WAIT_MS } from "../../windows/policy";
-import { getComputerService } from "../../windows/service";
+import { CONSEQUENTIAL, lowRiskInput, MAX_TYPE_LENGTH, MAX_WAIT_MS } from "../../windows/policy";
+import { getComputerService, userIsActive } from "../../windows/service";
 import { ComputerError, type Approver, type ComputerSession } from "../../windows/session";
 import { redactSecrets } from "../permissionPolicy";
 import { defineTool, type BuiltinTool, type ToolCapabilityMeta, type ToolHelpers } from "../toolRegistry";
@@ -26,16 +26,21 @@ export function untrusted(text: string): string {
 const winLabel = (w: WindowInfo | undefined) => (w ? `“${w.title}”${w.appName ? ` (${w.appName})` : ""}` : "");
 
 function approverFor(h: ToolHelpers, element?: string): Approver {
-  return async (a, target) => {
-    const lines = [target ? `Window: ${winLabel(target)}` : "", element ? `Element: ${element}` : ""];
+  return async (a, target, el) => {
+    const lines = [target ? `Window: ${winLabel(target)}` : "", element ? `Element: ${element}${el?.name ? ` “${el.name}”` : ""}` : ""];
     if (a.kind === "type") lines.push(`Text: ${redactSecrets(a.text)}`);
     if (a.kind === "keyboard_shortcut") lines.push(`Keys: ${a.keys.join("+")}`);
     if (a.kind === "scroll") lines.push(`Scroll: ${a.deltaY}`);
     const g = await h.gate(
-      { kind: "computer", action: a.kind, consequential: CONSEQUENTIAL.has(a.kind) },
+      { kind: "computer", action: a.kind, consequential: CONSEQUENTIAL.has(a.kind), lowRisk: lowRiskInput(a, el) },
       { kind: "computer", title: tm("main.approval.computer", { action: a.kind, window: target?.title ?? "—" }), detail: lines.filter(Boolean).join("\n"), tool: `computer/${a.kind}` },
     );
-    return g.ok ? true : g.reason;
+    if (!g.ok) return g.reason;
+    // Not asked (low-risk, allowed by the settings) while the user is typing or moving the mouse: do not interfere.
+    if (g.approved === null && CONSEQUENTIAL.has(a.kind) && userIsActive(getComputerService().current.lastInputAt)) {
+      return "The user is using the mouse or keyboard right now, so this action was not run (it could interfere). Wait a few seconds and try again.";
+    }
+    return true;
   };
 }
 
@@ -160,7 +165,7 @@ const act = defineTool({
   spec: {
     name: "computer_act",
     description:
-      `Computer Agent (Windows desktop), input on the selected window. Every action is shown to the user and needs approval, then it is verified (the window must still exist; a new screenshot is captured). Actions: focus; click (element_id from inspect_ui); type (text into element_id); key (keys, one of: ${ALLOWED_KEYS}); scroll (delta_y, positive scrolls down). Inspect the window first; ids from an older inspection may be stale.`,
+      `Computer Agent (Windows desktop), input on the selected window. Every action is shown to the user and needs approval (if the user allowed computer use, low-risk input such as scrolling or typing one line into a named field runs without a prompt; sending, deleting, paying, Enter and similar always ask), then it is verified (the window must still exist; a new screenshot is captured). Actions: focus; click (element_id from inspect_ui); type (text into element_id); key (keys, one of: ${ALLOWED_KEYS}); scroll (delta_y, positive scrolls down). Inspect the window first; ids from an older inspection may be stale.`,
     inputSchema: {
       type: "object",
       properties: {

@@ -11,9 +11,22 @@ import type { ComputerSnapshot, VisionObservation, VisionState, WindowInfo } fro
 import { CapabilityRegistry } from "../core/capabilities";
 import { defaultDesktopAdapter, type DesktopAdapter } from "./adapter";
 import { registerPhase5Capabilities } from "./agents";
+import { parseInstant } from "./instant";
 import { ComputerError, ComputerSession, DEFAULT_LIMITS, type SessionLimits } from "./session";
 
 const allow = async () => true as const;
+
+/* ---------- Phase 5.3: the user's own input wins ---------- */
+
+/** Whole seconds since the last mouse/keyboard input on this machine (Electron powerMonitor); Infinity when unknown. */
+let idleSeconds: () => number = () => Infinity;
+export function setIdleProbe(probe: () => number): void { idleSeconds = probe; }
+/** The user used the mouse or keyboard within the last second, and it was not our own injected input
+ * (which ended at `lastInputAt`). Input that runs without a prompt must then wait: focus and keys
+ * would go to whatever the user is working in. */
+export function userIsActive(lastInputAt: number, now = Date.now()): boolean {
+  return idleSeconds() < 1 && now - lastInputAt > 1500;
+}
 
 export class ComputerService {
   private session: ComputerSession;
@@ -127,6 +140,17 @@ export class ComputerService {
     await this.session.run({ kind: "capture_screen", windowId: t.id }, { approve: allow, user: true });
     this.setVision("not_requested"); // observations described the previous screenshot
     return this.screenshotDataUrl();
+  }
+
+  /** Phase 5.3: an instant command typed by the user ("scroll down 2", "مرر لتحت", "press ctrl+f"). */
+  async runInstant(text: string): Promise<void> {
+    this.usable();
+    const t = this.session.target;
+    if (!t) throw new ComputerError("no_target", "Select a window first.");
+    if (this.owner) throw new ComputerError("busy", "An agent task is controlling the desktop; wait for it or stop it.");
+    const actions = parseInstant(text, t.id);
+    if (!actions) throw new ComputerError("not_instant", "Not an instant command. Ask the agent in chat for anything else.");
+    for (const a of actions) await this.session.run(a, { approve: allow, user: true });
   }
 
   screenshotDataUrl(): string | null {

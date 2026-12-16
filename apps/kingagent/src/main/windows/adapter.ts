@@ -8,6 +8,8 @@ import type { ScreenshotMeta, UiElement, WindowInfo } from "../../shared/compute
 import { runUia, type UiaRunner } from "./uia";
 
 export interface Capture { meta: ScreenshotMeta; pngBase64: string; }
+export type ExpectedElement = Pick<UiElement, "name" | "role">;
+const expectOf = (e?: ExpectedElement) => (e ? { expectName: e.name, expectRole: e.role } : {});
 
 export interface DesktopAdapter {
   readonly platform: string;
@@ -22,9 +24,10 @@ export interface DesktopAdapter {
   inspectUi(win: WindowInfo, signal: AbortSignal): Promise<UiElement[]>;
   focus(win: WindowInfo, signal: AbortSignal): Promise<void>;
   /** Returns how the click was performed (invoke / toggle / select / mouse). */
-  click(win: WindowInfo, elementId: string, signal: AbortSignal): Promise<{ method: string }>;
+  /** `expect`: the inspected element; the helper refuses (element_changed) if it no longer matches. */
+  click(win: WindowInfo, elementId: string, signal: AbortSignal, expect?: ExpectedElement): Promise<{ method: string }>;
   /** `verified` is true/false when the element exposes its value, null when it cannot be read back. */
-  type(win: WindowInfo, elementId: string, text: string, signal: AbortSignal): Promise<{ verified: boolean | null }>;
+  type(win: WindowInfo, elementId: string, text: string, signal: AbortSignal, expect?: ExpectedElement): Promise<{ verified: boolean | null }>;
   shortcut(win: WindowInfo, keys: string[], signal: AbortSignal): Promise<void>;
   scroll(win: WindowInfo, deltaY: number, signal: AbortSignal): Promise<void>;
 }
@@ -112,12 +115,12 @@ export class WindowsDesktopAdapter implements DesktopAdapter {
   async focus(win: WindowInfo, signal: AbortSignal): Promise<void> {
     await this.uia({ op: "focus", ...handle(win) }, signal);
   }
-  async click(win: WindowInfo, elementId: string, signal: AbortSignal) {
-    const r = (await this.uia({ op: "click", ...handle(win), elementId }, signal)) as { method?: unknown };
+  async click(win: WindowInfo, elementId: string, signal: AbortSignal, expect?: ExpectedElement) {
+    const r = (await this.uia({ op: "click", ...handle(win), elementId, ...expectOf(expect) }, signal)) as { method?: unknown };
     return { method: String(r.method ?? "") };
   }
-  async type(win: WindowInfo, elementId: string, text: string, signal: AbortSignal) {
-    const r = (await this.uia({ op: "type", ...handle(win), elementId, text }, signal)) as { verified?: unknown };
+  async type(win: WindowInfo, elementId: string, text: string, signal: AbortSignal, expect?: ExpectedElement) {
+    const r = (await this.uia({ op: "type", ...handle(win), elementId, text, ...expectOf(expect) }, signal)) as { verified?: unknown };
     return { verified: typeof r.verified === "boolean" ? r.verified : null };
   }
   async shortcut(win: WindowInfo, keys: string[], signal: AbortSignal): Promise<void> {

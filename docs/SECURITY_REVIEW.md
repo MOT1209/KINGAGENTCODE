@@ -76,7 +76,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 ## 7. Supply chain
 
 - Dependencies pinned by `package-lock.json`; `rea-agents`, `cross-spawn` and `@lydell/node-pty` pinned exactly.
-- Known exception: `rea-agents@7.0.0` bundles its own `cross-spawn@7.0.6` (`bundleDependencies`), which `npm audit` reports as critical (Windows command/argument injection, GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f). npm `overrides` cannot replace a bundled dependency. In REA 7.0.0 that copy is used only by REA's own self-update command (`UpdateRuntime` / `UpdateCommandRunner`), which KingAgent does not call through the REA MCP server. Fix upstream: a REA release that bundles `cross-spawn` ≥ 7.1.2.
+- `rea-agents@7.0.0` bundled `cross-spawn@7.0.6` (critical: GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh, GHSA-w3gc-668g-rf8f); 0.3.3 patched it in `postinstall`. **Fixed upstream in 0.3.5:** `rea-agents@7.1.0` bundles 7.1.2 and the patch script was removed. Also in 0.3.5: `semver` overridden to 7.8.6 and `tar` to 8.x. Open: moderate `glob`/`minimatch` advisories inside `electron-builder` (build time only).
 - npm 11 install-script allow-list: only `frida@17.23.2` (needed by REA). `electron-winstaller`'s script stays unapproved (unused).
 - REA is MIT; its third-party notices ship with the installer.
 - The Electron `RunAsNode` fuse must stay enabled because REA runs on Electron's Node; enabling fuse hardening later would break REA.
@@ -88,7 +88,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Critical | None found |
 | High | None open (B1/B2 fixed and verified) |
 | Medium | Unsigned installer |
-| Medium (third party) | `rea-agents@7.0.0` bundles `cross-spawn@7.0.6` (critical in `npm audit`); used only by REA's own self-update command, which KingAgent does not call (see §7) |
+| Low (build time) | Moderate `glob`/`minimatch` advisories inside `electron-builder`; the only fix offered is a breaking downgrade (see §7) |
 | Low | ~~Packaged app accepts `--inspect`~~ (fixed in 0.3.3, §13); TOCTOU on path checks; non-AI secrets (e.g. `GH_TOKEN`) still inherited by approved commands; `--remote-debugging-port` exposure for same-user processes |
 | Resolved in Gate 4G | Environment inheritance of AI-provider keys by agent commands and MCP servers; MCP `env` stored in plain text; DevTools menu in production (pending installer verification) |
 
@@ -122,7 +122,7 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | Finding | Severity | Status |
 |---|---|---|
 | Opening a folder ran `git status` automatically; a `.git/config` with `core.fsmonitor` (for example from an archive) made git run that command. Clean/smudge filters and diff `textconv` drivers can do the same. | High | **Fixed.** Every git call passes `core.fsmonitor=false`; diffs use `--no-ext-diff --no-textconv`; a repository whose local config (includes followed) sets filters or diff drivers is refused with a clear message. Tests: `review.test.ts` R1. |
-| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Mitigated (0.3.3).** npm `overrides` cannot replace a bundled dependency, so `postinstall` swaps in the patched 7.1.2 (§12). |
+| `rea-agents` bundles a vulnerable `cross-spawn`. | Medium | **Fixed (0.3.5).** Mitigated in 0.3.3 by a `postinstall` swap (§12); `rea-agents@7.1.0` ships the patched 7.1.2, and the swap was removed. |
 | `edit_file` / `write_file` built the change before approval and wrote it afterwards, overwriting changes made in between. | Medium | **Fixed.** The file is re-read after approval; if it changed, nothing is written. Tests: `review.test.ts` R4. |
 | `search_files` ran the model's regular expression on the Electron main thread; a backtracking pattern froze the app. | Medium | **Fixed.** Matching runs in a `vm` context with a 3 s limit per batch of files. Tests: `review.test.ts` R5. |
 | Atomic writes replaced the file without its permission bits. | Low | **Fixed.** The mode is copied to the replacement. Tests: `review.test.ts` R3. |
@@ -202,6 +202,8 @@ Intentional exceptions and remaining gaps (also in `KNOWN_LIMITATIONS.md`):
 | The phone page is served with the app | Only `remote.html`, its manifest, icons and hashed assets are served (no directory listing, no path traversal); strict CSP, `nosniff`, `no-referrer`, `frame-ancestors 'none'`. |
 | Accountability | Every call, pairing and refusal is appended to `logs/remote-audit.jsonl` (device, address, method; no message text). |
 
-## 19. Computer Agent (Phase 5.1)
+## 19. Computer Agent (Phase 5.1–5.3)
 
 Full review: [reports/PHASE_5_1_SECURITY_REVIEW.md](../reports/PHASE_5_1_SECURITY_REVIEW.md). In short: desktop actions go through the same `decide()` gate as every tool; screenshots and all input always ask; the target window is authorised once and re-validated by handle and process id before every step; password fields, sign-in, payment, security, credential-store and UAC windows are refused before any dialog (and password elements again inside the helper); the helper is a fixed script fed JSON (no model-supplied code); keys are allowlisted; Stop aborts and kills the helper and cancels the owning task; screen text reaches the model only inside an untrusted-content wrapper.
+
+**Phase 5.3 (0.3.5)** relaxes "all input always asks" only under the user's explicit `computerUse: allow`: low-risk input (scroll, focus, navigation keys, a click on a named element without a risk word, one line into a named edit field) runs without a prompt. Risk words in en/de/ar (send, delete, pay, confirm, save, install, …), Enter, paste, cut, multi-line text, unnamed elements and screenshots still ask, and a protected match is never overridden. Added controls: unprompted input is refused while the user is using mouse or keyboard; the helper refuses `element_changed` when the clicked/typed element no longer matches the inspection; Ctrl+Alt+Esc is a global Stop. Plan and tests: [reports/PHASE_5_3_PLAN.md](../reports/PHASE_5_3_PLAN.md), `tests/phase53Computer.test.ts`.

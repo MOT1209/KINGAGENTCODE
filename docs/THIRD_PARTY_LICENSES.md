@@ -6,7 +6,7 @@ KingAgent is © 2026 Alking.ai, developed by Rashid, and is proprietary software
 
 | Component | Version | License | Source |
 |---|---|---|---|
-| REA (`rea-agents`) | 7.0.0 | MIT, © 2026 morluto | https://github.com/morluto/rea |
+| REA (`rea-agents`) | 7.1.0 | MIT, © 2026 morluto | https://github.com/morluto/rea |
 | Electron (incl. Chromium and Node.js) | 45.6.1 | MIT (Chromium/Node notices in `LICENSES.chromium.html`) | https://github.com/electron/electron |
 | pdf.js (`pdfjs-dist`) | 6.5.438 | Apache-2.0, © Mozilla Foundation | https://github.com/mozilla/pdf.js |
 | fflate | 0.8.4 | MIT, © Arjun Barrett | https://github.com/101arrowz/fflate |

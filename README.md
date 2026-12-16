@@ -129,7 +129,7 @@ PDF, Word, Excel, PowerPoint, OpenDocument and archives, parsed in an isolated w
 Optional: the main agent splits a large task between helper agents in their own git worktrees; you review each integration — see [multi-agent](docs/MULTI_AGENT.md).
 
 ### 🖥️ Computer Agent (preview, Windows)
-The agent can operate one desktop window you hand over: list windows, screenshot (with optional vision analysis by your configured model), read the UI tree, and click, type, press allowlisted keys or scroll — each step approved by you and verified afterwards. Sign-in, password, payment and security screens are refused. **Stop** in the Computer panel halts it at once.
+The agent can operate one desktop window you hand over: list windows, screenshot (with optional vision analysis by your configured model), read the UI tree, and click, type, press allowlisted keys or scroll — each step approved by you and verified afterwards. If you set Computer use to Allow, low-risk steps (scrolling, moving focus, typing one line into a named field) run without asking; sending, deleting, paying and confirming always ask. Sign-in, password, payment and security screens are refused. **Stop** in the Computer panel — or **Ctrl+Alt+Esc** from any app — halts it at once. Quick commands such as "scroll down 2" or "مرر لتحت" run instantly from the panel.
 
 </td>
 </tr>
@@ -219,7 +219,7 @@ KingAgent runs AI-written changes on your machine, so its defaults are strict:
 - **Confined to the project.** Every agent path is resolved — symlinks included — and refused outside the open folder; `.git` internals are never written. Attached `@` files go through the same check.
 - **Secrets stay local.** Provider keys and MCP secrets are encrypted with Windows DPAPI, never reach the UI, and credential-like variables are removed from the environment of agent commands and MCP servers.
 - **Untrusted repositories.** Git calls cannot be made to start programs by a repository's own config (`core.fsmonitor` is disabled; filters and diff drivers are refused), and documents are parsed in a separate worker.
-- **Desktop control is supervised.** The Computer Agent acts only on the window you authorise (re-validated by handle and process before every step); every screenshot, click, key and text needs your approval in every mode, `Plan` refuses input, and Settings → Permissions → Computer use = Never turns it off. Screen text is passed to the model as untrusted data.
+- **Desktop control is supervised.** The Computer Agent acts only on the window you authorise (re-validated by handle and process before every step); every screenshot needs your approval, and so does every click, key and text unless you set Computer use to Allow, which lets only low-risk input through (never sending, deleting, paying or confirming); `Plan` refuses input, and Settings → Permissions → Computer use = Never turns it off. Screen text is passed to the model as untrusted data.
 - **Phones are guests.** A paired device reaches only 14 allowlisted actions on the open project, never settings, keys, the terminal or Git; approvals from a phone need your permission per device.
 - **Hardened app shell.** Sandboxed renderer with a strict CSP, IPC accepted only from KingAgent's own window, DevTools and debugging ports refused in installed builds.
 

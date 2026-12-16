@@ -1,6 +1,6 @@
 # KingAgent — Implementation Roadmap
 
-Status as of 2026-12-14 (released: 0.3.4; `main` holds the unreleased work listed under Phase 11–13). "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
+Status as of 2026-12-16 (released: 0.3.5, which includes Phases 11–14). "Verified" means exercised by an automated test or an observed run on Windows 11; "Implemented" means built and type-checked but not exercised end to end.
 
 ## Phase 1 — Audit and architecture ✅
 - Repository audit, license review, architecture and this roadmap (`docs/`).
@@ -21,7 +21,7 @@ Status as of 2026-12-14 (released: 0.3.4; `main` holds the unreleased work liste
 - Verified by `tests/agent.e2e.test.ts`: real loop + real OpenAI-compatible provider against a scripted server — edit after approval, test run (`PASS`), report; decline path; plan mode; cancel during approval.
 
 ## Phase 5 — REA integration ✅
-- Bundled `rea-agents@7.0.0` on Electron's Node runtime; REA panel (status, guided analyses, tool console); REA-aware system prompt; tool-search / core-subset strategy for 274 tools.
+- Bundled `rea-agents` (7.1.0 since 0.3.5) on Electron's Node runtime; REA panel (status, guided analyses, tool console); REA-aware system prompt; tool-search / core-subset strategy for 274 tools.
 - Verified: server starts on Electron's runtime and lists 274 tools; launcher covered by tests.
 - Not yet verified: an agent-driven REA analysis with a live model.
 
@@ -53,7 +53,7 @@ Status as of 2026-12-14 (released: 0.3.4; `main` holds the unreleased work liste
 ## Gate 4G — Final audit ✅ (2026-12-06)
 - Documentation audit, Windows release report, provider and REA runtime validation, security hardening (AI-key filtering for child processes, encrypted MCP env, DevTools policy), Windows CI. Reports: `GATE4G_AUDIT.md`, `WINDOWS_RELEASE_REPORT.md`, `PROVIDER_VALIDATION.md`, `REA_RUNTIME_VALIDATION.md`, `CI_VALIDATION.md`, `GATE4G_FINAL_REPORT.md`.
 
-## Phase 8 — Installer and release 🔶 releases 0.1.0 → 0.3.4 published with in-app updates; unsigned
+## Phase 8 — Installer and release 🔶 releases 0.1.0 → 0.3.5 published with in-app updates; unsigned
 - `electron-builder.yml` NSIS config, icons, license page, notices — ready.
 - Done: `npm run dist:win` produced `KingAgent-Setup-0.1.0.exe` (199 MB, unsigned).
 - Done (Gate 4F, 2026-12-06): install, upgrade install, launch, REA (274 tools), terminal, approvals, a real Gemini task, session restore and uninstall on the build machine (not a clean VM). Two defects found and fixed: Gemini thought signatures (`75b0db8`) and the install folder (`85bb2b9`).
@@ -70,20 +70,26 @@ Status as of 2026-12-14 (released: 0.3.4; `main` holds the unreleased work liste
 - Optional multi-agent mode: helper agents in git worktrees, reviewed integration, restart recovery, Agents tab ([MULTI_AGENT.md](MULTI_AGENT.md)).
 - Reading PDF, Office, OpenDocument and archives (`read_document`, `list_archive`, `inspect_file`); parsing moved to a worker thread ([FILE_INTELLIGENCE.md](FILE_INTELLIGENCE.md)).
 
-## Phase 11 — Composer ✅ (unreleased, on `main`)
+## Phase 11 — Composer ✅ (0.3.5)
 - `/` commands, `@` files, `$` skills, `#` earlier conversations, images with an annotation editor, long pastes as attachments.
 - Automatic conversation titles, "Worked for" folding with files changed per turn, project scripts in `kingagent.json`.
 - New message-box design and a provider → model picker.
 
-## Phase 12 — Git from the app ✅ (unreleased, on `main`)
+## Phase 12 — Git from the app ✅ (0.3.5)
 - New branch, push and *Create pull request* from the Git panel (pushing only after the user asks; never force).
 
-## Phase 13 — Remote control from phone and web ✅ (unreleased, on `main`)
+## Phase 13 — Remote control from phone and web ✅ (0.3.5)
 - Phone page served by the desktop, pairing by QR code and 4-digit code, per-device permissions, audit log.
 - Routes: this computer, Tailscale, home Wi-Fi (HTTPS with the computer's own certificate). Plan and decisions: [REMOTE_CONTROL_PLAN.md](REMOTE_CONTROL_PLAN.md).
 
+## Phase 14 — General agent ✅ implemented, 🔶 partly verified (0.3.5)
+- Task classification (ar/en/de) with a correctable badge, one capability registry and permission gateway, domain model routing.
+- Research and browser agent, document agent (create, safe edit with rollback, research-to-document with citations), data agent (CSV/Excel/SQLite, charts, export), productivity previews (email drafts, calendar).
+- Computer Agent on Windows (preview): supervised control of one window, UI Automation, screenshots with optional vision, Stop; Phase 5.3 risk-tiered approval, Ctrl+Alt+Esc, instant commands, element re-check, user-input guard, step timing.
+- Verified: unit/integration tests, live UI Automation test, packaged Windows E2E of the Computer Agent (Phase 5.2). Not verified: a real vision model, mail/calendar providers with live accounts, the global shortcut and user-input guard by hand. Reports: `reports/PHASE_1_*` … `reports/PHASE_5_3_PLAN.md`.
+
 ## Recommended next development phase
-1. **Release 0.4.0** with Phases 11–13: Windows smoke test of the installer (composer, Git push/PR, remote control on a real phone over Tailscale and home Wi-Fi), then tag.
+1. Windows smoke test of the 0.3.5 installer (composer, Git push/PR, remote control on a real phone, Computer Agent with Ctrl+Alt+Esc and a vision model).
 2. Push notifications for approvals waiting on a phone (remote control D4).
 3. Phase 7 items 1–3 (live provider and REA smoke tests) and a clean-VM install; then code signing.
 4. Per-project permission profiles and an "allow this command for this session" option.

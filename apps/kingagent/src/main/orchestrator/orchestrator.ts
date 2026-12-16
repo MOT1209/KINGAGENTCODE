@@ -939,7 +939,7 @@ export class Orchestrator {
       run.graph.assign(task.id, node.id);
       run.registry.setTask(node.id, task.id);
       const level = node.level === "primary" ? "primary" : "sub";
-      let tools = toolsFor(readOnly);
+      let tools = toolsFor(readOnly, role);
       if (level === "primary") tools.push(...(TOOL_NAMES as readonly string[]));
       if (callerRt) tools = intersectTools(tools, callerRt.allowedTools);
       run.agents.set(node.id, {

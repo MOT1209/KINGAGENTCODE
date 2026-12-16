@@ -28,6 +28,7 @@ export const TIER_FOR_TASK: Record<TaskKind, Tier> = {
   debugging: "balanced",
   testing: "balanced",
   "ui-ux": "balanced",
+  "computer-use": "balanced",
   "repo-analysis": "strong",
   "code-review": "strong",
   architecture: "strong",

@@ -3414,3 +3414,10 @@ html[dir="rtl"] .picker-item-model {
   margin: 4px 0 6px;
   user-select: all;
 }
+
+/* Computer Workspace (Phase 5.1) */
+.computer-shot { margin: 6px 10px; }
+.computer-shot img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); border-radius: 4px; }
+.computer-error { margin: 6px 10px; color: var(--err); }
+.computer-warning { color: var(--warn); }
+.computer-history { margin: 0 10px 10px; padding-inline-start: 16px; }

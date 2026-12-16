@@ -73,6 +73,8 @@ export interface ToolPermissions {
   runCommands: PermissionMode;
   mcpTools: PermissionMode;
   git: PermissionMode;
+  /** Computer Agent (desktop control). Missing in older settings: treated as "ask". */
+  computerUse?: PermissionMode;
 }
 
 /** How KingAgent reaches an MCP server: a local process (stdio) or a remote URL (Streamable HTTP, SSE fallback). */
@@ -254,7 +256,7 @@ export interface GitCommit {
   subject: string;
 }
 
-export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git";
+export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git" | "computer";
 
 export interface ApprovalRequest {
   id: string;

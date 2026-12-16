@@ -88,6 +88,7 @@ function permissions(raw: unknown, base: ToolPermissions): ToolPermissions {
     runCommands: permission(r.runCommands, base.runCommands),
     mcpTools: permission(r.mcpTools, base.mcpTools),
     git: permission(r.git, base.git),
+    computerUse: permission(r.computerUse, base.computerUse ?? "ask"),
   };
 }
 
@@ -188,6 +189,7 @@ export function defaultSettings(): Settings {
       runCommands: "ask",
       mcpTools: "ask",
       git: "ask",
+      computerUse: "ask",
     },
     mcpServers: [defaultReaServer()],
     recentProjects: [],

@@ -32,6 +32,7 @@ import { isExecutionMode, isModeShortcut, nextMode } from "../../shared/modes";
 import type { MessageKey } from "../../shared/i18n";
 import { UpdateBanner, useUpdateStatus } from "./updates";
 import { McpPanel } from "./mcp";
+import { ComputerWorkspacePanel } from "./computer";
 import { ExplorerPanel, GitPanel, LogsPanel, SessionsPanel } from "./panels";
 import { CodeView, DiffView } from "./views";
 import { AgentsActivity, AgentsDashboard, agentCounts, useAgentRun } from "./agents";
@@ -42,7 +43,7 @@ const SettingsDialog = lazy(() => import("./settings").then((m) => ({ default: m
 const TerminalPanel = lazy(() => import("./terminal").then((m) => ({ default: m.TerminalPanel })));
 import { LIMITS, Resizer, useLayoutPrefs, useMediaQuery, pressable } from "./layout";
 
-type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs";
+type Side = "explorer" | "sessions" | "git" | "rea" | "mcp" | "logs" | "computer";
 type CenterTab =
   | { id: "chat"; kind: "chat" }
   | { id: string; kind: "file"; title: string; file: FileContent }
@@ -62,6 +63,7 @@ const SIDE_ITEMS: Array<{ id: Side; icon: string; label: MessageKey }> = [
   { id: "rea", icon: "rea", label: "side.rea" },
   { id: "mcp", icon: "plug", label: "side.mcp" },
   { id: "logs", icon: "logs", label: "side.logs" },
+  { id: "computer", icon: "cpu", label: "side.computer" },
 ];
 
 function applyEvent(record: SessionRecord, ev: AgentEvent): SessionRecord {
@@ -732,6 +734,8 @@ export function App() {
         return <McpPanel status={mcp} settings={settings} saveSettings={saveSettings} openSettings={() => setDialog("settings")} notify={notify} />;
       case "logs":
         return <LogsPanel entries={logs} />;
+      case "computer":
+        return <ComputerWorkspacePanel />;
       default:
         return <div />;
     }

@@ -9,6 +9,7 @@ import { ApprovalBroker } from "../src/main/approvals";
 import { BUILTIN_TOOLS, executeTool, toolSpecsFor, type ToolContext } from "../src/main/agent/tools";
 import { ToolRegistry, defineTool } from "../src/main/agent/toolRegistry";
 import { READ_TOOL_NAMES, WRITE_TOOL_NAMES } from "../src/main/orchestrator/roles";
+import { COMPUTER_TOOL_NAMES } from "../src/main/agent/builtins/computerTools";
 import { ToolLog } from "../src/main/toolLog";
 import type { McpManager } from "../src/main/mcp/manager";
 import type { ApprovalRequest } from "../src/shared/types";
@@ -18,8 +19,9 @@ const READS = ["list_directory", "read_file", "search_files", "project_overview"
 
 describe("built-in tool registry", () => {
   it("offers the original tools in their original order, plus the file intelligence tools among the reads", () => {
-    expect(toolSpecsFor("manual", []).map((s) => s.name)).toEqual([...READS, "write_file", "edit_file", "run_command"]);
-    expect(toolSpecsFor("plan", []).map((s) => s.name)).toEqual([...READS, "run_command"]);
+    // The Computer Agent's tools come last in each group; computer_act (input) is not offered in Plan mode.
+    expect(toolSpecsFor("manual", []).map((s) => s.name)).toEqual([...READS, "computer_observe", "write_file", "edit_file", "run_command", "computer_act"]);
+    expect(toolSpecsFor("plan", []).map((s) => s.name)).toEqual([...READS, "computer_observe", "run_command"]);
     const planCmd = toolSpecsFor("plan", []).find((s) => s.name === "run_command")!;
     expect(planCmd.description).toMatch(/^Plan mode: run one read-only inspection command/);
     const cmd = toolSpecsFor("auto", []).find((s) => s.name === "run_command")!;
@@ -28,8 +30,11 @@ describe("built-in tool registry", () => {
   });
 
   it("keeps the role tool lists of the multi-agent system in step with the registry", () => {
-    expect(BUILTIN_TOOLS.names("read")).toEqual([...READ_TOOL_NAMES]);
-    expect(BUILTIN_TOOLS.names("write")).toEqual([...WRITE_TOOL_NAMES]);
+    // Desktop control is never part of the standard roles (least privilege): only the computer role gets it.
+    const standard = (n: string) => !(COMPUTER_TOOL_NAMES as readonly string[]).includes(n);
+    expect(BUILTIN_TOOLS.names("read").filter(standard)).toEqual([...READ_TOOL_NAMES]);
+    expect(BUILTIN_TOOLS.names("write").filter(standard)).toEqual([...WRITE_TOOL_NAMES]);
+    expect([...BUILTIN_TOOLS.names("read"), ...BUILTIN_TOOLS.names("write")].filter((n) => !standard(n)).sort()).toEqual([...COMPUTER_TOOL_NAMES].sort());
   });
 
   it("rejects a tool registered twice and a plan spec under another name", () => {

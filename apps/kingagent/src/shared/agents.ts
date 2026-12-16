@@ -45,6 +45,7 @@ export const TASK_KINDS = [
   "documentation",
   "security",
   "ui-ux",
+  "computer-use",
 ] as const;
 export type TaskKind = (typeof TASK_KINDS)[number];
 

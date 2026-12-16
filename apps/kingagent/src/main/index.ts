@@ -4,6 +4,9 @@ import { UpdateController } from "./updater";
 import { app, BrowserWindow, Menu, safeStorage, session, shell } from "electron";
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
 import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
+import { ComputerService, setComputerService } from "./windows/service";
+import { defaultDesktopAdapter } from "./windows/adapter";
+import { disposeUia } from "./windows/uia";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
@@ -210,6 +213,10 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       openExternal: (url) => shell.openExternal(url),
     });
     const orch: { current?: Orchestrator } = {};
+    // Computer Agent: one service owns the desktop. Global Stop also cancels the task that held it.
+    let stopOwner: (sessionId: string) => void = () => {};
+    const computer = new ComputerService(defaultDesktopAdapter(), (snap) => send("computer:changed", snap), (id) => stopOwner(id));
+    setComputerService(computer);
     const agent = new AgentManager({
       autoTitles: true,
       systemLocale: () => app.getLocale(),
@@ -224,12 +231,15 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       emit: (event) => {
         send("agent:event", event);
         orch.current?.onSessionEvent(event);
+        // A task that ends (completed, failed or cancelled) releases the desktop lock.
+        if (event.type === "done") computer.release(event.sessionId);
       },
       delegation: (id) => orch.current?.delegation(id),
       turnGate: (info, run, signal) => (orch.current ? orch.current.turnGate(info, run, signal) : run(signal)),
       onSessionStopped: (id) => orch.current?.onMainSessionStopped(id),
       onSessionDeleted: (id) => void orch.current?.onSessionDeleted(id).catch((e) => console.warn("[multi-agent] cleanup after delete failed:", (e as Error).message)),
     });
+    stopOwner = (id) => agent.cancel(id);
     // Multi-agent orchestration (off unless Settings.agents.enabled). Agents are ordinary sessions of `agent`,
     // each in its own git worktree under userData; see docs/MULTI_AGENT.md.
     orch.current = new Orchestrator({
@@ -303,7 +313,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       setMainLanguage(resolveLang(menuLanguage, app.getLocale()));
       buildMenu(menuLanguage);
     };
-    const registry = registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved, remote });
+    const registry = registerIpc({ window: () => mainWindow, orchestrator: () => orch.current, computer, settings, sessions, agent, approvals, mcp, log, terminals, freellm, catalogs, info, updates, onSettingsSaved, remote });
     remote.attach(registry.handlers, registry.currentRoot);
     void remote.apply(settings.get().remote);
     buildMenu(menuLanguage);
@@ -319,6 +329,7 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
 
     app.on("before-quit", () => {
       disposeSharedPowerShellAnalyzer();
+      disposeUia();
       updates.stop();
       orch.current?.dispose();
       agent.cancelAll();

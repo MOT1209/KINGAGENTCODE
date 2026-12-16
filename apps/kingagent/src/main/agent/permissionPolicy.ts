@@ -22,6 +22,7 @@ import path from "node:path";
 import type { PermissionMode, ToolPermissions } from "../../shared/types";
 import type { SessionMode } from "../../shared/modes";
 import type { MessageKey } from "../../shared/i18n";
+import { approvalRequired } from "../windows/policy";
 
 export type PolicyAction = "allow" | "ask" | "deny";
 export type RiskLevel = "low" | "medium" | "high";
@@ -38,7 +39,9 @@ export type Operation =
       /** Class from PowerShell's own parser (psAst.ts), when available; it can only make the result stricter. */
       astClass?: CommandClass;
     }
-  | { kind: "mcp"; tool: string; permission: PermissionMode };
+  | { kind: "mcp"; tool: string; permission: PermissionMode }
+  /** A desktop action of the Computer Agent (windows/policy.ts says which ones change the desktop). */
+  | { kind: "computer"; action: string; consequential: boolean };
 
 export interface PolicyDecision {
   action: PolicyAction;
@@ -334,6 +337,16 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
         return d("deny", "medium", "mcp:plan", "Plan mode is read-only: MCP tools that need approval are not available until the plan is approved.", "main.policy.planNoMcp");
       }
       return fromSetting(op.permission, op.permission === "allow" ? "low" : "medium", "mcp", "This MCP tool");
+    }
+    case "computer": {
+      const setting = perms.computerUse ?? "ask";
+      if (setting === "deny") return fromSetting("deny", "high", "computer", "Computer use");
+      if (mode === "plan" && op.consequential) {
+        return d("deny", "high", "computer:plan", "Plan mode is read-only: the Computer Agent cannot click, type or press keys until the plan is approved.", "main.policy.planNoComputer");
+      }
+      if (!approvalRequired({ kind: op.action as "list_windows" })) return fromSetting(setting, "low", "computer", "Computer use");
+      // Screenshots leave the window's content with the model; input changes the desktop. Always ask.
+      return d("ask", op.consequential ? "high" : "medium", `computer:${op.action}`, "Desktop actions and screenshots always need the user's approval.", "main.policy.computerAsk");
     }
   }
 }

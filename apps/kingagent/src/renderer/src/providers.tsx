@@ -449,7 +449,10 @@ function Editor({
   onActivate,
   onRemove,
   onSecretsSaved,
+  onKeyDraft,
 }: {
+  /** A typed, not yet stored key, so the dialog's Save can store it too. */
+  onKeyDraft: (k: { id: string; value: string } | null) => void;
   provider: ProviderConfig;
   isActive: boolean;
   canRemove: boolean;
@@ -462,6 +465,8 @@ function Editor({
   const { t, tx } = useT();
   const preset = findPreset(provider.presetId);
   const [keyInput, setKeyInput] = useState("");
+  // Switching provider unmounts this editor and drops the typed key; drop the pending one too.
+  useEffect(() => () => onKeyDraft(null), [onKeyDraft]);
   const [showKey, setShowKey] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [headersText, setHeadersText] = useState(headersToText(provider.headers));
@@ -480,6 +485,7 @@ function Editor({
     try {
       onSecretsSaved(await king.settings.setSecret(provider.id, value));
       setKeyInput("");
+      onKeyDraft(null);
     } catch (e) {
       setError(errorText(e));
     }
@@ -638,7 +644,10 @@ function Editor({
               dir="ltr"
               placeholder={isFreeLlm ? t("providers.pasteUnified") : t("providers.pasteKey")}
               value={keyInput}
-              onChange={(e) => setKeyInput(e.target.value)}
+              onChange={(e) => {
+                setKeyInput(e.target.value);
+                onKeyDraft(e.target.value ? { id: provider.id, value: e.target.value } : null);
+              }}
               autoComplete="off"
               spellCheck={false}
             />
@@ -792,10 +801,12 @@ export function ProvidersPane({
   draft,
   setDraft,
   encryptionAvailable,
+  onKeyDraft,
 }: {
   draft: Settings;
   setDraft: (fn: (d: Settings) => Settings) => void;
   encryptionAvailable: boolean;
+  onKeyDraft: (k: { id: string; value: string } | null) => void;
 }) {
   const { t } = useT();
   const [selected, setSelected] = useState(draft.activeProviderId);
@@ -885,6 +896,7 @@ export function ProvidersPane({
             });
             setSelected(next);
           }}
+          onKeyDraft={onKeyDraft}
           onSecretsSaved={(saved) =>
             setDraft((d) => ({
               ...d,

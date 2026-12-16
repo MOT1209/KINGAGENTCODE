@@ -153,6 +153,8 @@ async function discoverAnthropic(cfg: ProviderConfig, apiKey: string | undefined
   } catch (err) {
     if (signal?.aborted) throw err;
     const e = err as { status?: number; message?: string };
+    // No saved key and no ANTHROPIC_API_KEY: the SDK throws before any request.
+    if (/Could not resolve authentication method/i.test(e.message ?? "")) throw new HttpJsonError(tm("main.provider.badCredentialsAnthropic"), 401);
     const msg = sanitizeErrorText(e.message ?? String(err), [apiKey]);
     throw new HttpJsonError(`${cfg.label}: ${msg}`, typeof e.status === "number" ? e.status : undefined, msg, e.status === undefined);
   }

@@ -143,6 +143,10 @@ describe("Phase 3 OCR, conversion, research handoff, capabilities", () => {
     const registry = new CapabilityRegistry();
     registerDocumentCapabilities(registry);
     expect(registry.get("document.ocr.extract")?.availability).toBe("unavailable");
+    // Phase 6: only reading has an executor in the app; the rest must not claim "available".
+    expect(registry.get("document.read")?.availability).toBe("available");
+    for (const id of ["document.create", "document.edit", "document.convert", "document.promote"])
+      expect(registry.get(id)?.availability).toBe("foundation_only");
     const promote = registry.get("document.promote")!;
     expect(evaluateCapability(promote, { modes: { writeFiles: "allow" } })).toBe("ask");
     expect(evaluateCapability(promote, { modes: { writeFiles: "allow" }, parentCeiling: { writeFiles: "deny" } })).toBe("deny");

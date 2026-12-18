@@ -4,6 +4,9 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+### Corrected
+- **The 0.3.5 notes overstated what the app does** (found in the Phase 6 audit, `reports/PHASE_6_PRE_IMPLEMENTATION_AUDIT.md`). In 0.3.5 the task classification is a badge only: it does not change the model or the tools. The research/browser, document-writing, data and productivity agents are built and unit-tested but are **not connected to the app**: the agent cannot search the web, write Word/Excel/PowerPoint/PDF files, analyse data sets or draft mail with them. Reading documents (PDF, Word, Excel, PowerPoint, archives) and the Computer Agent do work. Mail and calendar are available only through an MCP server you add. The capability registry now reports the unconnected document capabilities as `foundation_only` instead of `available`.
+
 ## [0.3.5] — 2026-12-16
 
 ### Added

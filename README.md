@@ -6,7 +6,7 @@
 
 ### KINGAGENT — General-Purpose AI Agent that asks before it acts.
 
-Code, research, documents, data and supervised desktop control — you approve every edit, command and desktop step,<br/>
+Code, document reading and supervised desktop control — you approve every edit, command and desktop step,<br/>
 and keep going from your phone. With a reverse-engineering workbench built in.
 
 [![Latest release](https://img.shields.io/github/v/release/MOT1209/KINGAGENTCODE?style=for-the-badge&color=F5B83D&label=release)](https://github.com/MOT1209/KINGAGENTCODE/releases/latest)
@@ -32,7 +32,7 @@ and keep going from your phone. With a reverse-engineering workbench built in.
 
 ---
 
-KingAgent is a general-purpose AI agent for your Windows desktop. It handles coding, research, documents and data, and can operate a desktop window you hand over. For code it opens a local repository, **plans** a change, **implements** it while you approve each file edit and command, **runs your tests** and **reports** what it did. You pick the model (50+ providers, local models included) and how much it may do on its own. Its reverse-engineering workspace is powered by [REA](https://github.com/morluto/rea) (MIT).
+KingAgent is an AI agent for your Windows desktop, on its way to becoming general-purpose. Today it handles coding, reads your documents and can operate a desktop window you hand over; research, data, document writing and email/calendar agents exist as tested building blocks but are not yet available in the app (see [known limitations](docs/KNOWN_LIMITATIONS.md)). For code it opens a local repository, **plans** a change, **implements** it while you approve each file edit and command, **runs your tests** and **reports** what it did. You pick the model (50+ providers, local models included) and how much it may do on its own. Its reverse-engineering workspace is powered by [REA](https://github.com/morluto/rea) (MIT).
 
 ```
  Open a repository ──► Describe a task ──► Agent plans (read-only)
@@ -45,7 +45,7 @@ KingAgent is a general-purpose AI agent for your Windows desktop. It handles cod
 
 ## 🆕 What's new
 
-On `main`, coming in the next release ([changelog](CHANGELOG.md)):
+Highlights of recent releases ([changelog](CHANGELOG.md)):
 
 | | |
 |---|---|

@@ -82,7 +82,8 @@ describe("generalized workspaces over PathGuard", () => {
     const base = fs.mkdtempSync(path.join(os.tmpdir(), "ka-ws-"));
     const docs = path.join(base, "docs"); fs.mkdirSync(docs);
     const outside = path.join(base, "outside"); fs.mkdirSync(outside);
-    fs.symlinkSync(outside, path.join(docs, "link"));
+    // A junction needs no admin/Developer Mode on Windows and escapes the root the same way.
+    fs.symlinkSync(outside, path.join(docs, "link"), "junction");
     const wm = new WorkspaceManager([{ type: "document_workspace", root: docs }]);
     expect(wm.resolve("document_workspace", "a.txt")).toContain("a.txt");
     expect(() => wm.resolve("document_workspace", "../outside/secret.txt")).toThrow(/outside/);

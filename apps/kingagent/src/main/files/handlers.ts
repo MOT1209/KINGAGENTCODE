@@ -294,6 +294,32 @@ const HANDLERS: FileHandler[] = [
     inspect: (s) => textFacts(s),
   },
   {
+    id: "table-text",
+    handles: ["csv", "tsv"],
+    capabilities: {
+      read: yes("read_file for the raw text; inspect_data and query_data for columns, statistics and calculations"),
+      visualPreview: VIEWER_TEXT,
+      edit: TEXT_EDIT,
+      convert: yes("export_data writes the data or a result as a new CSV, XLSX or SVG chart"),
+      validate: yes("inspect_data reports rows wider than the header, missing values and duplicate rows"),
+    },
+    limitations: ["At most 200,000 rows and 500 columns.", "Numbers with thousands separators or a decimal comma are read as text."],
+    inspect: (s) => textFacts(s),
+  },
+  {
+    id: "sqlite",
+    handles: ["sqlite"],
+    capabilities: {
+      read: yes("inspect_data lists tables and columns; query_data runs one read-only SELECT"),
+      visualPreview: no("no database viewer yet"),
+      edit: no("databases are opened read-only"),
+      convert: yes("export_data writes a table or query result as a new CSV, XLSX or SVG chart"),
+      validate: no("no integrity check"),
+    },
+    limitations: ["At most 200,000 result rows; queries over 60 seconds are stopped."],
+    inspect: () => ({}),
+  },
+  {
     id: "raster-image",
     handles: ["png", "jpeg", "gif", "webp", "bmp", "tiff", "ico"],
     capabilities: {
@@ -326,7 +352,7 @@ const HANDLERS: FileHandler[] = [
     id: "office-openxml",
     handles: ["docx", "xlsx", "pptx", "odt", "ods", "odp"],
     capabilities: {
-      read: yes("read_document extracts text with headings, lists and tables (DOCX), cells with formulas and saved values (XLSX), slide text and speaker notes (PPTX); OpenDocument support is basic"),
+      read: yes("read_document extracts text with headings, lists and tables (DOCX), cells with formulas and saved values (XLSX; inspect_data and query_data calculate on them), slide text and speaker notes (PPTX); OpenDocument support is basic"),
       visualPreview: no("no Office preview yet"),
       edit: no("no Office editing yet"),
       convert: no("no conversion yet"),

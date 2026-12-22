@@ -139,6 +139,7 @@ export function aggregateDataset(d: Dataset, groupBy: string[], measures: { colu
   }
   const outCols = [...groupBy.map((g) => col(d, g)),
     ...measures.map((m) => ({ name: m.as ?? `${m.fn}_${m.column}`, type: "number" as const }))];
+  if (new Set(outCols.map((c) => c.name)).size < outCols.length) throw new Error(`Two result columns have the same name: ${outCols.map((c) => c.name).join(", ")}. Set "as".`);
   if (!groupBy.length && !groups.size) groups.set("[]", []);
   const rows = [...groups.values()].map((rs) => {
     const out: Record<string, CellValue> = {};

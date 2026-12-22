@@ -10,6 +10,7 @@ import { decide, redactArgs, redactSecrets, type Operation, type PolicyDecision 
 import { ToolRegistry, type GateResult, type ToolHelpers } from "./toolRegistry";
 import { WORKSPACE_TOOLS } from "./builtins/workspaceTools";
 import { FILE_TOOLS } from "./builtins/fileTools";
+import { DATA_TOOLS } from "./builtins/dataTools";
 import { COMPUTER_TOOLS } from "./builtins/computerTools";
 import type { VisionFn } from "../windows/vision";
 
@@ -57,7 +58,7 @@ export interface ToolOutcome {
 }
 
 /** Every built-in tool KingAgent offers. New tool families register here. */
-export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...COMPUTER_TOOLS]);
+export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...DATA_TOOLS, ...COMPUTER_TOOLS]);
 
 /** Tools offered to the model. Plan mode is read-only: no edits, inspection commands only. */
 export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[], extra: ToolSpec[] = [], allowed?: readonly string[]): ToolSpec[] {

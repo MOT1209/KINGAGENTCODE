@@ -294,7 +294,7 @@ export class Orchestrator {
           if (task?.state === "needs-approval") run.graph.transition(task.id, "running");
         }
       }
-    } else if (e.type === "transcript" && e.item.kind === "tool" && e.item.status === "ok" && (e.item.name === "write_file" || e.item.name === "edit_file")) {
+    } else if (e.type === "transcript" && e.item.kind === "tool" && e.item.status === "ok" && ["write_file", "edit_file", "export_data"].includes(e.item.name)) {
       const p = (e.item.input as { path?: unknown } | undefined)?.path;
       if (typeof p === "string") this.emit(run, "file-modified", p, agentId, rt.taskId);
     }

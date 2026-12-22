@@ -217,7 +217,7 @@ describe("format metadata", () => {
     expect(handlerFor({ format: "docx", category: "document", mime: "", detectedBy: "signature+extension" }).capabilities.edit.status).toBe("unavailable");
     expect(handlerFor({ format: "png", category: "image", mime: "", detectedBy: "signature" }).capabilities.read.status).toBe("unavailable");
     expect(handlerFor({ format: "typescript", category: "code", mime: "", detectedBy: "extension" }).capabilities.edit.status).toBe("available");
-    expect(handlerFor({ format: "sqlite", category: "data", mime: "", detectedBy: "signature" }).id).toBe("binary");
+    expect(handlerFor({ format: "sqlite", category: "data", mime: "", detectedBy: "signature" }).id).toBe("sqlite");
   });
 });
 

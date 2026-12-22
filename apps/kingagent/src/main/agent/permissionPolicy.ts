@@ -158,6 +158,8 @@ const cmd = (words: string) => new RegExp(`(^|[\\s;&|(])(${words})(\\.exe)?(?=\\
 const HIGH_RISK: Array<[string, RegExp]> = [
   ["delete", cmd("rm|del|erase|rmdir|rd|ri|remove-item|clear-content|clc|move-item|mv|move|rename-item|ren")],
   ["delete", /\bgit\s+(clean|rm|mv)\b/i],
+  // .NET calls: [IO.File]::Delete(…), [IO.Directory]::Move(…), (Get-Item x).Delete()
+  ["delete", /\]\s*::\s*(delete|move)\w*\s*\(|\)\s*\.\s*(delete|moveto)\s*\(/i],
   ["git-history", /\bgit\s+(push|reset\s+--hard|rebase|filter-branch|filter-repo|update-ref|reflog\s+(delete|expire)|gc\s+--prune)\b/i],
   ["git-history", /\bgit\s+(checkout|restore)\s+(--\s|\.|-f\b|--force\b)/i],
   ["git-history", /\bgit\s+(branch|tag)\s+(-d|-D|--delete)\b/i],
@@ -166,6 +168,7 @@ const HIGH_RISK: Array<[string, RegExp]> = [
   ["network", /\bcertutil(\.exe)?\s.*-urlcache\b|net\.webclient|downloadstring|downloadfile/i],
   ["install", /\b(npm|pnpm|yarn|bun)\s+(i|install|add|ci|update|up|dlx|exec)\b|(^|[\s;&|(])npx\s|\bpip3?\s+install\b|\buv\s+(pip|add)\b|\bcargo\s+install\b|\bgo\s+(install|get)\b|\b(choco|winget|scoop)\s+(install|upgrade|uninstall)\b|\bdotnet\s+(add|tool\s+install)\b/i],
   ["dynamic-code", cmd("iex|invoke-expression|invoke-command|icm|start-job|add-type")],
+  ["dynamic-code", /\bdiagnostics\.process\s*\]\s*::\s*start\b/i],
   ["dynamic-code", /\|\s*(sh|bash|zsh|pwsh|powershell|cmd)\b|\s-(enc|encodedcommand|e)\s+[A-Za-z0-9+/=]{16,}/i],
   ["system", cmd("format|diskpart|bcdedit|shutdown|restart-computer|stop-computer|schtasks|set-executionpolicy|takeown|icacls|cacls|runas|sudo|new-service|set-service|stop-process|kill|taskkill|setx")],
   ["system", /\breg(\.exe)?\s+(add|delete|import)\b|set-itemproperty\s.*hk(lm|cu)|\bsc(\.exe)?\s+(create|config|delete)\b|\bnet\s+(user|localgroup)\b|start-process\s.*-verb\s+runas/i],
@@ -183,6 +186,39 @@ function segments(command: string): string[] {
 
 function tokens(segment: string): string[] {
   return (segment.match(/"[^"]*"|'[^']*'|[^\s]+/g) ?? []).map((t) => t.replace(/^(["'])(.*)\1$/, "$2"));
+}
+
+/** Git's global options that take their value as the next word (`git -C dir push`). */
+const GIT_VALUE_OPTIONS = new Set(["-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env", "--super-prefix", "--attr-source"]);
+
+/** The program a word names: no call operator or bracket in front, no folder, no extension. */
+function programName(word: string): string {
+  return word.replace(/^[({&]+/, "").replace(/^.*[\\/]/, "").replace(/\.(exe|cmd|bat|ps1)$/i, "");
+}
+
+/**
+ * Other spellings of the same command, in the plain form the HIGH_RISK patterns expect.
+ * They are checked in addition to the text itself, so they can only add a flag.
+ */
+function plainForms(command: string): string[] {
+  // PowerShell's escape character inside a word: Remove`-Item
+  const text = command.replace(/(?<=[\w-])`(?=[\w-])/g, "");
+  // The call operators run a program given as a string or a path: & 'C:\Program Files\Git\git.exe' push
+  const called = text.replace(/(^|[\s;&|({])[&.]\s*("[^"]*"|'[^']*'|[^\s"';&|]*[\\/][^\s"';&|]*)/g, (_m, before: string, target: string) => {
+    return `${before} ${programName(target.replace(/^(["'])(.*)\1$/, "$2"))}`;
+  });
+  const forms = [text, called];
+  for (const segment of segments(called)) {
+    // Quotes may start inside a word: --git-dir="C:/my repo/.git"
+    const words = (segment.match(/(?:"[^"]*"|'[^']*'|[^\s"'])+/g) ?? []).map((w) => w.replace(/["']/g, ""));
+    words.forEach((word, i) => {
+      if (programName(word).toLowerCase() !== "git") return;
+      let next = i + 1;
+      while (words[next]?.startsWith("-")) next += GIT_VALUE_OPTIONS.has(words[next]!) ? 2 : 1;
+      forms.push(["git", ...words.slice(next)].join(" "));
+    });
+  }
+  return forms;
 }
 
 /** Flags that write a file, run a program or delete; they make any command "normal". */
@@ -259,7 +295,8 @@ export function analyzeCommand(command: string, isInsideWorkspace?: (arg: string
 }
 
 function analyzeByPattern(command: string, isInsideWorkspace?: (arg: string) => boolean): CommandAnalysis {
-  const flags = [...new Set(HIGH_RISK.filter(([, re]) => re.test(command)).map(([flag]) => flag))];
+  const forms = [command, ...plainForms(command)];
+  const flags = [...new Set(HIGH_RISK.filter(([, re]) => forms.some((f) => re.test(f))).map(([flag]) => flag))];
   if (flags.length) return { cls: "high", flags };
   const parts = segments(command);
   if (!parts.length) return { cls: "normal", flags };

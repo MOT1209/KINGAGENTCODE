@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AddressInfo } from "node:net";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { AgentManager } from "../src/main/agent/manager";
+import { AgentManager, type TurnGate } from "../src/main/agent/manager";
 import { ApprovalBroker } from "../src/main/approvals";
 import { McpManager } from "../src/main/mcp/manager";
 import { SessionStore } from "../src/main/sessions";
@@ -76,7 +76,7 @@ beforeEach(() => {
 });
 afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-function setup(decide: (req: ApprovalRequest) => boolean | "never") {
+function setup(decide: (req: ApprovalRequest) => boolean | "never", turnGate?: TurnGate) {
   const settings: Settings = defaultSettings();
   settings.activeProviderId = "ollama";
   settings.providers = settings.providers.map((p) => (p.id === "ollama" ? { ...p, baseUrl, model: "scripted" } : p));
@@ -96,11 +96,22 @@ function setup(decide: (req: ApprovalRequest) => boolean | "never") {
     getSettings: () => settings,
     getSecret: () => undefined,
     emit: (e) => events.push(e),
+    ...(turnGate ? { turnGate } : {}),
   });
   return { agent, events, asked, log };
 }
 
 describe("agent loop (end to end)", () => {
+  it("reports the turn limit when the model is still pausing at the last turn", async () => {
+    const pausing = (async () => ({ stop: "continue", toolCalls: [] })) as unknown as TurnGate;
+    const { agent, events } = setup(() => true, pausing);
+    const session = agent.create(project, "manual");
+    await agent.send(session.id, "Keep going.");
+    expect(events.at(-1)).toMatchObject({ type: "done", reason: "turn_limit" });
+    const notices = agent.load(session.id).transcript.filter((t) => t.kind === "notice");
+    expect(notices.map((n) => n.level)).toEqual(["warn"]);
+  });
+
   it("plans nothing, edits with approval, runs the test, and reports", async () => {
     const { agent, events, asked, log } = setup(() => true);
     const session = agent.create(project, "manual");

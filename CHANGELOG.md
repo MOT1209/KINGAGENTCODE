@@ -4,6 +4,10 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+### Fixed
+- **High-risk commands that did not ask.** With *Run commands* set to Allow, spellings such as `git -C . push --force`, `& 'Remove-Item' x` and `[IO.File]::Delete('x')` ran without the approval that deleting and publishing always need. They ask now.
+- A task that reached the limit of 80 agent turns while the model was still pausing ended as if it were complete; it now says that it stopped at the limit.
+
 ### Corrected
 - **The 0.3.5 notes overstated what the app does** (found in the Phase 6 audit, `reports/PHASE_6_PRE_IMPLEMENTATION_AUDIT.md`). In 0.3.5 the task classification is a badge only: it does not change the model or the tools. The research/browser, document-writing, data and productivity agents are built and unit-tested but are **not connected to the app**: the agent cannot search the web, write Word/Excel/PowerPoint/PDF files, analyse data sets or draft mail with them. Reading documents (PDF, Word, Excel, PowerPoint, archives) and the Computer Agent do work. Mail and calendar are available only through an MCP server you add. The capability registry now reports the unconnected document capabilities as `foundation_only` instead of `available`.
 

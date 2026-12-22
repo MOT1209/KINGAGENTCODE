@@ -16,11 +16,11 @@ const all = (html: string, re: RegExp) => [...html.matchAll(re)].map((m) => stri
 
 export function extractHtml(html: string, baseUrl: string): ExtractedPage {
   const body = html
-    .replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, " ")
-    .replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, " ")
-    .replace(/<nav\b[^>]*>[\s\S]*?<\/nav\s*>/gi, " ")
-    .replace(/<footer\b[^>]*>[\s\S]*?<\/footer\s*>/gi, " ")
-    .replace(/<header\b[^>]*>[\s\S]*?<\/header\s*>/gi, " ");
+    .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, " ")
+    .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, " ")
+    .replace(/<nav\b[^>]*>[\s\S]*?<\/nav\b[^>]*>/gi, " ")
+    .replace(/<footer\b[^>]*>[\s\S]*?<\/footer\b[^>]*>/gi, " ")
+    .replace(/<header\b[^>]*>[\s\S]*?<\/header\b[^>]*>/gi, " ");
   const meta = (name: string) => {
     const m = html.match(new RegExp(`<meta[^>]+(?:name|property)=["']${name}["'][^>]+content=["']([^"']+)["']`, "i"))
       ?? html.match(new RegExp(`<meta[^>]+content=["']([^"']+)["'][^>]+(?:name|property)=["']${name}["']`, "i"));
@@ -66,5 +66,5 @@ export function flagInjection(text: string): string[] {
   return text.split(/\n+/).filter((line) => INJECTION.some((re) => re.test(line)));
 }
 export function fenceUntrusted(text: string): string {
-  return `<untrusted_web_content>\n${text.replace(/<\/?untrusted_web_content>/gi, "")}\n</untrusted_web_content>`;
+  return `<untrusted_web_content>\n${text.replace(/untrusted_web_content/gi, "untrusted web content")}\n</untrusted_web_content>`;
 }

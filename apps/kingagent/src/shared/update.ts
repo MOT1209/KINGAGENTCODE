@@ -18,11 +18,16 @@ export function plainReleaseNotes(raw: unknown, max = 1500): string | undefined 
     : typeof raw === "string"
       ? raw
       : "";
-  const plain = text
+  let tagged = text
     .replace(/<br\s*\/?>/gi, "\n")
     .replace(/<\/(p|li|h\d)>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "• ")
-    .replace(/<[^>]*>/g, "")
+    .replace(/<li[^>]*>/gi, "• ");
+  // Until nothing changes, so no tag can be left over.
+  for (let before = ""; before !== tagged; ) {
+    before = tagged;
+    tagged = tagged.replace(/<[^>]*>/g, "");
+  }
+  const plain = tagged
     .replace(/&nbsp;/g, " ")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

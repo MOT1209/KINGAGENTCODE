@@ -25,6 +25,11 @@ async function loadForRead(tool: string, path: string, ctx: ToolContext, h: Tool
   const target = toWorkspaceRelative(ctx.root, abs);
   const g = await h.gateRead({ kind: "read", tool, path: target }, tm("main.approval.readFile"), target);
   if (!g.ok) return { denied: g.reason };
+  return readBounded(tool, abs, target);
+}
+
+/** Read a file the policy already allowed, up to MAX_DOCUMENT_BYTES. */
+export async function readBounded(tool: string, abs: string, target: string): Promise<{ target: string; data: Buffer } | { error: string }> {
   // One handle for the checks and the read, so the file cannot be swapped in between.
   const fh = await fs.open(abs, "r");
   try {

@@ -84,7 +84,7 @@ function applyEvent(record: SessionRecord, ev: AgentEvent): SessionRecord {
 }
 
 /** Built-in agent tools that can change files on disk. */
-const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "run_command"]);
+const FILE_CHANGING_TOOLS = new Set(["write_file", "edit_file", "run_command", "export_data"]);
 
 export function App() {
   const [settings, setSettings] = useState<Settings | null>(null);

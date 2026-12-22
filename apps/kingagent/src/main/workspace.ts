@@ -68,10 +68,13 @@ export function looksBinary(buf: Buffer): boolean {
 
 export async function readWorkspaceFile(root: string, rel: string): Promise<FileContent> {
   const file = resolveInWorkspace(root, rel);
-  const stat = await fsp.stat(file);
-  if (!stat.isFile()) throw new Error(`Not a file: ${rel}`);
-  const handle = await fsp.open(file, "r");
+  // Checked on the opened file, so it cannot be swapped between the check and the read.
+  const handle = await fsp.open(file, "r").catch((err: NodeJS.ErrnoException) => {
+    throw err.code === "EISDIR" ? new Error(`Not a file: ${rel}`) : err;
+  });
   try {
+    const stat = await handle.stat();
+    if (!stat.isFile()) throw new Error(`Not a file: ${rel}`);
     const size = Math.min(stat.size, MAX_READ_BYTES);
     const buf = Buffer.alloc(size);
     await handle.read(buf, 0, size, 0);
@@ -288,9 +291,13 @@ export async function searchText(
     if (opts.skip?.(rel)) continue;
     let buf: Buffer;
     try {
-      const stat = await fsp.stat(file);
-      if (stat.size > MAX_READ_BYTES) continue;
-      buf = await fsp.readFile(file);
+      const handle = await fsp.open(file, "r");
+      try {
+        if ((await handle.stat()).size > MAX_READ_BYTES) continue;
+        buf = await handle.readFile();
+      } finally {
+        await handle.close();
+      }
     } catch {
       continue;
     }

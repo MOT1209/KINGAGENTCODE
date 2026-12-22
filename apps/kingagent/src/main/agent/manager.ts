@@ -552,7 +552,15 @@ export class AgentManager {
           ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
           : await runTurnNow();
 
-        if (result.stop === "continue") continue;
+        const lastTurn = turn === MAX_TURNS - 1;
+        const stopAtLimit = () => {
+          this.notice(l, "warn", tm("main.agent.maxTurns", { count: MAX_TURNS }));
+          reason = "turn_limit";
+        };
+        if (result.stop === "continue") {
+          if (lastTurn) stopAtLimit();
+          continue;
+        }
         if (result.stop === "refusal") {
           this.notice(l, "warn", result.detail ? tm("main.agent.refusedWithDetail", { detail: result.detail }) : tm("main.agent.refused"));
           reason = "refusal";
@@ -606,10 +614,7 @@ export class AgentManager {
         }
         provider.addToolResults(results);
         if (signal.aborted) break;
-        if (turn === MAX_TURNS - 1) {
-          this.notice(l, "warn", tm("main.agent.maxTurns", { count: MAX_TURNS }));
-          reason = "turn_limit";
-        }
+        if (lastTurn) stopAtLimit();
       }
       if (signal.aborted) {
         reason = "cancelled";

@@ -154,6 +154,49 @@ describe("command analysis", () => {
     expect(analyzeCommand("Get-ChildItem | Format-Table").flags).toEqual([]);
     expect(cls("Get-ChildItem | Format-Table")).toBe("read-only");
   });
+  it("high-risk commands cannot hide behind git's global options, quoting or .NET calls", () => {
+    const flagged = (c: string) => analyzeCommand(c).flags;
+    for (const c of [
+      "git -C . push --force",
+      "git -c a=b push",
+      "git --no-pager -C ../other push",
+      'git --git-dir="C:/my repo/.git" --work-tree . push',
+      "git.exe -C . push",
+      "& 'C:\\Program Files\\Git\\cmd\\git.exe' push",
+      'git "push"',
+      "cd src; git -C . reset --hard",
+      "git -C . branch -D main",
+    ]) expect(flagged(c), c).toContain("git-history");
+    for (const c of [
+      "git -C . clean -fd",
+      "& 'Remove-Item' x",
+      '&"Remove-Item" x',
+      "Get-Date; . 'del' x",
+      "& C:\\tools\\rm.exe x",
+      "Remove`-Item x",
+      "[IO.File]::Delete('x')",
+      "[System.IO.Directory]::Move('a', 'b')",
+      "(Get-Item x).Delete()",
+    ]) expect(flagged(c), c).toContain("delete");
+    expect(flagged("[Diagnostics.Process]::Start('x.exe')")).toContain("dynamic-code");
+    // The promise is "always asks", even when commands are set to Allow.
+    for (const m of ["manual", "acceptEdits", "auto"] as const) expect(act(cmd("git -C . push --force"), m, { runCommands: "allow" })).toBe("ask");
+  });
+
+  it("the stricter detection does not flag ordinary commands", () => {
+    for (const c of [
+      "git -C . status",
+      "git -c color.ui=never log --oneline",
+      'git commit -m "remove push button"',
+      "git -C . commit -m 'fix'",
+      "& 'C:\\Program Files\\nodejs\\node.exe' test.js",
+      "& ./build.ps1",
+      "[IO.File]::ReadAllText('a.txt')",
+      "[Math]::Max(1, 2)",
+      "npm test",
+    ]) expect(analyzeCommand(c).flags, c).toEqual([]);
+  });
+
   it("treats content search and shell git as inspection", () => {
     expect(cls("git status")).toBe("inspect");
     expect(cls("git log -5 --oneline")).toBe("inspect");

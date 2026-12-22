@@ -106,7 +106,14 @@ export function createXlsx(m: DocumentModel): Uint8Array {
   const files: Record<string, string | Uint8Array> = {};
   const sheetOverrides: Array<[string, string]> = [];
   sheets.forEach((sheet, si) => {
-    const rows = sheet.rows.map((row, ri) => `<row r="${ri + 1}">${row.map((cell, ci) => {
+    const typed = sheet.values?.map((row, ri) => `<row r="${ri + 1}">${row.map((cell, ci) => {
+      const ref = `${colName(ci)}${ri + 1}`;
+      if (cell === null) return "";
+      if (typeof cell === "number") return `<c r="${ref}"><v>${cell}</v></c>`;
+      if (typeof cell === "boolean") return `<c r="${ref}" t="b"><v>${cell ? 1 : 0}</v></c>`;
+      return `<c r="${ref}" t="inlineStr"><is><t xml:space="preserve">${esc(cell)}</t></is></c>`;
+    }).join("")}</row>`).join("");
+    const rows = typed ?? sheet.rows.map((row, ri) => `<row r="${ri + 1}">${row.map((cell, ci) => {
       const ref = `${colName(ci)}${ri + 1}`;
       if (cell.startsWith("=")) {
         const v = validateFormula(cell);

@@ -6,10 +6,24 @@ export const MAX_ROWS = 200_000;
 export const MAX_COLUMNS = 500;
 export const MAX_BYTES = 64 * 1024 * 1024;
 
+/** Smallest and largest value; a spread into Math.min/max overflows the stack on large columns. */
+export function extent(nums: readonly number[]): { min: number; max: number } {
+  let min = Infinity, max = -Infinity;
+  for (const n of nums) { if (n < min) min = n; if (n > max) max = n; }
+  return { min, max };
+}
+const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+/** Digits that name something rather than count it: a number would lose zeros, a + or digits. */
+function isIdentifier(text: string): boolean {
+  const t = text.trim();
+  return /^\+/.test(t) || /^-?0\d/.test(t) || (/^-?\d+$/.test(t) && !Number.isSafeInteger(Number(t)));
+}
+const isNumeric = (v: CellValue) => typeof v === "number" || (typeof v === "string" && NUMERIC.test(v.trim()));
+
 export function inferType(values: CellValue[]): ColumnType {
   const present = values.filter((v) => v !== null && v !== "");
   if (!present.length) return "null";
-  if (present.every((v) => typeof v === "number" || (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))))) return "number";
+  if (present.every(isNumeric)) return present.some((v) => typeof v === "string" && isIdentifier(v)) ? "string" : "number";
   if (present.every((v) => typeof v === "boolean" || /^(true|false)$/i.test(String(v)))) return "boolean";
   if (present.every((v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}([T ]|$)/.test(v) && !Number.isNaN(Date.parse(v)))) return "date";
   return "string";
@@ -32,6 +46,8 @@ export function makeDataset(name: string, source: string, headers: string[],
     return n;
   });
   const columns = names.map((n, i) => ({ name: n, type: inferType(rawRows.map((r) => r[i] ?? null)) }));
+  const ids = columns.filter((c, i) => c.type === "string" && rawRows.every((r) => (r[i] ?? "") === "" || isNumeric(r[i] ?? null)));
+  if (ids.length) warnings.push(`Kept as text because numbers would lose digits (leading zeros, + or more than 15 digits): ${ids.map((c) => c.name).join(", ")}.`);
   const rows = rawRows.map((r) => Object.fromEntries(columns.map((c, i) => [c.name, coerce(r[i] ?? null, c.type)])));
   return { name, columns, rows, source, history: [`loaded ${rows.length} rows from ${source}`], warnings };
 }
@@ -40,6 +56,12 @@ const clone = (d: Dataset, rows: Dataset["rows"], note: string, columns = d.colu
 function col(d: Dataset, name: string) {
   const c = d.columns.find((x) => x.name === name);
   if (!c) throw new Error(`Unknown column "${name}". Columns: ${d.columns.map((x) => x.name).join(", ")}`);
+  return c;
+}
+/** Arithmetic on a text column would silently give nothing, so it is refused. */
+function numericCol(d: Dataset, name: string) {
+  const c = col(d, name);
+  if (c.type !== "number" && c.type !== "null") throw new Error(`Column "${name}" is not numeric (type ${c.type}). Convert it to number first.`);
   return c;
 }
 export function profileDataset(d: Dataset): DatasetProfile {
@@ -69,7 +91,14 @@ export function profileDataset(d: Dataset): DatasetProfile {
 }
 export type FilterOp = "eq" | "ne" | "gt" | "gte" | "lt" | "lte" | "contains" | "is_null" | "not_null";
 export function filterDataset(d: Dataset, column: string, op: FilterOp, value?: CellValue): Dataset {
-  col(d, column);
+  const c = col(d, column);
+  const nullTest = op === "is_null" || op === "not_null";
+  // Compare in the column's own type, so "10" finds 10.
+  if (!nullTest && op !== "contains" && value !== undefined && value !== null) {
+    const typed = coerce(value, c.type === "null" ? "string" : c.type);
+    if (typed === null) throw new Error(`"${String(value)}" is not a ${c.type}, the type of column "${column}".`);
+    value = typed;
+  }
   const rows = d.rows.filter((r) => {
     const v = r[column];
     switch (op) {
@@ -92,7 +121,7 @@ export function sortDataset(d: Dataset, column: string, dir: "asc" | "desc" = "a
   col(d, column);
   const rows = [...d.rows].sort((a, b) => {
     const x = a[column], y = b[column];
-    if (x === null) return 1; if (y === null) return -1;
+    if (x === null || y === null) return x === y ? 0 : x === null ? 1 : -1;
     const c = typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y));
     return dir === "asc" ? c : -c;
   });
@@ -101,14 +130,16 @@ export function sortDataset(d: Dataset, column: string, dir: "asc" | "desc" = "a
 export type AggFn = "count" | "sum" | "mean" | "min" | "max";
 export function aggregateDataset(d: Dataset, groupBy: string[], measures: { column: string; fn: AggFn; as?: string }[]): Dataset {
   groupBy.forEach((g) => col(d, g));
-  measures.forEach((m) => { if (m.fn !== "count") col(d, m.column); });
+  measures.forEach((m) => { if (m.fn !== "count") numericCol(d, m.column); });
   const groups = new Map<string, Dataset["rows"]>();
   for (const r of d.rows) {
     const k = JSON.stringify(groupBy.map((g) => r[g]));
-    groups.set(k, [...(groups.get(k) ?? []), r]);
+    const group = groups.get(k);
+    if (group) group.push(r); else groups.set(k, [r]);
   }
   const outCols = [...groupBy.map((g) => col(d, g)),
     ...measures.map((m) => ({ name: m.as ?? `${m.fn}_${m.column}`, type: "number" as const }))];
+  if (!groupBy.length && !groups.size) groups.set("[]", []);
   const rows = [...groups.values()].map((rs) => {
     const out: Record<string, CellValue> = {};
     groupBy.forEach((g) => { out[g] = rs[0][g]; });
@@ -119,7 +150,7 @@ export function aggregateDataset(d: Dataset, groupBy: string[], measures: { colu
       out[name] = !nums.length ? null
         : m.fn === "sum" ? nums.reduce((a, b) => a + b, 0)
         : m.fn === "mean" ? nums.reduce((a, b) => a + b, 0) / nums.length
-        : m.fn === "min" ? Math.min(...nums) : Math.max(...nums);
+        : m.fn === "min" ? extent(nums).min : extent(nums).max;
     }
     return out;
   });
@@ -127,17 +158,20 @@ export function aggregateDataset(d: Dataset, groupBy: string[], measures: { colu
 }
 export function joinDatasets(left: Dataset, right: Dataset, leftKey: string, rightKey: string,
   how: "inner" | "left" = "inner"): Dataset {
-  col(left, leftKey); col(right, rightKey);
+  // Keys of different types (1 and "1") are compared as text; a missing key matches nothing.
+  const sameType = col(left, leftKey).type === col(right, rightKey).type;
+  const keyOf = (v: CellValue) => JSON.stringify(sameType ? v : String(v));
   const idx = new Map<string, Dataset["rows"]>();
   for (const r of right.rows) {
-    const k = JSON.stringify(r[rightKey]);
-    idx.set(k, [...(idx.get(k) ?? []), r]);
+    if (r[rightKey] === null) continue;
+    const k = keyOf(r[rightKey]), group = idx.get(k);
+    if (group) group.push(r); else idx.set(k, [r]);
   }
   const rightCols = right.columns.filter((c) => c.name !== rightKey)
     .map((c) => ({ ...c, name: left.columns.some((l) => l.name === c.name) ? `${c.name}_right` : c.name, orig: c.name }));
   const rows: Dataset["rows"] = [];
   for (const l of left.rows) {
-    const matches = idx.get(JSON.stringify(l[leftKey])) ?? [];
+    const matches = l[leftKey] === null ? [] : idx.get(keyOf(l[leftKey])) ?? [];
     if (!matches.length && how === "left") {
       rows.push({ ...l, ...Object.fromEntries(rightCols.map((c) => [c.name, null])) });
     }
@@ -182,7 +216,7 @@ export function convertColumnType(d: Dataset, column: string, type: ColumnType):
 /** Safe arithmetic calculate: column op (column|constant). No eval, no code. */
 export function calculateColumn(d: Dataset, as: string, left: string,
   op: "+" | "-" | "*" | "/", right: string | number): Dataset {
-  col(d, left); if (typeof right === "string") col(d, right);
+  numericCol(d, left); if (typeof right === "string") numericCol(d, right);
   const rows = d.rows.map((r) => {
     const a = r[left], b = typeof right === "string" ? r[right] : right;
     const v = typeof a === "number" && typeof b === "number"
@@ -204,9 +238,14 @@ export function compareDatasets(a: Dataset, b: Dataset): {
       .map((c) => `${c.name}: ${c.type} -> ${b.columns.find((x) => x.name === c.name)!.type}`),
   };
 }
+/** Text a spreadsheet would run as a formula gets a leading '; numbers and phone numbers stay as they are. */
+const neutral = (v: string) => /^[=+\-@\t\r]/.test(v) && !/^[+-][\d\s().-]+$/.test(v) ? `'${v}` : v;
 export function datasetToCsv(d: Dataset): string {
-  const esc = (v: CellValue) => v === null ? "" : /[",\n\r]/.test(String(v))
-    ? `"${String(v).replace(/"/g, '""')}"` : String(v);
+  const esc = (v: CellValue) => {
+    if (v === null) return "";
+    const text = typeof v === "string" ? neutral(v) : String(v);
+    return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+  };
   return [d.columns.map((c) => esc(c.name)).join(","),
     ...d.rows.map((r) => d.columns.map((c) => esc(r[c.name])).join(","))].join("\n") + "\n";
 }

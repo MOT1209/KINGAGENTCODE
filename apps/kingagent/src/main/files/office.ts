@@ -19,7 +19,7 @@ interface Rel {
   external: boolean;
 }
 
-function parseRels(xml: string | undefined, fromPart: string): Map<string, Rel> {
+export function parseRels(xml: string | undefined, fromPart: string): Map<string, Rel> {
   const out = new Map<string, Rel>();
   if (!xml) return out;
   for (const r of descendants(parseXml(xml), "Relationship")) {
@@ -176,12 +176,26 @@ function isDateFormat(code: string): boolean {
   return /[dmyhs]/i.test(bare) && !/^[#0.,%E+\- ]*$/i.test(bare) && /[dy]/i.test(bare);
 }
 
-function serialToIso(serial: number, date1904: boolean): string {
-  const ms = Math.round((serial - (date1904 ? -1462 : 25569)) * 86400 * 1000);
+export function serialToIso(serial: number, date1904: boolean): string {
+  const ms = Math.round((serial - (date1904 ? 24107 : 25569)) * 86400 * 1000);
   const d = new Date(ms);
   if (Number.isNaN(d.getTime())) return String(serial);
   const iso = d.toISOString();
   return serial % 1 === 0 ? iso.slice(0, 10) : iso.slice(0, 19).replace("T", " ");
+}
+
+/** Indexes of the cell styles that show a number as a date. */
+export function dateStyleIndexes(stylesXml: string | undefined): Set<number> {
+  const out = new Set<number>();
+  if (!stylesXml) return out;
+  const st = parseXml(stylesXml);
+  const custom = new Map(descendants(st, "numFmt").map((f) => [Number(f.attrs.numFmtId), f.attrs.formatCode ?? ""]));
+  const xfs = firstChild(st, "cellXfs");
+  childrenNamed(xfs ?? { name: "", attrs: {}, children: [] }, "xf").forEach((xf, i) => {
+    const id = Number(xf.attrs.numFmtId ?? 0);
+    if (DATE_FMT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))) out.add(i);
+  });
+  return out;
 }
 
 export interface XlsxOptions {
@@ -202,17 +216,7 @@ export function readXlsx(data: Uint8Array, opts: XlsxOptions = {}): DocumentCont
   const rels = parseRels(head.get(relsPathOf(wbPath)), wbPath);
   const date1904 = ["1", "true"].includes(firstChild(wb, "workbookPr")?.attrs.date1904 ?? "");
   const shared = head.get("xl/sharedStrings.xml") ? childrenNamed(parseXml(head.get("xl/sharedStrings.xml")!), "si").map((si) => descendants(si, "t").filter((t) => !descendantsOfPhonetic(si, t)).map(textOf).join("")) : [];
-  // Styles: which cell style indexes are dates.
-  const dateStyles = new Set<number>();
-  if (head.get("xl/styles.xml")) {
-    const st = parseXml(head.get("xl/styles.xml")!);
-    const custom = new Map(descendants(st, "numFmt").map((f) => [Number(f.attrs.numFmtId), f.attrs.formatCode ?? ""]));
-    const xfs = firstChild(st, "cellXfs");
-    childrenNamed(xfs ?? { name: "", attrs: {}, children: [] }, "xf").forEach((xf, i) => {
-      const id = Number(xf.attrs.numFmtId ?? 0);
-      if (DATE_FMT_IDS.has(id) || (custom.has(id) && isDateFormat(custom.get(id)!))) dateStyles.add(i);
-    });
-  }
+  const dateStyles = dateStyleIndexes(head.get("xl/styles.xml"));
   const sheets = descendants(wb, "sheet").map((s, i) => ({
     index: i + 1,
     name: s.attrs.name ?? `Sheet${i + 1}`,

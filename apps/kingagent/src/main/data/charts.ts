@@ -1,6 +1,9 @@
 /** Phase 4 charts: computed from actual dataset values, with metadata. */
 import type { ChartSpec, ChartType, Dataset } from "../../shared/data";
-import { aggregateDataset } from "./dataset";
+import { aggregateDataset, extent } from "./dataset";
+
+/** Most categories drawn; more would be unreadable. */
+const MAX_POINTS = { bar: 100, pie: 20, line: 2000 } as const;
 
 export function buildChart(d: Dataset, type: ChartType, xColumn: string, yColumn?: string,
   opts: { title?: string; units?: string; bins?: number } = {}): ChartSpec {
@@ -12,7 +15,7 @@ export function buildChart(d: Dataset, type: ChartType, xColumn: string, yColumn
   if (type === "histogram") {
     const nums = d.rows.map((r) => r[xColumn]).filter((v): v is number => typeof v === "number");
     if (!nums.length) throw new Error(`Column ${xColumn} has no numeric values for a histogram.`);
-    const bins = opts.bins ?? 10, min = Math.min(...nums), max = Math.max(...nums);
+    const bins = opts.bins ?? 10, { min, max } = extent(nums);
     const width = (max - min) / bins || 1;
     const counts = Array.from({ length: bins }, () => 0);
     for (const n of nums) counts[Math.min(bins - 1, Math.floor((n - min) / width))]++;
@@ -30,20 +33,22 @@ export function buildChart(d: Dataset, type: ChartType, xColumn: string, yColumn
   }
   const agg = aggregateDataset(d, [xColumn],
     [{ column: yColumn ?? xColumn, fn: yColumn ? "sum" : "count", as: "value" }]);
-  const points = agg.rows.flatMap((r) => typeof r.value === "number"
+  const all = agg.rows.flatMap((r) => typeof r.value === "number"
     ? [{ x: String(r[xColumn] ?? "(null)"), y: r.value }] : []);
-  if (!points.length) throw new Error("No plottable values.");
+  if (!all.length) throw new Error("No plottable values.");
+  const points = all.slice(0, MAX_POINTS[type]);
   const limitations = type === "pie" && points.some((p) => p.y < 0)
     ? ["Pie chart with negative values is misleading; prefer bar."] : [];
+  if (points.length < all.length) limitations.push(`Only the first ${points.length} of ${all.length} categories are drawn; filter or group the data first.`);
   return { ...base, aggregation: yColumn ? `sum(${yColumn}) grouped by ${xColumn}` : `count grouped by ${xColumn}`,
     points, limitations };
 }
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 /** Deterministic SVG rendering of a computed chart (bar/line/pie/scatter/histogram). */
 export function chartToSvg(chart: ChartSpec, width = 800, height = 500): string {
   const pad = 60, w = width - pad * 2, h = height - pad * 2;
   const ys = chart.points.map((p) => p.y);
-  const maxY = Math.max(...ys, 0), minY = Math.min(...ys, 0);
+  const { min: minY, max: maxY } = extent([0, ...ys]);
   const yScale = (y: number) => pad + h - ((y - minY) / (maxY - minY || 1)) * h;
   let body = "";
   if (chart.type === "pie") {
@@ -58,8 +63,8 @@ export function chartToSvg(chart: ChartSpec, width = 800, height = 500): string 
       body += `<path d="M${cx},${cy} L${x1.toFixed(1)},${y1.toFixed(1)} A${r},${r} 0 ${sweep > Math.PI ? 1 : 0} 1 ${x2.toFixed(1)},${y2.toFixed(1)} Z" fill="${colors[i % colors.length]}"><title>${esc(String(p.x))}: ${p.y}</title></path>`;
     });
   } else if (chart.type === "line" || chart.type === "scatter") {
-    const xs = chart.points.map((p) => typeof p.x === "number" ? p.x : chart.points.indexOf(p));
-    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const xs = chart.points.map((p, i) => typeof p.x === "number" ? p.x : i);
+    const { min: minX, max: maxX } = extent(xs);
     const xScale = (x: number) => pad + ((x - minX) / (maxX - minX || 1)) * w;
     if (chart.type === "line") {
       body = `<polyline fill="none" stroke="#2563eb" stroke-width="2" points="${chart.points.map((p, i) => `${xScale(xs[i]).toFixed(1)},${yScale(p.y).toFixed(1)}`).join(" ")}"/>`;

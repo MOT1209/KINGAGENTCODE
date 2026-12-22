@@ -7,7 +7,7 @@ export type DocBlock =
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "table"; rows: string[][] }
   | { kind: "image"; alt: string; pngBase64?: string };
-export interface SheetModel { name: string; rows: string[][]; columnWidths?: number[] }
+export interface SheetModel { name: string; rows: string[][]; columnWidths?: number[]; /** Typed cells, used instead of `rows`: text stays text (never a formula or a number). */ values?: (string | number | boolean | null)[][] }
 export interface SlideModel { title: string; bullets: string[] }
 export interface DocumentModel {
   title: string; author?: string; blocks: DocBlock[];

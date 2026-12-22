@@ -188,7 +188,8 @@ const exportData = defineTool({
     const format = FORMATS.find((f) => f === extensionOf(target));
     if (!format) return h.fail("path must end in .csv, .xlsx or .svg.");
     const exists = `${target} already exists; export_data never replaces a file. Choose a new name.`;
-    if (await fs.stat(abs).then(() => true, () => false)) return h.fail(exists);
+    // Only to say so before asking the user; opening with "wx" below is what protects the file.
+    if ((await fs.readdir(path.dirname(abs)).catch(() => [])).includes(path.basename(abs))) return h.fail(exists);
     const l = await loadAll("export_data", input.source, input.steps, ctx, h);
     if ("denied" in l) return h.deny(l.denied);
     if ("error" in l) return h.fail(l.error);

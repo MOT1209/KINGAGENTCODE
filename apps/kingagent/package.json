@@ -19,7 +19,7 @@
     "dist:dir": "npm run build && electron-builder --win --dir --config electron-builder.config.cjs"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
+    "@anthropic-ai/sdk": "^1.23.0",
     "@lydell/node-pty": "1.1.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "cross-spawn": "7.1.2",

@@ -15,7 +15,7 @@ import type { McpManager } from "../src/main/mcp/manager";
 import type { ApprovalRequest } from "../src/shared/types";
 import type { SessionMode } from "../src/shared/modes";
 
-const READS = ["list_directory", "read_file", "search_files", "project_overview", "git_status", "git_diff", "inspect_file", "read_document", "list_archive", "inspect_data", "query_data", "web_search", "web_fetch"];
+const READS = ["list_directory", "read_file", "search_files", "project_overview", "git_status", "git_diff", "command_output", "inspect_file", "read_document", "list_archive", "inspect_data", "query_data", "web_search", "web_fetch"];
 
 describe("built-in tool registry", () => {
   it("offers the original tools in their original order, plus the file intelligence tools among the reads", () => {

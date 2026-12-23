@@ -28,6 +28,7 @@ import type { TranscriptAttachment } from "../../shared/attachments";
 import { MAX_RETRY_WAIT_MS, RETRY_DELAYS_MS, pause } from "./providers/retry";
 import { COMPACT_AT, COMPACT_MIN_TURNS, compact } from "./compaction";
 import type { SearchConfig } from "../web/search";
+import { BackgroundCommands } from "../backgroundCommands";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -469,6 +470,7 @@ export class AgentManager {
     this.push(l, { kind: "user", text: shown, at: now(), ...(extra.attachments?.length ? { attachments: extra.attachments } : {}) });
     this.status(l, "thinking");
     let reason = "completed";
+    const background = new BackgroundCommands(signal);
     // Delegated agents work in their own worktree, which is reviewed and merged as a whole.
     const recorder = l.child ? undefined : this.deps.checkpoints?.turn(id, l.record.projectPath);
     try {
@@ -700,6 +702,7 @@ export class AgentManager {
               ...(delegation ? { delegation } : {}),
               vision: this.visionFor(l),
               web: this.webAccess(),
+              background,
               ...(recorder ? { recordWrite: recorder.record } : {}),
             },
             mcpTools,
@@ -733,6 +736,8 @@ export class AgentManager {
         this.notice(l, "error", (err as Error).message || String(err));
       }
     } finally {
+      const left = background.stopAll();
+      if (left) this.notice(l, "info", tm("main.agent.backgroundStopped", { count: left }));
       this.settleRunningTools(l, reason);
       // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
       this.push(l, { kind: "worked", ms: Date.now() - started, at: now(), ...(recorder?.id ? { checkpoint: recorder.id } : {}) });

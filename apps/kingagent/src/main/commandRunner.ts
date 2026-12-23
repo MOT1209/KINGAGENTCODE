@@ -45,7 +45,7 @@ export const POWERSHELL_UTF8_PREFIX =
 export function runShellCommand(
   command: string,
   cwd: string,
-  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void } = {},
+  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void; /** For background commands, which end with their task. */ noTimeout?: boolean } = {},
 ): Promise<CommandResult> {
   const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const isWin = process.platform === "win32";
@@ -82,10 +82,12 @@ export function runShellCommand(
     };
     child.stdout?.on("data", (data: Buffer) => appendText(outDecoder.write(data)));
     child.stderr?.on("data", (data: Buffer) => appendText(errDecoder.write(data)));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree(child.pid);
-    }, timeoutMs);
+    const timer = opts.noTimeout
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true;
+          killTree(child.pid);
+        }, timeoutMs);
     const onAbort = () => {
       cancelled = true;
       killTree(child.pid);

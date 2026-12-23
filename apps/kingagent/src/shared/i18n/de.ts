@@ -800,6 +800,7 @@ export const de: Record<keyof typeof en, string> = {
   "main.agent.cancelled": "Aufgabe abgebrochen.",
   "main.agent.streamRetry": "Der Antwort-Stream wurde unterbrochen; die Runde wird wiederholt.",
   "main.agent.retrying": "{error} · Neuer Versuch in {seconds} s ({attempt}/{count}).",
+  "main.agent.backgroundStopped": "{count} Hintergrundbefehl(e) am Ende der Aufgabe beendet.",
   "perm.web": "Web-Zugriff",
   "perm.web.hint": "Im Web suchen und Seiten lesen. Adressen und Suchbegriffe verlassen diesen Computer. Adressen im lokalen Netz werden immer abgelehnt.",
   "approval.kind.web": "Web",

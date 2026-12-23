@@ -868,6 +868,7 @@ export const en = {
   "main.agent.cancelled": "Task cancelled.",
   "main.agent.streamRetry": "The response stream was interrupted; retrying the turn.",
   "main.agent.retrying": "{error} · Trying again in {seconds} s ({attempt}/{count}).",
+  "main.agent.backgroundStopped": "Stopped {count} background command(s) at the end of the task.",
   "perm.web": "Web access",
   "perm.web.hint": "Search and read web pages. Addresses and search words leave this computer. Local network addresses are always refused.",
   "approval.kind.web": "Web",

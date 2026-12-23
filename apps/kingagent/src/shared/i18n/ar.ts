@@ -870,6 +870,7 @@ export const ar: Record<keyof typeof en, string> = {
   "main.agent.cancelled": "أُلغيت المهمة.",
   "main.agent.streamRetry": "انقطع بثّ الرد؛ تُعاد الدورة.",
   "main.agent.retrying": "{error} · محاولة جديدة بعد {seconds} ث ({attempt}/{count}).",
+  "main.agent.backgroundStopped": "أُوقفت أوامر الخلفية ({count}) عند انتهاء المهمة.",
   "perm.web": "الوصول إلى الويب",
   "perm.web.hint": "البحث وقراءة صفحات الويب. تخرج العناوين وكلمات البحث من هذا الجهاز. عناوين الشبكة المحلية مرفوضة دائمًا.",
   "approval.kind.web": "الويب",

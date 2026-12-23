@@ -15,6 +15,7 @@ import { COMPUTER_TOOLS } from "./builtins/computerTools";
 import { WEB_TOOLS } from "./builtins/webTools";
 import type { SearchConfig } from "../web/search";
 import type { FetchOptions } from "../web/fetch";
+import type { BackgroundCommands } from "../backgroundCommands";
 import type { VisionFn } from "../windows/vision";
 
 export { applyEdit, numberLines, CHANGED_DURING_APPROVAL } from "./builtins/workspaceTools";
@@ -42,6 +43,8 @@ export interface ToolContext {
   recordWrite?: (abs: string, content: string | Uint8Array) => Promise<void>;
   /** Search service from the settings; absent: the web tools are unavailable. */
   web?: { search: SearchConfig; fetchOptions?: FetchOptions };
+  /** Background commands of the running task. */
+  background?: BackgroundCommands;
   /** Screenshot understanding with the session's own provider (absent: vision unavailable). */
   vision?: VisionFn;
 }

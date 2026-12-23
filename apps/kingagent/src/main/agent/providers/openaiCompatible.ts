@@ -1,5 +1,6 @@
 import type { ProviderConfig, ProviderKind } from "../../../shared/types";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
+import { brokenOff, markConnection, markHttp, readSse } from "./retry";
 import { errorDetail } from "../../freellmapi";
 import { statusFromHttp } from "../../../shared/modelCatalog";
 import { tm } from "../../i18n";
@@ -39,17 +40,6 @@ interface StreamChunk {
     finish_reason?: string | null;
   }>;
   usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
-}
-
-/** Parse one SSE buffer; returns complete `data:` payloads and the unconsumed remainder. */
-export function splitSse(buffer: string): { events: string[]; rest: string } {
-  const events: string[] = [];
-  const lines = buffer.split(/\r?\n/);
-  const rest = lines.pop() ?? "";
-  for (const line of lines) {
-    if (line.startsWith("data:")) events.push(line.slice(5).trim());
-  }
-  return { events, rest };
 }
 
 /** Accumulates streamed chat-completion chunks into text and tool calls. */
@@ -243,38 +233,31 @@ export class OpenAICompatibleSession implements ProviderSession {
       res = await fetch(`${base}/chat/completions`, { method: "POST", headers, body: JSON.stringify(body), signal, ...(redirect ? { redirect } : {}) });
     } catch (err) {
       if (signal.aborted) throw err;
-      throw new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT");
+      throw markConnection(new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT"), err);
     }
     if (!res.ok || !res.body) {
-      throw this.httpError(res.status, await res.text().catch(() => ""));
+      const text = await res.text().catch(() => "");
+      throw markHttp(this.httpError(res.status, text), res.status, text, res.headers);
     }
 
     const acc = new ChunkAccumulator();
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const { events, rest } = splitSse(buffer);
-      buffer = rest;
-      for (const ev of events) {
-        if (ev === "[DONE]") continue;
-        let chunk: StreamChunk;
-        try {
-          chunk = JSON.parse(ev) as StreamChunk;
-        } catch {
-          continue; // keep-alive or malformed line
-        }
-        const failed = this.streamError(chunk);
-        if (failed) {
-          await reader.cancel().catch(() => {});
-          throw failed;
-        }
-        acc.push(chunk, cb.onText, cb.onThinking);
+    let ended = false;
+    for await (const ev of readSse(res, this.cfg.label, signal)) {
+      if (ev === "[DONE]") {
+        ended = true;
+        continue;
       }
+      let chunk: StreamChunk;
+      try {
+        chunk = JSON.parse(ev) as StreamChunk;
+      } catch {
+        continue; // keep-alive or malformed line
+      }
+      const failed = this.streamError(chunk);
+      if (failed) throw failed;
+      acc.push(chunk, cb.onText, cb.onThinking);
     }
+    if (!ended && !acc.finishReason) throw brokenOff(this.cfg.label);
     cb.onUsage(acc.inputTokens, acc.outputTokens);
 
     const calls = acc.toolCalls();

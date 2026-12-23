@@ -790,6 +790,7 @@ export const de: Record<keyof typeof en, string> = {
   "main.agent.maxTurns": "Nach {count} Agenten-Runden angehalten. Sende eine Nachricht, um fortzufahren.",
   "main.agent.cancelled": "Aufgabe abgebrochen.",
   "main.agent.streamRetry": "Der Antwort-Stream wurde unterbrochen; die Runde wird wiederholt.",
+  "main.agent.retrying": "{error} · Neuer Versuch in {seconds} s ({attempt}/{count}).",
 
   "main.approval.runCommand": "Befehl ausführen",
   "main.approval.runCommandDetail": "Der Agent möchte einen Befehl im Arbeitsbereich ausführen.",
@@ -831,7 +832,7 @@ export const de: Record<keyof typeof en, string> = {
   "main.provider.setModel": "Lege unter Einstellungen → Anbieter einen Modellnamen für „{label}“ fest.",
   "main.provider.setModelAi": "Lege unter Einstellungen → KI-Anbieter ein Modell für „{label}“ fest.",
   "main.provider.cannotReach": "{base} ist nicht erreichbar: {error}",
-  "main.provider.noCompleted": "{label} hat den Stream ohne abgeschlossene Antwort beendet.",
+  "main.provider.brokenOff": "Die Verbindung zu {label} brach ab, bevor die Antwort vollständig war.",
   "main.provider.freeNoKey": "Für „{label}“ ist kein einheitlicher API-Schlüssel gespeichert. Kopiere ihn von der Keys-Seite des FreeLLMAPI-Dashboards nach Einstellungen → Anbieter.",
   "main.provider.freeNoTools": "„{model}“ unterstützt keine Tool-Aufrufe (FreeLLMAPI listet kein „tools“ in seinen supported_parameters), und der Agent von KingAgent braucht Tools. Wähle unter Einstellungen → Anbieter ein mit „tools“ markiertes Modell oder einen Routing-Modus wie auto.",
   "main.provider.freeNoModel": "Für „{label}“ ist kein Modell ausgewählt. Wähle unter Einstellungen → Anbieter ein mit „tools“ markiertes Modell oder einen Routing-Modus wie auto.",

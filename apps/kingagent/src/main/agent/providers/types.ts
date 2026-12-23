@@ -150,6 +150,11 @@ export function trimOutputs(
 }
 
 export class ProviderError extends Error {
+  /** Set for temporary failures (see retry.ts): ask again, or only when the server answered before in this task. */
+  retry?: "yes" | "if-reached";
+  /** How long the server asked to wait. */
+  retryAfterMs?: number;
+
   /**
    * The test status this error stands for, when known. Messages are translated for the
    * user, so callers must not classify them by their text; this field is the reliable signal.

@@ -1,6 +1,6 @@
 import { isRoutingAliasId, normalizeFreeLlmBaseUrl, type FreeLlmModel } from "../../../shared/freellmapi";
 import type { ProviderConfig } from "../../../shared/types";
-import { statusFromHttp } from "../../../shared/modelCatalog";
+import { statusFromErrorMessage, statusFromHttp } from "../../../shared/modelCatalog";
 import { errorDetail, freeLlmHeaders } from "../../freellmapi";
 import { OpenAICompatibleSession } from "./openaiCompatible";
 import { ProviderError, type TurnArgs } from "./types";
@@ -62,7 +62,10 @@ export class FreeLlmApiSession extends OpenAICompatibleSession {
     if (err === undefined || err === null) return null;
     const raw = typeof err === "string" ? err : typeof (err as { message?: unknown }).message === "string" ? (err as { message: string }).message : JSON.stringify(err);
     const detail = errorDetail(raw, this.apiKey) || tm("main.provider.noDetails");
-    return new ProviderError(tm("main.provider.freeStreamError", { label: this.cfg.label, detail }));
+    const failure = new ProviderError(tm("main.provider.freeStreamError", { label: this.cfg.label, detail }));
+    const status = statusFromErrorMessage(raw);
+    if (status === "RATE_LIMITED" || status === "SERVICE_UNAVAILABLE") failure.retry = "yes";
+    return failure;
   }
 
   protected override httpError(status: number, body: string): ProviderError {

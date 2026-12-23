@@ -22,8 +22,9 @@ import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { canTitle, generateTitle } from "./titles";
 import { analyzeScreenshot, type VisionFn } from "../windows/vision";
-import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type UserImage } from "./providers/types";
+import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type TurnResult, type UserImage } from "./providers/types";
 import type { TranscriptAttachment } from "../../shared/attachments";
+import { MAX_RETRY_WAIT_MS, RETRY_DELAYS_MS, pause } from "./providers/retry";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -80,6 +81,8 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** Waits before each repeated model request after a temporary failure (tests shorten them). */
+  retryDelaysMs?: number[];
   /** Multi-agent: delegation tools for a session (absent or undefined = none). */
   delegation?: (sessionId: string) => DelegationHost | undefined;
   /** Multi-agent: gate for every model request. */
@@ -445,6 +448,7 @@ export class AgentManager {
       const delegation: DelegationHost | undefined = this.deps.delegation?.(id);
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
+      let reached = false;
       const providerCfg = this.deps.getSettings().providers.find((p) => p.id === l.record.providerId);
       // Keep the history within ~70% of the context window; the rest is for the system prompt, tools and output.
       const historyBudget = Math.floor((providerCfg?.contextLimit ?? 0) * 0.7);
@@ -548,9 +552,29 @@ export class AgentManager {
           },
         });
 
-        const result = this.deps.turnGate
-          ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
-          : await runTurnNow();
+        let result: TurnResult;
+        const delays = this.deps.retryDelaysMs ?? RETRY_DELAYS_MS;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            result = this.deps.turnGate
+              ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
+              : await runTurnNow();
+            reached = true;
+            break;
+          } catch (err) {
+            // Agents that run their own tools may already have changed something: never repeat those.
+            const again = err instanceof ProviderError && !provider.runsOwnTools && (err.retry === "yes" || (err.retry === "if-reached" && reached));
+            if (!again || signal.aborted || attempt >= delays.length) throw err;
+            const wait = Math.max(delays[attempt]!, err.retryAfterMs ?? 0);
+            if (wait > MAX_RETRY_WAIT_MS) throw err;
+            this.notice(l, "warn", tm("main.agent.retrying", { error: err.message, seconds: Math.ceil(wait / 1000), attempt: attempt + 1, count: delays.length }));
+            // The partial answer stays visible above the notice; the new one gets its own item.
+            textIndex = -1;
+            thinkingIndex = -1;
+            await pause(wait, signal);
+            if (signal.aborted) throw err;
+          }
+        }
 
         const lastTurn = turn === MAX_TURNS - 1;
         const stopAtLimit = () => {

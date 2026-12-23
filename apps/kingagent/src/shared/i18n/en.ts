@@ -858,6 +858,7 @@ export const en = {
   "main.agent.maxTurns": "Stopped after {count} agent turns. Send a message to continue.",
   "main.agent.cancelled": "Task cancelled.",
   "main.agent.streamRetry": "The response stream was interrupted; retrying the turn.",
+  "main.agent.retrying": "{error} · Trying again in {seconds} s ({attempt}/{count}).",
 
   "main.approval.runCommand": "Run command",
   "main.approval.runCommandDetail": "The agent wants to run a command in the workspace.",
@@ -900,7 +901,7 @@ export const en = {
   "main.provider.setModel": "Set a model name for \"{label}\" in Settings → Providers.",
   "main.provider.setModelAi": "Set a model for \"{label}\" in Settings → AI providers.",
   "main.provider.cannotReach": "Cannot reach {base}: {error}",
-  "main.provider.noCompleted": "{label} ended the stream without a completed response.",
+  "main.provider.brokenOff": "The connection to {label} broke off before the answer was complete.",
   "main.provider.freeNoKey": "No unified API key is stored for \"{label}\". Copy it from the Keys page of the FreeLLMAPI dashboard into Settings → Providers.",
   "main.provider.freeNoTools": "\"{model}\" does not support tool calls (FreeLLMAPI lists no \"tools\" in its supported_parameters), and KingAgent's agent needs tools. Choose a model marked “tools” or a routing mode such as auto in Settings → Providers.",
   "main.provider.freeNoModel": "No model is selected for \"{label}\". In Settings → Providers, pick a model marked “tools” or a routing mode such as auto.",

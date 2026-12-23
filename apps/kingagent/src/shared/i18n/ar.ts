@@ -860,6 +860,7 @@ export const ar: Record<keyof typeof en, string> = {
   "main.agent.maxTurns": "توقّف الوكيل بعد {count} دورة. أرسل رسالة للمتابعة.",
   "main.agent.cancelled": "أُلغيت المهمة.",
   "main.agent.streamRetry": "انقطع بثّ الرد؛ تُعاد الدورة.",
+  "main.agent.retrying": "{error} · محاولة جديدة بعد {seconds} ث ({attempt}/{count}).",
 
   "main.approval.runCommand": "تشغيل أمر",
   "main.approval.runCommandDetail": "يريد الوكيل تشغيل أمر في مساحة العمل.",
@@ -902,7 +903,7 @@ export const ar: Record<keyof typeof en, string> = {
   "main.provider.setModel": "حدّد اسم نموذج لـ \"{label}\" في الإعدادات ← المزوّدون.",
   "main.provider.setModelAi": "حدّد نموذجاً لـ \"{label}\" في الإعدادات ← مزوّدو الذكاء الاصطناعي.",
   "main.provider.cannotReach": "تعذّر الوصول إلى {base}: {error}",
-  "main.provider.noCompleted": "أنهى {label} البثّ دون رد مكتمل.",
+  "main.provider.brokenOff": "انقطع الاتصال بـ {label} قبل اكتمال الرد.",
   "main.provider.freeNoKey": "لا يوجد مفتاح API موحّد محفوظ لـ \"{label}\". انسخه من صفحة المفاتيح في لوحة FreeLLMAPI إلى الإعدادات ← المزوّدون.",
   "main.provider.freeNoTools": "النموذج \"{model}\" لا يدعم استدعاء الأدوات (لا تذكر FreeLLMAPI \"tools\" في supported_parameters)، ووكيل KingAgent يحتاج إلى الأدوات. اختر نموذجاً معلَّماً بـ «tools» أو وضع توجيه مثل auto في الإعدادات ← المزوّدون.",
   "main.provider.freeNoModel": "لم يُختر نموذج لـ \"{label}\". من الإعدادات ← المزوّدون، اختر نموذجاً معلَّماً بـ «tools» أو وضع توجيه مثل auto.",

@@ -4,7 +4,33 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
-## [0.3.6] — 2026-12-23
+## [0.4.0] — 2026-12-23
+
+Includes everything listed under 0.3.6, which was prepared but never published.
+
+### Added
+- **The agent can search the web and read pages** (`web_search`, `web_fetch`). Reading a page works out of the box; search needs a service chosen in Settings → Agent (Brave Search or Tavily with your key, or your own SearXNG server). It asks first unless you set *Web access* to Allow. Addresses on this computer or your local network are refused, also after redirects.
+- **Background commands.** The agent can start a server or watcher, go on working and read its output (`run_command` with `background`, then `command_output`). They are stopped when the task ends; use the Terminal panel for a server that should keep running.
+- **Word and PDF files, also in Arabic** (`create_document`): title, headings, paragraphs, lists and tables, right to left for Arabic. It never replaces a file.
+- **Task list, saved notes and results at a glance.** For longer work the agent keeps a task list in the activity panel. It can save a note about your preferences for later conversations, only with your approval; you edit the notes in Settings → Agent. Query results appear as tables and exported charts as pictures under the answer.
+- Reads that need no approval run at the same time.
+- **Edit existing Word and Excel files** (`edit_document`): replace text, append paragraphs and tables, set cells and formulas, keeping the formatting. It asks like any change and can be undone.
+- **Pictures in documents and PowerPoint files.** `create_document` puts PNG and JPEG pictures into Word, PDF and PowerPoint, and writes .pptx presentations.
+- **Search without setup:** until a search service is chosen, `web_search` searches Wikipedia.
+- **Undo also covers commands** the agent ran, in projects up to 3,000 files and 30 MB (dependency and build folders are left out; background commands are not covered).
+- **Notes per project**, next to the notes for every project.
+- **Undo an answer's file changes.** Under each finished answer that changed files, *Undo changes* puts them back exactly as they were, without Git. Files changed since are never overwritten: they are named, and you decide about the others. Changes made by commands and by delegated agents are not covered; the last 50 changing answers of a conversation can be undone.
+- **Long conversations go on.** When a conversation reaches 75 % of the model's context window, the model writes a summary and continues from it, also with Anthropic models that think, where nothing could be shortened before. You still see the whole conversation.
+
+### Fixed
+- On Windows, a failed command now reports the program's own exit code instead of 1.
+- KingAgent says at the start that Claude Code CLI applies its own permissions.
+- Default chart titles use the column names instead of an English sentence.
+- **A short network failure no longer ends a task.** Dropped connections, "too many requests" and server errors are repeated after 2, 5, 15 and 30 seconds, or as long as the server asks (at most 2 minutes). Used-up credit, a rejected key or a wrong address still stop at once.
+- An answer cut off in the middle by the connection was taken for a finished one with OpenAI-compatible providers.
+- With Anthropic, the context ring left out cached input and showed a nearly full conversation as almost empty.
+
+## [0.3.6] — not published; released as part of 0.4.0
 
 ### Added
 - **Data analysis in the conversation.** The agent can now describe CSV, Excel and SQLite files (`inspect_data`), calculate on them exactly (`query_data`: filter, sort, group, join, remove duplicates, calculated columns, or one read-only `SELECT`) and save a result as a new CSV, Excel or SVG chart file (`export_data`). Exports ask like any other file change, never replace a file, and are not available in Plan mode. Arabic files in Windows-1256 are recognised; ids such as `0501234567` keep their zeros. The work runs in a separate process with a time and memory limit. So far tested with a scripted model, not yet with a real one.

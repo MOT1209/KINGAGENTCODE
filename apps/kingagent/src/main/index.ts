@@ -26,6 +26,8 @@ import { ModelCatalogCache } from "./modelDiscovery";
 import { setClientVersion } from "./opencode";
 import { McpManager } from "./mcp/manager";
 import { SessionStore } from "./sessions";
+import { CheckpointStore } from "./checkpoints";
+import { renderPdf } from "./documents/renderPdf";
 import { SettingsStore } from "./settings";
 import { TerminalManager } from "./terminal";
 import { ToolLog } from "./toolLog";
@@ -236,6 +238,13 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     if (!stopRegistered) console.warn(`[computer] global Stop shortcut ${STOP_SHORTCUT} is taken by another app; use the Stop button.`);
     const agent = new AgentManager({
       autoTitles: true,
+      renderPdf,
+      addMemory: (note, project) => {
+        const s = settings.get();
+        const add = (old?: string) => [old, `- ${note}`].filter(Boolean).join("\n");
+        settings.update(project ? { ...s, projectMemory: { ...s.projectMemory, [project]: add(s.projectMemory?.[project]) } } : { ...s, memory: add(s.memory) });
+      },
+      checkpoints: new CheckpointStore(path.join(userData, "checkpoints")),
       systemLocale: () => app.getLocale(),
       sessions,
       approvals,

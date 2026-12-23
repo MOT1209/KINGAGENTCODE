@@ -46,3 +46,7 @@ electron-builder (MIT), electron-vite (MIT), Vite (MIT), Vitest (MIT), TypeScrip
 ## Trademarks
 
 "Claude" and "Claude Code" are trademarks of Anthropic. KingAgent is not affiliated with or endorsed by Anthropic; it uses Anthropic's public API and the documented headless mode of the Claude Code CLI only when the user configures them. Other product names belong to their owners.
+
+### PowerPoint template
+
+`apps/kingagent/src/main/documents/pptxTemplate.ts` holds the default template of python-pptx (https://github.com/scanny/python-pptx), MIT License, © 2013 Steve Canny.

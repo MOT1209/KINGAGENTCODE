@@ -8,7 +8,7 @@ import { gitDiff, gitStatus } from "../../git";
 import { tm } from "../../i18n";
 import { assertWritable, resolveInWorkspace, toWorkspaceRelative } from "../../pathGuard";
 import { listDir, readTextForEdit, readTextIfExists, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../../workspace";
-import { isSecretPath } from "../permissionPolicy";
+import { analyzeCommand, isSecretPath } from "../permissionPolicy";
 import { classifyPsAst, sharedPowerShellAnalyzer } from "../psAst";
 import { defineTool, type BuiltinTool } from "../toolRegistry";
 
@@ -214,6 +214,7 @@ const writeFile = defineTool({
     const g = await h.proposeWrite(abs, before, after, tm(before === null ? "main.approval.createFile" : "main.approval.overwriteFile"));
     if (!g.ok) return h.deny(g.reason);
     if (await changedSince(abs, before)) return h.fail(CHANGED_DURING_APPROVAL);
+    await ctx.recordWrite?.(abs, after);
     await writeTextAtomic(abs, after);
     return h.ok(`${before === null ? "Created" : "Wrote"} ${g.relPath} (${Buffer.byteLength(after)} bytes).`);
   },
@@ -254,12 +255,14 @@ const editFile = defineTool({
     const g = await h.proposeWrite(abs, before, edit.content, tm("main.approval.editFile"));
     if (!g.ok) return h.deny(g.reason);
     if (await changedSince(abs, before)) return h.fail(CHANGED_DURING_APPROVAL);
+    await ctx.recordWrite?.(abs, edit.content);
     await writeTextAtomic(abs, edit.content);
     return h.ok(`Edited ${g.relPath} (${edit.count} replacement(s)).`);
   },
 });
 
 const commandInput = {
+  background: { type: "boolean", description: "Keep running while you go on (a server or watcher); returns an id for command_output." },
   type: "object",
   properties: {
     command: { type: "string" },
@@ -274,6 +277,7 @@ const runCommand = defineTool({
   schema: z.object({
     command: z.string().min(1),
     timeout_ms: z.number().int().min(1000).max(600_000).optional(),
+  background: z.boolean().optional(),
     reason: z.string().optional(),
   }),
   spec: {
@@ -315,7 +319,15 @@ const runCommand = defineTool({
       },
     );
     if (!g.ok) return h.deny(g.reason);
+    if (input.background) {
+      if (!ctx.background) return h.fail("Background commands are not available here.");
+      const id = ctx.background.start(command, ctx.root);
+      return h.ok(`Started in the background as ${id}. Read its output with command_output (wait_for can wait until it is ready). It is stopped when this task ends.`);
+    }
+    const changesFiles = analyzeCommand(command).cls !== "read-only";
+    const done = changesFiles ? await ctx.watchFiles?.() : undefined;
     const res = await runShellCommand(command, ctx.root, { timeoutMs: input.timeout_ms, signal: ctx.signal });
+    await done?.();
     const header = res.cancelled ? "Command cancelled." : res.timedOut ? "Command timed out and was stopped." : `Exit code: ${res.exitCode}`;
     const body = res.output.trim() || "(no output)";
     const failed = res.cancelled || res.timedOut || res.exitCode !== 0;
@@ -327,6 +339,28 @@ const runCommand = defineTool({
   },
 });
 
+const commandOutput = defineTool({
+  access: "read",
+  schema: z.object({ id: z.string().min(1), stop: z.boolean().optional(), wait_ms: z.number().int().min(0).max(60_000).optional(), wait_for: z.string().max(200).optional() }),
+  spec: {
+    name: "command_output",
+    description: "New output of a command started with run_command background:true, and whether it still runs. wait_for waits (up to wait_ms) until that text appears or the command ends. stop:true ends it.",
+    inputSchema: {
+      type: "object",
+      properties: { id: { type: "string" }, stop: { type: "boolean" }, wait_ms: { type: "integer", description: "At most 60000." }, wait_for: { type: "string" } },
+      required: ["id"],
+    },
+  },
+  async run(input, ctx, h) {
+    // Only what an approved run_command of this task started, so no new approval is needed.
+    if (!ctx.background) return h.fail("Background commands are not available here.");
+    if (input.stop) ctx.background.stop(input.id);
+    const r = await ctx.background.read(input.id, { waitMs: input.stop ? 5_000 : input.wait_ms, waitFor: input.wait_for });
+    const state = r.running ? "Still running." : input.stop ? "Stopped." : `Ended with exit code ${r.exitCode}.`;
+    return h.ok(`${state}${r.cut ? " (only the newest output is kept)" : ""}\n${r.output.trim() || "(no new output)"}`);
+  },
+});
+
 /** In the order they are offered: read tools, then write tools. */
 export const WORKSPACE_TOOLS: BuiltinTool[] = [
   listDirectory,
@@ -335,6 +369,7 @@ export const WORKSPACE_TOOLS: BuiltinTool[] = [
   projectOverview,
   gitStatusTool,
   gitDiffTool,
+  commandOutput,
   writeFile,
   editFile,
   runCommand,

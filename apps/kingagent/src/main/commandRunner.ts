@@ -42,10 +42,16 @@ export const POWERSHELL_UTF8_PREFIX =
   "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;";
 
 /** Run one shell command in `cwd`, capturing combined output. Approval happens before this is called. */
+/**
+ * `powershell -Command` ends with 1 for any failure. This passes on the exit code of the
+ * program that failed. It runs after the command and changes nothing when it succeeded.
+ */
+export const POWERSHELL_EXIT_SUFFIX = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }";
+
 export function runShellCommand(
   command: string,
   cwd: string,
-  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void } = {},
+  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void; /** For background commands, which end with their task. */ noTimeout?: boolean } = {},
 ): Promise<CommandResult> {
   const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const isWin = process.platform === "win32";
@@ -53,7 +59,7 @@ export function runShellCommand(
   const env = scrubbedEnv();
   const child = isWin
     ? // Full path: a bare "powershell.exe" would be looked up in the project folder first.
-      spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command], {
+      spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command + POWERSHELL_EXIT_SUFFIX], {
         cwd,
         windowsHide: true,
         env,
@@ -82,10 +88,12 @@ export function runShellCommand(
     };
     child.stdout?.on("data", (data: Buffer) => appendText(outDecoder.write(data)));
     child.stderr?.on("data", (data: Buffer) => appendText(errDecoder.write(data)));
-    const timer = setTimeout(() => {
-      timedOut = true;
-      killTree(child.pid);
-    }, timeoutMs);
+    const timer = opts.noTimeout
+      ? undefined
+      : setTimeout(() => {
+          timedOut = true;
+          killTree(child.pid);
+        }, timeoutMs);
     const onAbort = () => {
       cancelled = true;
       killTree(child.pid);

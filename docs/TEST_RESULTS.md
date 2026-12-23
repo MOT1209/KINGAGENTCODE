@@ -270,3 +270,7 @@ Base commit `76f83bd` plus the uncommitted Gate 4J changes. Full numbers and com
 | `npm run build` | exit 0 |
 | `KINGAGENT_REA_TEST=1 npx vitest run tests/rea.runtime.test.ts` | 4 passed |
 | `KINGAGENT_LIVE_OPENCODE=1 KINGAGENT_LIVE_FREELLMAPI_URL=http://127.0.0.1:31415/v1 npx vitest run tests/opencode.live.test.ts tests/freellmapi.live.test.ts` | 5 passed (live, no credentials), 8 skipped (need keys) |
+
+## Agent evaluation
+
+Ten fixed tasks, run with a real model, show whether a change made the agent better or worse: `KINGAGENT_EVAL=1 KINGAGENT_EVAL_MODEL=<model> npx vitest run tests/agentEval.live.test.ts` in `apps/kingagent` (local Ollama by default; see the file header for other providers; paid providers cost money). The checks themselves are tested in the normal suite (`tests/evalTasks.test.ts`). No model has been evaluated yet.

@@ -1,5 +1,6 @@
 import type { ProviderConfig } from "../../../shared/types";
-import { httpStatusError, requestHeaders, splitSse } from "./openaiCompatible";
+import { httpStatusError, requestHeaders } from "./openaiCompatible";
+import { brokenOff, markConnection, markHttp, readSse } from "./retry";
 import { tm } from "../../i18n";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolCall, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
@@ -10,7 +11,7 @@ interface ResponseObject {
   output?: InputItem[];
   usage?: { input_tokens?: number; output_tokens?: number };
   incomplete_details?: { reason?: string } | null;
-  error?: { message?: string } | null;
+  error?: { message?: string; code?: string } | null;
 }
 
 /** Providers known to return encrypted reasoning for stateless (store: false) use. */
@@ -37,6 +38,8 @@ export function outputToInput(output: InputItem[]): InputItem[] {
 export interface ResponsesStreamState {
   completed: ResponseObject | null;
   failure: string | null;
+  /** The API's error code, e.g. server_error. */
+  failureCode?: string;
 }
 
 /** Apply one Responses streaming event. */
@@ -60,9 +63,11 @@ export function applyResponsesEvent(
       break;
     case "response.failed":
       state.failure = (event.response as ResponseObject)?.error?.message ?? "The response failed.";
+      state.failureCode = (event.response as ResponseObject)?.error?.code;
       break;
     case "error":
       state.failure = String((event as { message?: string }).message ?? "Stream error.");
+      state.failureCode = String((event as { code?: unknown }).code ?? "");
       break;
   }
 }
@@ -109,6 +114,20 @@ export class OpenAIResponsesSession implements ProviderSession {
     return trimOutputs(outputs, () => estimateTokens(this.input), maxTokens);
   }
 
+  historyTokens(): number {
+    return estimateTokens(this.input);
+  }
+
+  checkpoint(): () => void {
+    const length = this.input.length;
+    return () => void this.input.splice(length);
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    this.input = [];
+    this.addUserMessage(text, images);
+  }
+
   addToolResults(results: ToolResult[]): void {
     for (const r of results) {
       this.input.push({ type: "function_call_output", call_id: r.id, output: r.isError ? `ERROR: ${r.content}` : r.content });
@@ -145,34 +164,29 @@ export class OpenAIResponsesSession implements ProviderSession {
       });
     } catch (err) {
       if (signal.aborted) throw err;
-      throw new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT");
+      throw markConnection(new ProviderError(tm("main.provider.cannotReach", { base, error: (err as Error).message }), "INVALID_ENDPOINT"), err);
     }
     if (!res.ok || !res.body) {
-      throw httpStatusError(this.cfg.label, res.status, await res.text().catch(() => ""), this.apiKey);
+      const text = await res.text().catch(() => "");
+      throw markHttp(httpStatusError(this.cfg.label, res.status, text, this.apiKey), res.status, text, res.headers);
     }
 
     const state: ResponsesStreamState = { completed: null, failure: null };
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const { events, rest } = splitSse(buffer);
-      buffer = rest;
-      for (const ev of events) {
-        if (ev === "[DONE]") continue;
-        try {
-          applyResponsesEvent(JSON.parse(ev) as Record<string, unknown>, state, cb.onText, cb.onThinking);
-        } catch {
-          /* ignore malformed lines */
-        }
+    for await (const ev of readSse(res, this.cfg.label, signal)) {
+      if (ev === "[DONE]") continue;
+      try {
+        applyResponsesEvent(JSON.parse(ev) as Record<string, unknown>, state, cb.onText, cb.onThinking);
+      } catch {
+        /* ignore malformed lines */
       }
     }
-    if (state.failure) throw new ProviderError(`${this.cfg.label}: ${state.failure}`);
+    if (state.failure) {
+      const err = new ProviderError(`${this.cfg.label}: ${state.failure}`);
+      if (state.failureCode === "server_error" || state.failureCode === "rate_limit_exceeded") err.retry = "yes";
+      throw err;
+    }
     const response = state.completed;
-    if (!response) throw new ProviderError(tm("main.provider.noCompleted", { label: this.cfg.label }));
+    if (!response) throw brokenOff(this.cfg.label);
     cb.onUsage(response.usage?.input_tokens ?? 0, response.usage?.output_tokens ?? 0);
 
     const output = response.output ?? [];

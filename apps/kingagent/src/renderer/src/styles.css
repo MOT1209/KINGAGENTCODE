@@ -3136,7 +3136,50 @@ html[dir="rtl"] .picker-item-model {
 .worked-file {
   cursor: pointer;
   font: inherit;
+  color: inherit;
+  background: transparent;
   font-size: var(--fs-sm);
+}
+.task-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.task-list li.done {
+  opacity: 0.6;
+}
+.task-list li.in_progress {
+  font-weight: 600;
+}
+.results {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.result-table {
+  max-height: 320px;
+  overflow: auto;
+}
+.result-table table {
+  border-collapse: collapse;
+  font-size: var(--fs-sm);
+}
+.result-table th,
+.result-table td {
+  border: 1px solid var(--border);
+  padding: 4px 10px;
+  text-align: start;
+}
+.result-chart {
+  max-width: 100%;
+  background: #fff;
+  border-radius: 8px;
+}
+.undo-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
 }
 .attach-chip.conversation {
   border-color: var(--info);

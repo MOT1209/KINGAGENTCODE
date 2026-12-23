@@ -143,7 +143,7 @@ export async function readTextIfExists(absPath: string): Promise<string | null> 
   }
 }
 
-export async function writeTextAtomic(absPath: string, content: string): Promise<void> {
+export async function writeTextAtomic(absPath: string, content: string | Uint8Array): Promise<void> {
   await fsp.mkdir(path.dirname(absPath), { recursive: true });
   // A random part keeps two writes to the same file (e.g. two sessions) from sharing a temporary file.
   const tmp = `${absPath}.kingagent-${process.pid}-${randomUUID().slice(0, 8)}.tmp`;

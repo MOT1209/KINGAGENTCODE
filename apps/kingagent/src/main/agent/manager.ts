@@ -10,20 +10,25 @@ import type {
 } from "../../shared/types";
 import { capMode, capPermissions } from "../orchestrator/permissionCeiling";
 import type { ToolPermissions } from "../../shared/types";
-import { decide, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
+import { decide, isSecretPath, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import type { FreeLlmModel } from "../../shared/freellmapi";
 import type { CatalogModel } from "../../shared/modelCatalog";
 import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
+import type { CheckpointStore, UndoResult } from "../checkpoints";
 import type { ToolLog } from "../toolLog";
 import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
 import { canTitle, generateTitle } from "./titles";
 import { analyzeScreenshot, type VisionFn } from "../windows/vision";
-import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type UserImage } from "./providers/types";
+import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type TurnResult, type UserImage } from "./providers/types";
 import type { TranscriptAttachment } from "../../shared/attachments";
+import { MAX_RETRY_WAIT_MS, RETRY_DELAYS_MS, pause } from "./providers/retry";
+import { COMPACT_AT, COMPACT_MIN_TURNS, compact } from "./compaction";
+import type { SearchConfig } from "../web/search";
+import { BackgroundCommands } from "../backgroundCommands";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -32,6 +37,8 @@ import path from "node:path";
 import { tm } from "../i18n";
 
 const MAX_TURNS = 80;
+/** Built-in reads that may run at the same time. */
+const PARALLEL_TOOLS = new Set(["list_directory", "read_file", "search_files", "project_overview", "inspect_file", "read_document", "list_archive"]);
 /** While a task runs, its session is saved this long after the last change, so a crash loses little. */
 export const SAVE_DEBOUNCE_MS = 2_000;
 
@@ -58,6 +65,8 @@ interface Live {
   provider: ProviderSession | null;
   providerFingerprint: string;
   abort: AbortController | null;
+  /** An undo is writing files; no task may start meanwhile. */
+  undoing?: boolean;
   /** Pending debounced save of a running session. */
   saveTimer?: NodeJS.Timeout;
   /** The title taken from the first message; replaced by a model-written title once. */
@@ -80,6 +89,16 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** Appends a note the user approved (the remember tool). */
+  addMemory?: (note: string, project?: string) => void;
+  /** Tests only: sees each system prompt. */
+  onSystemPrompt?: (system: string) => void;
+  /** PDF printing with the app's browser engine. */
+  renderPdf?: (html: string) => Promise<Uint8Array>;
+  /** Saves files before the agent changes them; without it turns cannot be undone. */
+  checkpoints?: CheckpointStore;
+  /** Waits before each repeated model request after a temporary failure (tests shorten them). */
+  retryDelaysMs?: number[];
   /** Multi-agent: delegation tools for a session (absent or undefined = none). */
   delegation?: (sessionId: string) => DelegationHost | undefined;
   /** Multi-agent: gate for every model request. */
@@ -233,12 +252,35 @@ export class AgentManager {
     return l.record;
   }
 
+  /** The user undoes the file changes of one finished turn. Only an explicit user action (IPC) calls this. */
+  async undoTurn(id: string, checkpoint: string, skipChanged = false): Promise<UndoResult> {
+    const l = this.get(id);
+    if (l.abort || l.undoing) throw new Error(tm("main.agent.busy"));
+    const index = l.record.transcript.findIndex((t) => t.kind === "worked" && t.checkpoint === checkpoint && !t.undone);
+    const item = l.record.transcript[index];
+    if (!this.deps.checkpoints || item?.kind !== "worked") throw new Error(tm("main.undo.gone"));
+    l.undoing = true;
+    try {
+      const result = await this.deps.checkpoints.undo(id, checkpoint, l.record.projectPath, skipChanged).catch((err: NodeJS.ErrnoException) => {
+        throw err.code === "ENOENT" ? new Error(tm("main.undo.gone"), { cause: err }) : err;
+      });
+      if (result.changed.length && !skipChanged) return result;
+      this.update(l, index, { ...item, undone: true });
+      l.record.undoneFiles = [...new Set([...(l.record.undoneFiles ?? []), ...result.restored])];
+      this.deps.sessions.save(l.record);
+      return result;
+    } finally {
+      l.undoing = false;
+    }
+  }
+
   delete(id: string): void {
     this.cancel(id);
     this.cancelSave(this.live.get(id));
     this.live.get(id)?.provider?.dispose?.();
     this.live.delete(id);
     this.deps.sessions.delete(id);
+    this.deps.checkpoints?.deleteSession(id);
     this.deps.onSessionDeleted?.(id);
   }
 
@@ -384,6 +426,7 @@ export class AgentManager {
       l.provider.dispose?.();
     }
     if (l.record.native && l.record.native.kind !== cfg.kind && l.record.transcript.length) {
+      l.record.contextTokens = undefined; // the other provider's history is not sent
       this.notice(
         l,
         "warn",
@@ -421,7 +464,7 @@ export class AgentManager {
    */
   async send(id: string, text: string, extra: { images?: UserImage[]; attachments?: TranscriptAttachment[]; display?: string } = {}): Promise<void> {
     const l = this.get(id);
-    if (l.abort) throw new Error(tm("main.agent.busy"));
+    if (l.abort || l.undoing) throw new Error(tm("main.agent.busy"));
     const abort = new AbortController();
     l.abort = abort;
     const signal = abort.signal;
@@ -435,16 +478,49 @@ export class AgentManager {
     this.push(l, { kind: "user", text: shown, at: now(), ...(extra.attachments?.length ? { attachments: extra.attachments } : {}) });
     this.status(l, "thinking");
     let reason = "completed";
+    const background = new BackgroundCommands(signal);
+    // Delegated agents work in their own worktree, which is reviewed and merged as a whole.
+    const recorder = l.child ? undefined : this.deps.checkpoints?.turn(id, l.record.projectPath);
     try {
       const provider = this.ensureProvider(l);
       if (extra.images?.length && !provider.imageInput) throw new ProviderError(tm("main.attach.noImages"));
-      provider.addUserMessage(text, extra.images ?? []);
+      const undone = l.record.undoneFiles;
+      l.record.undoneFiles = undefined;
+      const note = undone?.length ? `[KingAgent: the user undid earlier changes of yours. These files are back to their previous state; read them again before you rely on them: ${undone.join(", ")}]\n\n` : "";
+      provider.addUserMessage(note + text, extra.images ?? []);
+      // The CLI decides about its own tools; say so once per conversation.
+      if (provider.kind === "claude-cli" && !l.record.transcript.some((t) => t.kind === "notice" && t.text === tm("main.agent.cliOwnRules"))) this.notice(l, "warn", tm("main.agent.cliOwnRules"));
       const summary = await summarizeProject(l.record.projectPath);
       const instructions = await readProjectInstructions(l.record.projectPath);
 
       const delegation: DelegationHost | undefined = this.deps.delegation?.(id);
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
+      let reached = false;
+      let nextCompaction = 0;
+      const gated = (run: () => Promise<TurnResult>) =>
+        this.deps.turnGate ? this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, run, signal) : run();
+      /** One model request; a temporary failure is repeated after a wait. */
+      const request = async (run: () => Promise<TurnResult>, onRetry: () => void): Promise<TurnResult> => {
+        const delays = this.deps.retryDelaysMs ?? RETRY_DELAYS_MS;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const result = await gated(run);
+            reached = true;
+            return result;
+          } catch (err) {
+            // Agents that run their own tools may already have changed something: never repeat those.
+            const again = err instanceof ProviderError && !provider.runsOwnTools && (err.retry === "yes" || (err.retry === "if-reached" && reached));
+            if (!again || signal.aborted || attempt >= delays.length) throw err;
+            const wait = Math.max(delays[attempt]!, err.retryAfterMs ?? 0);
+            if (wait > MAX_RETRY_WAIT_MS) throw err;
+            this.notice(l, "warn", tm("main.agent.retrying", { error: err.message, seconds: Math.ceil(wait / 1000), attempt: attempt + 1, count: delays.length }));
+            onRetry();
+            await pause(wait, signal);
+            if (signal.aborted) throw err;
+          }
+        }
+      };
       const providerCfg = this.deps.getSettings().providers.find((p) => p.id === l.record.providerId);
       // Keep the history within ~70% of the context window; the rest is for the system prompt, tools and output.
       const historyBudget = Math.floor((providerCfg?.contextLimit ?? 0) * 0.7);
@@ -460,6 +536,7 @@ export class AgentManager {
         }
         const prefs = this.deps.getSettings();
         const system = buildSystemPrompt({
+          memory: [prefs.memory, prefs.projectMemory?.[l.record.projectPath]].filter(Boolean).join("\n"),
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
           instructions,
@@ -470,12 +547,49 @@ export class AgentManager {
           ...(l.child?.brief ? { agentBrief: l.child.brief } : {}),
           ...(delegation?.guidance ? { extraGuidance: delegation.guidance } : {}),
         });
+        this.deps.onSystemPrompt?.(system);
         const tools = provider.runsOwnTools ? [] : toolSpecsFor(this.effective(l).mode, mcpTools, delegation?.specs ?? [], l.child?.allowedTools);
+        let trimmed = 0;
         if (historyBudget > 0 && provider.trimHistory) {
-          const trimmed = provider.trimHistory(historyBudget);
+          trimmed = provider.trimHistory(historyBudget);
           if (trimmed > 0 && !trimNoticeShown) {
             trimNoticeShown = true;
             this.notice(l, "info", tm("main.agent.trimmed", { count: trimmed }));
+          }
+        }
+        const compactAt = (providerCfg?.contextLimit ?? 0) * COMPACT_AT;
+        // The count of the last request is exact but older than a trim; the estimate is rough (low for Arabic).
+        const size = Math.max(trimmed ? 0 : (l.record.contextTokens ?? 0), provider.historyTokens?.() ?? 0);
+        if (compactAt > 0 && size > compactAt && turn >= nextCompaction && !provider.runsOwnTools) {
+          this.status(l, "thinking");
+          const done = await compact(provider, { text, images: extra.images ?? [] }, (cb, onRetry) =>
+            request(
+              () =>
+                provider.runTurn({
+                  system,
+                  tools,
+                  signal,
+                  cwd: l.record.projectPath,
+                  cb: {
+                    onText: cb.onText,
+                    onThinking: () => {},
+                    onNotice: () => {},
+                    onUsage: (input, output) => {
+                      const u = l.record.usage ?? { input: 0, output: 0 };
+                      l.record.usage = { input: u.input + input, output: u.output + output };
+                      this.deps.emit({ type: "usage", sessionId: id, inputTokens: input, outputTokens: output });
+                    },
+                  },
+                }),
+              onRetry,
+            ),
+          );
+          if (signal.aborted) break;
+          // After a failure the full history stays, and the same request would fail again in this task.
+          nextCompaction = done ? turn + COMPACT_MIN_TURNS : MAX_TURNS;
+          if (done) {
+            l.record.contextTokens = undefined;
+            this.notice(l, "info", tm("main.agent.compacted"));
           }
         }
         let textIndex = -1;
@@ -505,12 +619,12 @@ export class AgentManager {
               this.deps.emit({ type: "delta", sessionId: id, index: thinkingIndex, text: delta });
               this.saveSoon(l);
             },
-            onUsage: (inputTokens, outputTokens) => {
+            onUsage: (inputTokens, outputTokens, contextTokens = inputTokens) => {
               const u = l.record.usage ?? { input: 0, output: 0 };
               l.record.usage = { input: u.input + inputTokens, output: u.output + outputTokens };
               // The latest request's input is how full the context is (the ring under the message box).
-              if (inputTokens > 0) l.record.contextTokens = inputTokens;
-              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens });
+              if (contextTokens > 0) l.record.contextTokens = contextTokens;
+              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens, contextTokens });
             },
             onNotice: (level, noticeText) => this.notice(l, level, noticeText),
             onExternalTool: (ev) => {
@@ -548,9 +662,11 @@ export class AgentManager {
           },
         });
 
-        const result = this.deps.turnGate
-          ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
-          : await runTurnNow();
+        const result = await request(runTurnNow, () => {
+          // The partial answer stays visible above the notice; the new one gets its own item.
+          textIndex = -1;
+          thinkingIndex = -1;
+        });
 
         const lastTurn = turn === MAX_TURNS - 1;
         const stopAtLimit = () => {
@@ -573,44 +689,60 @@ export class AgentManager {
         }
         if (result.stop === "end") break;
 
-        // tool_use: run sequentially so approvals arrive one at a time and in order.
+        // Tools run one after another, so approvals arrive one at a time and in order. Reads that
+        // need no approval run together.
         const results: ToolResult[] = [];
-        for (const call of result.toolCalls) {
+        const toolContext = () => {
+          const eff = this.effective(l);
+          return {
+            root: l.record.projectPath,
+            mode: eff.mode,
+            sessionId: l.record.id,
+            permissions: eff.permissions,
+            approvals: this.deps.approvals,
+            log: this.deps.log,
+            mcp: this.deps.mcp,
+            signal,
+            ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
+            ...(delegation ? { delegation } : {}),
+            vision: this.visionFor(l),
+            web: this.webAccess(),
+            background,
+          ...(this.deps.addMemory ? { addMemory: this.deps.addMemory } : {}),
+            ...(this.deps.renderPdf ? { renderPdf: this.deps.renderPdf } : {}),
+            ...(recorder ? { recordWrite: recorder.record, watchFiles: recorder.watch } : {}),
+          };
+        };
+        const parallel = (c: ToolCall) => {
+          if (!PARALLEL_TOOLS.has(c.name) || this.effective(l).permissions.readFiles !== "allow") return false;
+          const target = (c.input as { path?: unknown } | null)?.path;
+          return typeof target !== "string" || !isSecretPath(target);
+        };
+        for (let next = 0; next < result.toolCalls.length; ) {
+          const batch = [result.toolCalls[next]!];
+          while (parallel(batch[0]!) && result.toolCalls[next + batch.length] && parallel(result.toolCalls[next + batch.length]!)) batch.push(result.toolCalls[next + batch.length]!);
+          next += batch.length;
           if (signal.aborted) {
-            results.push({ id: call.id, content: "Task was cancelled.", isError: true });
+            for (const call of batch) results.push({ id: call.id, content: "Task was cancelled.", isError: true });
             continue;
           }
-          const idx = this.push(l, { kind: "tool", id: call.id, name: call.name, input: call.input, status: "running", at: now() });
           this.status(l, "running-tool");
-          const eff = this.effective(l);
-          const outcome = await executeTool(
-            call,
-            {
-              root: l.record.projectPath,
-              mode: eff.mode,
-              sessionId: l.record.id,
-              permissions: eff.permissions,
-              approvals: this.deps.approvals,
-              log: this.deps.log,
-              mcp: this.deps.mcp,
-              signal,
-              ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
-              ...(delegation ? { delegation } : {}),
-              vision: this.visionFor(l),
-            },
-            mcpTools,
-          );
-          this.update(l, idx, {
-            kind: "tool",
-            id: call.id,
-            name: call.name,
-            input: call.input,
-            status: outcome.status,
-            output: outcome.content,
-            at: now(),
-            permission: outcome.permission,
+          const running = batch.map((call) => ({ call, idx: this.push(l, { kind: "tool", id: call.id, name: call.name, input: call.input, status: "running", at: now() }) }));
+          const outcomes = await Promise.all(running.map(({ call }) => executeTool(call, toolContext(), mcpTools)));
+          running.forEach(({ call, idx }, n) => {
+            const outcome = outcomes[n]!;
+            this.update(l, idx, {
+              kind: "tool",
+              id: call.id,
+              name: call.name,
+              input: call.input,
+              status: outcome.status,
+              output: outcome.content,
+              at: now(),
+              permission: outcome.permission,
+            });
+            results.push({ id: call.id, content: outcome.content, isError: outcome.isError });
           });
-          results.push({ id: call.id, content: outcome.content, isError: outcome.isError });
         }
         provider.addToolResults(results);
         if (signal.aborted) break;
@@ -629,9 +761,11 @@ export class AgentManager {
         this.notice(l, "error", (err as Error).message || String(err));
       }
     } finally {
+      const left = background.stopAll();
+      if (left) this.notice(l, "info", tm("main.agent.backgroundStopped", { count: left }));
       this.settleRunningTools(l, reason);
       // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
-      this.push(l, { kind: "worked", ms: Date.now() - started, at: now() });
+      this.push(l, { kind: "worked", ms: Date.now() - started, at: now(), ...(recorder?.id ? { checkpoint: recorder.id, files: recorder.files.slice(0, 100) } : {}) });
       l.abort = null;
       this.cancelSave(l);
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };
@@ -642,6 +776,13 @@ export class AgentManager {
       this.deps.emit({ type: "done", sessionId: id, reason });
     }
     if (this.deps.autoTitles && reason === "completed" && l.autoTitle && l.autoTitle === l.record.title) void this.writeTitle(l, text);
+  }
+
+  /** The search service and its key; each service has its own key, so none is sent to another. */
+  private webAccess(): { search: SearchConfig } {
+    const ws = this.deps.getSettings().webSearch;
+    const provider = ws?.provider ?? "none";
+    return { search: { provider, ...(ws?.baseUrl ? { baseUrl: ws.baseUrl } : {}), apiKey: provider === "none" ? undefined : this.deps.getSecret(`web-search:${provider}`) } };
   }
 
   /** Vision side requests use the session's own provider (the user's choice, or the ModelRouter's for a delegated agent). */

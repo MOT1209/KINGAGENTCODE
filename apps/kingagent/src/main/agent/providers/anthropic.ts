@@ -3,11 +3,13 @@ import type { AnthropicFeatures, ProviderConfig } from "../../../shared/types";
 import { ANTHROPIC_FULL } from "../../../shared/providerCatalog";
 import { statusFromHttp } from "../../../shared/modelCatalog";
 import { tm } from "../../i18n";
+import { markConnection, markHttp } from "./retry";
 import { ProviderError, estimateTokens, trimOutputs, type ProviderSession, type ToolResult, type TurnArgs, type TurnResult, type UserImage } from "./types";
 
 type MessageParam = Anthropic.Beta.BetaMessageParam;
 
 const MAX_PARSE_RETRIES = 2;
+const STREAM_TEMPORARY = new Set<string>(["overloaded_error", "api_error", "rate_limit_error", "timeout_error"]);
 /** More deferrable (MCP) tools than this switches on tool search. */
 const DEFER_THRESHOLD = 20;
 
@@ -99,6 +101,20 @@ export class AnthropicSession implements ProviderSession {
     return trimOutputs(outputs, () => estimateTokens(this.messages), maxTokens);
   }
 
+  historyTokens(): number {
+    return estimateTokens(this.messages);
+  }
+
+  checkpoint(): () => void {
+    const length = this.messages.length;
+    return () => void this.messages.splice(length);
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    this.messages = [];
+    this.addUserMessage(text, images);
+  }
+
   addToolResults(results: ToolResult[]): void {
     this.messages.push({
       role: "user",
@@ -165,15 +181,22 @@ export class AnthropicSession implements ProviderSession {
             "INVALID_API_KEY",
           );
         }
-        if (err instanceof Anthropic.RateLimitError) throw new ProviderError(tm("main.provider.anthropicRateLimit"), "RATE_LIMITED");
-        if (err instanceof Anthropic.APIError) throw new ProviderError(tm("main.provider.anthropicApiError", { status: err.status ?? "", error: err.message }), err.status ? statusFromHttp(err.status, err.message) : undefined);
+        if (err instanceof Anthropic.RateLimitError) throw markHttp(new ProviderError(tm("main.provider.anthropicRateLimit"), "RATE_LIMITED"), 429, err.message, err.headers);
+        if (err instanceof Anthropic.APIError) {
+          const failure = new ProviderError(tm("main.provider.anthropicApiError", { status: err.status ?? "", error: err.message }), err.status ? statusFromHttp(err.status, err.message) : undefined);
+          if (err.status) throw markHttp(failure, err.status, err.message, err.headers);
+          // No status: an error event inside the stream, or the connection itself failed.
+          if (err.type && STREAM_TEMPORARY.has(err.type)) failure.retry = "yes";
+          throw markConnection(failure, err);
+        }
         // An unparseable streamed tool input or a dropped connection: re-issue the turn.
         if (attempt >= MAX_PARSE_RETRIES) throw err;
         cb.onNotice("warn", tm("main.agent.streamRetry"));
       }
     }
 
-    cb.onUsage(message.usage.input_tokens, message.usage.output_tokens);
+    const u = message.usage;
+    cb.onUsage(u.input_tokens, u.output_tokens, u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
 
     if (message.stop_reason === "refusal") {
       const details = message.stop_details;

@@ -5,6 +5,7 @@
 import { zipSync, strToU8 } from "fflate";
 import type { DocumentFormat, DocumentModel, ValidationResult } from "../../shared/documents";
 import { readDocx, readPptx, readXlsx } from "../files/office";
+import { fit, readPicture } from "./images";
 import { readPdf } from "../files/pdf";
 
 export const esc = (s: string) =>
@@ -21,15 +22,29 @@ const rels = (items: Array<[string, string, string]>) => XML +
 const contentTypes = (overrides: Array<[string, string]>) => XML +
   `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
   `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-  `<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>` +
+  `<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>` +
   overrides.map(([p, c]) => `<Override PartName="${p}" ContentType="${c}"/>`).join("") + `</Types>`;
 const zip = (files: Record<string, string | Uint8Array>) =>
   zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
 
 /* ---------------- DOCX ---------------- */
 export function createDocx(m: DocumentModel): Uint8Array {
-  const para = (text: string, style?: string) =>
-    `<w:p>${style ? `<w:pPr><w:pStyle w:val="${style}"/></w:pPr>` : ""}<w:r><w:t xml:space="preserve">${esc(text)}</w:t></w:r></w:p>`;
+  const bidi = m.rtl ? "<w:bidi/>" : "";
+  // Line breaks in the text become real ones. rtl makes Word use the complex-script font and order.
+  const run = (text: string) =>
+    `<w:r>${m.rtl ? "<w:rPr><w:rtl/></w:rPr>" : ""}${text.split("\n").map((l) => `<w:t xml:space="preserve">${esc(l)}</w:t>`).join("<w:br/>")}</w:r>`;
+  const para = (text: string, style?: string, numId?: number) => {
+    const props = `${style ? `<w:pStyle w:val="${style}"/>` : ""}${numId ? `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${numId}"/></w:numPr>` : ""}${bidi}`;
+    return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ""}${run(text)}</w:p>`;
+  };
+  const table = (rows: string[][]) => {
+    const columns = Math.max(1, ...rows.map((r) => r.length));
+    const border = ["top", "left", "bottom", "right", "insideH", "insideV"].map((s) => `<w:${s} w:val="single" w:sz="4" w:color="999999"/>`).join("");
+    return `<w:tbl><w:tblPr>${m.rtl ? "<w:bidiVisual/>" : ""}<w:tblW w:w="5000" w:type="pct"/><w:tblBorders>${border}</w:tblBorders></w:tblPr>` +
+      `<w:tblGrid>${`<w:gridCol w:w="${Math.floor(9000 / columns)}"/>`.repeat(columns)}</w:tblGrid>` +
+      rows.map((r) => `<w:tr>${Array.from({ length: columns }, (_, i) => `<w:tc>${para(r[i] ?? "")}</w:tc>`).join("")}</w:tr>`).join("") +
+      `</w:tbl>`;
+  };
   const body: string[] = [para(m.title, "Title")];
   let imageCount = 0;
   const imageRels: Array<[string, string, string]> = [];
@@ -37,25 +52,27 @@ export function createDocx(m: DocumentModel): Uint8Array {
   for (const b of m.blocks) {
     if (b.kind === "heading") body.push(para(b.text, `Heading${b.level}`));
     else if (b.kind === "paragraph") body.push(para(b.text));
-    else if (b.kind === "list") for (const item of b.items)
-      body.push(`<w:p><w:pPr><w:numPr><w:ilvl w:val="0"/><w:numId w:val="${b.ordered ? 2 : 1}"/></w:numPr></w:pPr><w:r><w:t xml:space="preserve">${esc(item)}</w:t></w:r></w:p>`);
-    else if (b.kind === "table") body.push(`<w:tbl>${b.rows.map((r) =>
-      `<w:tr>${r.map((c) => `<w:tc>${para(c)}</w:tc>`).join("")}</w:tr>`).join("")}</w:tbl>`);
+    else if (b.kind === "list") for (const item of b.items) body.push(para(item, undefined, b.ordered ? 2 : 1));
+    // Word needs a paragraph between two tables and after a last one.
+    else if (b.kind === "table") body.push(table(b.rows), "<w:p/>");
     else if (b.kind === "image" && b.pngBase64) {
       imageCount++;
       const rid = `rIdImg${imageCount}`;
-      media[`word/media/image${imageCount}.png`] = Uint8Array.from(Buffer.from(b.pngBase64, "base64"));
-      imageRels.push([rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/image${imageCount}.png`]);
-      body.push(`<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="2743200" cy="2057400"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${esc(b.alt)}"/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="2743200" cy="2057400"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`);
+      const picture = readPicture(Buffer.from(b.pngBase64, "base64"));
+      // EMU: at most the text width of the page (6 in), 9525 per pixel.
+      const { cx, cy } = fit(picture, 5486400, 7315200, 9525);
+      media[`word/media/image${imageCount}.${picture.ext}`] = picture.data;
+      imageRels.push([rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/image${imageCount}.${picture.ext}`]);
+      body.push(`<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${imageCount}" name="Picture ${imageCount}" descr="${esc(b.alt)}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${imageCount}" name="Picture ${imageCount}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`);
     } else if (b.kind === "image") body.push(para(`[Image: ${b.alt}]`));
   }
-  const sectPr = `<w:sectPr>${m.header ? `<w:headerReference w:type="default" r:id="rIdHeader" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}${m.footer || m.pageNumbers ? `<w:footerReference w:type="default" r:id="rIdFooter" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}<w:pgSz w:w="11906" w:h="16838"/></w:sectPr>`;
+  const sectPr = `<w:sectPr>${m.header ? `<w:headerReference w:type="default" r:id="rIdHeader" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}${m.footer || m.pageNumbers ? `<w:footerReference w:type="default" r:id="rIdFooter" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`;
   const styles = XML + `<w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
     [["Title", 32], ["Heading1", 28], ["Heading2", 24], ["Heading3", 22]].map(([n, sz]) =>
-      `<w:style w:type="paragraph" w:styleId="${n}"><w:name w:val="${n}"/><w:rPr><w:b/><w:sz w:val="${sz}"/></w:rPr></w:style>`).join("") + `</w:styles>`;
+      `<w:style w:type="paragraph" w:styleId="${n}"><w:name w:val="${n}"/><w:rPr><w:b/><w:bCs/><w:sz w:val="${sz}"/><w:szCs w:val="${sz}"/></w:rPr></w:style>`).join("") + `</w:styles>`;
   const numbering = XML + `<w:numbering xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">` +
-    `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/></w:lvl></w:abstractNum>` +
-    `<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl></w:abstractNum>` +
+    `<w:abstractNum w:abstractNumId="0"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="bullet"/><w:lvlText w:val="•"/><w:pPr><w:ind w:start="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>` +
+    `<w:abstractNum w:abstractNumId="1"><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/><w:pPr><w:ind w:start="720" w:hanging="360"/></w:pPr></w:lvl></w:abstractNum>` +
     `<w:num w:numId="1"><w:abstractNumId w:val="0"/></w:num><w:num w:numId="2"><w:abstractNumId w:val="1"/></w:num></w:numbering>`;
   const docRels: Array<[string, string, string]> = [
     ["rIdStyles", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles", "styles.xml"],

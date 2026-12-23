@@ -422,6 +422,9 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
     if (!(AGENT_CONTROLS as readonly string[]).includes(a)) throw new Error("Invalid action.");
     return d.orchestrator()?.control(str(id, "session id", 100), a as AgentControl, optStr(agentId, "agent id", 100)) ?? { ok: false, message: "Multi-agent mode is not available." };
   });
+  handle("sessions:undo", (id: unknown, checkpoint: unknown, skipChanged: unknown) =>
+    d.agent.undoTurn(str(id, "session id", 100), str(checkpoint, "checkpoint", 100), skipChanged === true),
+  );
   handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));
   // Plan approval is its own explicit request; the agent cannot leave plan mode by itself.
   handle("sessions:approvePlan", (id: unknown, mode: unknown, textRaw: unknown) => {

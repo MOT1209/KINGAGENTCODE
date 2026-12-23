@@ -160,7 +160,7 @@ export function App() {
         if (ev.type === "status" && ev.sessionId === sessionRef.current?.id) setStatus(ev.status);
         if (ev.type === "usage" && ev.sessionId === sessionRef.current?.id) {
           setUsage((u) => ({ input: u.input + ev.inputTokens, output: u.output + ev.outputTokens }));
-          if (ev.inputTokens > 0) setContextUsed(ev.inputTokens);
+          if (ev.contextTokens) setContextUsed(ev.contextTokens);
         }
         if (ev.type === "transcript" || ev.type === "delta") {
           setSession((s) => (s && s.id === ev.sessionId ? applyEvent(s, ev) : s));
@@ -844,6 +844,18 @@ export function App() {
                 onSend={(payload) => void send(payload)}
                 onNotify={notify}
                 onOpenDiff={(path) => void openDiff(path)}
+                onUndo={async (checkpoint, skipChanged) => {
+                  if (!session) return [];
+                  try {
+                    const r = await king.sessions.undo(session.id, checkpoint, skipChanged);
+                    if (r.changed.length && !skipChanged) return r.changed;
+                    notify(t("chat.undoneToast", { n: r.restored.length }));
+                    void refreshGit();
+                  } catch (err) {
+                    notify(errorText(err), true);
+                  }
+                  return [];
+                }}
                 attachments={attachments}
                 setAttachments={setAttachments}
                 onCancel={() => session && void king.sessions.cancel(session.id)}

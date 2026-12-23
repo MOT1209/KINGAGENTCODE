@@ -73,6 +73,8 @@ export interface ToolPermissions {
   runCommands: PermissionMode;
   mcpTools: PermissionMode;
   git: PermissionMode;
+  /** Web search and page reading. Missing in older settings: treated as "ask". */
+  web?: PermissionMode;
   /** Computer Agent (desktop control). Missing in older settings: treated as "ask". */
   computerUse?: PermissionMode;
 }
@@ -191,6 +193,12 @@ export interface Settings {
   /** Filled in by the main process: MCP environment values are stored encrypted (OS encryption available). */
   mcpEnvEncrypted?: boolean;
   recentProjects: string[];
+  /** Search service for web_search; its key is stored as the secret "web-search:<provider>". */
+  webSearch?: { provider: "none" | "brave" | "tavily" | "searxng"; baseUrl?: string; hasKey?: boolean };
+  /** Notes the agent gets in every conversation; the user edits them in Settings. */
+  memory?: string;
+  /** Notes for one project, by its folder. */
+  projectMemory?: Record<string, string>;
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
   /** Phase 1 core; absent in 0.3.4 settings files. */
@@ -256,7 +264,7 @@ export interface GitCommit {
   subject: string;
 }
 
-export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git" | "computer";
+export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git" | "computer" | "web";
 
 export interface ApprovalRequest {
   id: string;
@@ -319,7 +327,7 @@ export type TranscriptItem =
     }
   | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string }
   /** End of a turn: how long it took. The chat folds the turn's tool calls behind it. */
-  | { kind: "worked"; ms: number; at: string };
+  | { kind: "worked"; ms: number; at: string; /** Set when files were changed: undoes them. */ checkpoint?: string; /** What the checkpoint holds, commands' changes too. */ files?: string[]; undone?: boolean };
 
 export interface SessionMeta {
   id: string;
@@ -337,6 +345,8 @@ export interface SessionRecord extends SessionMeta {
   transcript: TranscriptItem[];
   /** Token usage accumulated over the whole session. */
   usage?: { input: number; output: number };
+  /** Files the user put back since the last message; the model is told with the next one. */
+  undoneFiles?: string[];
   /** Provider-native conversation state, opaque to the renderer. */
   native: { kind: ProviderKind; state: unknown } | null;
 }
@@ -347,7 +357,7 @@ export type AgentEvent =
   | { type: "status"; sessionId: string; status: AgentStatus }
   | { type: "transcript"; sessionId: string; item: TranscriptItem; index: number }
   | { type: "delta"; sessionId: string; index: number; text: string }
-  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number }
+  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number; contextTokens?: number }
   | { type: "done"; sessionId: string; reason: string }
   | { type: "title"; sessionId: string; title: string };
 

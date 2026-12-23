@@ -127,6 +127,8 @@ const api = {
     setMode: (id: string, mode: SessionMode) => invoke<SessionRecord>("sessions:setMode", id, mode),
     send: (id: string, payload: SendPayload | string) => invoke<void>("sessions:send", id, payload),
     cancel: (id: string) => invoke<void>("sessions:cancel", id),
+    /** Undo a turn's file changes. With files changed since, nothing happens unless skipChanged is set. */
+    undo: (id: string, checkpoint: string, skipChanged = false) => invoke<{ restored: string[]; changed: string[] }>("sessions:undo", id, checkpoint, skipChanged),
     approvePlan: (id: string, mode: ExecutionMode, message: string) => invoke<void>("sessions:approvePlan", id, mode, message),
     rejectPlan: (id: string) => invoke<SessionRecord>("sessions:rejectPlan", id),
   },

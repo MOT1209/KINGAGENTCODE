@@ -13,6 +13,8 @@ export interface DocumentModel {
   title: string; author?: string; blocks: DocBlock[];
   sheets?: SheetModel[]; slides?: SlideModel[];
   header?: string; footer?: string; pageNumbers?: boolean;
+  /** Right-to-left document (Arabic, Hebrew). */
+  rtl?: boolean;
 }
 export interface ValidationResult {
   format: DocumentFormat; ok: boolean; units: number;

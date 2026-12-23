@@ -12,6 +12,7 @@ import { WORKSPACE_TOOLS } from "./builtins/workspaceTools";
 import { FILE_TOOLS } from "./builtins/fileTools";
 import { DATA_TOOLS } from "./builtins/dataTools";
 import { COMPUTER_TOOLS } from "./builtins/computerTools";
+import { DOCUMENT_TOOLS } from "./builtins/documentTools";
 import { WEB_TOOLS } from "./builtins/webTools";
 import type { SearchConfig } from "../web/search";
 import type { FetchOptions } from "../web/fetch";
@@ -45,6 +46,8 @@ export interface ToolContext {
   web?: { search: SearchConfig; fetchOptions?: FetchOptions };
   /** Background commands of the running task. */
   background?: BackgroundCommands;
+  /** Prints HTML to PDF (needs the app; absent in tests and tools run elsewhere). */
+  renderPdf?: (html: string) => Promise<Uint8Array>;
   /** Screenshot understanding with the session's own provider (absent: vision unavailable). */
   vision?: VisionFn;
 }
@@ -68,7 +71,7 @@ export interface ToolOutcome {
 }
 
 /** Every built-in tool KingAgent offers. New tool families register here. */
-export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...DATA_TOOLS, ...WEB_TOOLS, ...COMPUTER_TOOLS]);
+export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...DATA_TOOLS, ...WEB_TOOLS, ...DOCUMENT_TOOLS, ...COMPUTER_TOOLS]);
 
 /** Tools offered to the model. Plan mode is read-only: no edits, inspection commands only. */
 export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[], extra: ToolSpec[] = [], allowed?: readonly string[]): ToolSpec[] {

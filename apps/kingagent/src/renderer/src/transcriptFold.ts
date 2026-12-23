@@ -32,7 +32,7 @@ export function formatDuration(ms: number): string {
   return `${m}m ${Math.round(s - m * 60)}s`;
 }
 
-const EDIT_TOOLS = new Set(["write_file", "edit_file", "export_data"]);
+const EDIT_TOOLS = new Set(["write_file", "edit_file", "export_data", "create_document"]);
 
 /** Files a turn's tools wrote or edited successfully (in order, once each). */
 export function turnFiles(items: TranscriptItem[], workedIndex: number): string[] {

@@ -87,6 +87,8 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** PDF printing with the app's browser engine. */
+  renderPdf?: (html: string) => Promise<Uint8Array>;
   /** Saves files before the agent changes them; without it turns cannot be undone. */
   checkpoints?: CheckpointStore;
   /** Waits before each repeated model request after a temporary failure (tests shorten them). */
@@ -703,6 +705,7 @@ export class AgentManager {
               vision: this.visionFor(l),
               web: this.webAccess(),
               background,
+              ...(this.deps.renderPdf ? { renderPdf: this.deps.renderPdf } : {}),
               ...(recorder ? { recordWrite: recorder.record } : {}),
             },
             mcpTools,

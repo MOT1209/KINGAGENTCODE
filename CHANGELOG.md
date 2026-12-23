@@ -7,6 +7,7 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 ### Added
 - **The agent can search the web and read pages** (`web_search`, `web_fetch`). Reading a page works out of the box; search needs a service chosen in Settings → Agent (Brave Search or Tavily with your key, or your own SearXNG server). It asks first unless you set *Web access* to Allow. Addresses on this computer or your local network are refused, also after redirects.
 - **Background commands.** The agent can start a server or watcher, go on working and read its output (`run_command` with `background`, then `command_output`). They are stopped when the task ends; use the Terminal panel for a server that should keep running.
+- **Word and PDF files, also in Arabic** (`create_document`): title, headings, paragraphs, lists and tables, right to left for Arabic. It never replaces a file.
 - **Undo an answer's file changes.** Under each finished answer that changed files, *Undo changes* puts them back exactly as they were, without Git. Files changed since are never overwritten: they are named, and you decide about the others. Changes made by commands and by delegated agents are not covered; the last 50 changing answers of a conversation can be undone.
 - **Long conversations go on.** When a conversation reaches 75 % of the model's context window, the model writes a summary and continues from it, also with Anthropic models that think, where nothing could be shortened before. You still see the whole conversation.
 

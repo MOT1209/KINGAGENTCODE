@@ -35,7 +35,8 @@ describe("BackgroundCommands", () => {
     const bg = new BackgroundCommands(new AbortController().signal);
     const id = bg.start("node quick.js", dir);
     const first = await bg.read(id, { waitMs: 10_000 });
-    expect(first).toMatchObject({ running: false, exitCode: 3 });
+    // Windows PowerShell -Command reports any failure as 1, as run_command does too.
+    expect(first).toMatchObject({ running: false, exitCode: process.platform === "win32" ? 1 : 3 });
     expect(first.output).toContain("مرحبا");
     expect((await bg.read(id)).output).toBe("");
   });

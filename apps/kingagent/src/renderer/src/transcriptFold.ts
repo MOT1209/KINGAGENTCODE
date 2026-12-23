@@ -53,3 +53,64 @@ export function turnFiles(items: TranscriptItem[], workedIndex: number): string[
   }
   return out;
 }
+
+export interface TaskRow {
+  text: string;
+  status: "pending" | "in_progress" | "done";
+}
+/** The task list the agent showed last. */
+export function latestTasks(items: TranscriptItem[]): TaskRow[] {
+  for (let i = items.length - 1; i >= 0; i--) {
+    const it = items[i]!;
+    if (it.kind !== "tool" || it.name !== "update_tasks" || it.status !== "ok") continue;
+    const list = (it.input as { tasks?: unknown } | null)?.tasks;
+    return Array.isArray(list) ? (list as TaskRow[]).filter((t) => typeof t?.text === "string") : [];
+  }
+  return [];
+}
+
+export interface ResultTable {
+  columns: string[];
+  rows: unknown[][];
+  total: number;
+}
+/** The rows of a query_data result, from the text the model got. */
+export function parseResultTable(output: string): ResultTable | null {
+  const lines = output.split("\n");
+  const at = lines.findIndex((l) => /^Rows \d+-\d+ of \d+/.test(l));
+  if (at < 0) return null;
+  const total = Number(/ of (\d+)/.exec(lines[at]!)![1]);
+  try {
+    const columns = JSON.parse(lines[at + 1] ?? "") as unknown;
+    if (!Array.isArray(columns)) return null;
+    const rows: unknown[][] = [];
+    for (let i = at + 2; i < lines.length && lines[i]!.startsWith("["); i++) rows.push(JSON.parse(lines[i]!) as unknown[]);
+    return rows.length ? { columns: columns.map(String), rows, total } : null;
+  } catch {
+    return null;
+  }
+}
+
+function turnTools(items: TranscriptItem[], workedIndex: number) {
+  const out: Array<Extract<TranscriptItem, { kind: "tool" }>> = [];
+  for (let i = workedIndex - 1; i >= 0; i--) {
+    const it = items[i]!;
+    if (it.kind === "user" || it.kind === "worked") break;
+    if (it.kind === "tool" && it.status === "ok") out.unshift(it);
+  }
+  return out;
+}
+/** The last results of a turn's queries (at most 3), for the tables under the answer. */
+export function turnTables(items: TranscriptItem[], workedIndex: number): ResultTable[] {
+  return turnTools(items, workedIndex)
+    .filter((t) => t.name === "query_data")
+    .flatMap((t) => parseResultTable(t.output ?? "") ?? [])
+    .slice(-3);
+}
+/** Chart files a turn exported. */
+export function turnCharts(items: TranscriptItem[], workedIndex: number): string[] {
+  return turnTools(items, workedIndex).flatMap((t) => {
+    const p = (t.input as { path?: unknown } | null)?.path;
+    return t.name === "export_data" && typeof p === "string" && /\.svg$/i.test(p) ? [p] : [];
+  });
+}

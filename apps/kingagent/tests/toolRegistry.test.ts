@@ -15,12 +15,12 @@ import type { McpManager } from "../src/main/mcp/manager";
 import type { ApprovalRequest } from "../src/shared/types";
 import type { SessionMode } from "../src/shared/modes";
 
-const READS = ["list_directory", "read_file", "search_files", "project_overview", "git_status", "git_diff", "command_output", "inspect_file", "read_document", "list_archive", "inspect_data", "query_data", "web_search", "web_fetch"];
+const READS = ["list_directory", "read_file", "search_files", "project_overview", "git_status", "git_diff", "command_output", "inspect_file", "read_document", "list_archive", "inspect_data", "query_data", "web_search", "web_fetch", "update_tasks"];
 
 describe("built-in tool registry", () => {
   it("offers the original tools in their original order, plus the file intelligence tools among the reads", () => {
     // The Computer Agent's tools come last in each group; computer_act (input) is not offered in Plan mode.
-    expect(toolSpecsFor("manual", []).map((s) => s.name)).toEqual([...READS, "computer_observe", "write_file", "edit_file", "run_command", "export_data", "create_document", "computer_act"]);
+    expect(toolSpecsFor("manual", []).map((s) => s.name)).toEqual([...READS, "computer_observe", "write_file", "edit_file", "run_command", "export_data", "create_document", "remember", "computer_act"]);
     expect(toolSpecsFor("plan", []).map((s) => s.name)).toEqual([...READS, "computer_observe", "run_command"]);
     const planCmd = toolSpecsFor("plan", []).find((s) => s.name === "run_command")!;
     expect(planCmd.description).toMatch(/^Plan mode: run one read-only inspection command/);

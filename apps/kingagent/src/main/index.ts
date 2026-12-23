@@ -239,6 +239,10 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     const agent = new AgentManager({
       autoTitles: true,
       renderPdf,
+      addMemory: (note) => {
+        const s = settings.get();
+        settings.update({ ...s, memory: [s.memory, `- ${note}`].filter(Boolean).join("\n") });
+      },
       checkpoints: new CheckpointStore(path.join(userData, "checkpoints")),
       systemLocale: () => app.getLocale(),
       sessions,

@@ -216,6 +216,8 @@ export function normalizeRemote(raw: unknown): RemoteSettings {
   };
 }
 
+export const MAX_MEMORY = 8_000;
+
 export function normalizeWebSearch(raw: unknown): NonNullable<Settings["webSearch"]> {
   const r = (raw && typeof raw === "object" ? raw : {}) as { provider?: unknown; baseUrl?: unknown };
   const provider = r.provider === "brave" || r.provider === "tavily" || r.provider === "searxng" ? r.provider : "none";
@@ -267,6 +269,7 @@ export function normalizeSettings(raw: unknown): Settings {
     recentProjects: stringList(r.recentProjects, 12),
     agents: normalizeAgentSettings(r.agents),
     webSearch: normalizeWebSearch(r.webSearch),
+    ...(typeof r.memory === "string" && r.memory.trim() ? { memory: r.memory.slice(0, MAX_MEMORY) } : {}),
     remote: normalizeRemote(r.remote),
     core: normalizeCoreSettings(r.core),
   };

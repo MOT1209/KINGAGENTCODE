@@ -29,7 +29,7 @@ import { classifyDeterministic } from "../../shared/classifier";
 import { DOMAIN_WORKSPACE, type TaskDomain } from "../../shared/task";
 import { TaskDomainBadge } from "./taskDomain";
 import { AnnotateDialog } from "./annotate";
-import { foldTurns, formatDuration, turnFiles } from "./transcriptFold";
+import { foldTurns, formatDuration, latestTasks, turnCharts, turnFiles, turnTables, type ResultTable } from "./transcriptFold";
 import {
   AttachmentChips,
   ImageViewer,
@@ -220,6 +220,12 @@ function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]
               onOpenDiff={onOpenDiff}
             />
           );
+        // Results go right before the turn's "worked" mark, under its answer.
+        if (item.kind === "worked") {
+          const tables = turnTables(items, i);
+          const charts = turnCharts(items, i);
+          if (tables.length || charts.length) return [line, <Results key={`r${i}`} tables={tables} charts={charts} />];
+        }
         const fw = folded.get(i);
         if (fw !== undefined && !open.has(fw)) return line;
         const body = renderItem(item, i, t);
@@ -227,6 +233,45 @@ function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]
       })}
     </>
   );
+}
+
+/** Tables of query results and the charts a turn saved, shown without opening the tool calls. */
+function Results({ tables, charts }: { tables: ResultTable[]; charts: string[] }) {
+  const { t } = useT();
+  return (
+    <div className="results">
+      {tables.map((table, n) => (
+        <div key={n} className="result-table">
+          <table>
+            <thead>
+              <tr>{table.columns.map((c) => <th key={c} dir="auto">{c}</th>)}</tr>
+            </thead>
+            <tbody>
+              {table.rows.slice(0, 50).map((r, i) => (
+                <tr key={i}>{r.map((v, j) => <td key={j} dir="auto">{v === null ? "" : String(v)}</td>)}</tr>
+              ))}
+            </tbody>
+          </table>
+          {table.total > Math.min(50, table.rows.length) && <div className="faint fs-sm">{t("chat.moreRows", { shown: Math.min(50, table.rows.length), total: table.total })}</div>}
+        </div>
+      ))}
+      {charts.map((c) => <Chart key={c} path={c} />)}
+    </div>
+  );
+}
+
+/** An exported SVG chart. Shown as an image, so nothing inside it can run. */
+function Chart({ path }: { path: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    king.fs.readFile(path).then(
+      (f) => alive && f.content && !f.truncated && setSrc(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(f.content)}`),
+      () => {},
+    );
+    return () => void (alive = false);
+  }, [path]);
+  return src ? <img className="result-chart" src={src} alt={path} /> : null;
 }
 
 function renderItem(item: TranscriptItem, i: number, t: ReturnType<typeof useT>["t"]): ReactNode {
@@ -921,6 +966,7 @@ export function ActivityPanel(props: {
   agents?: ReactNode;
 }) {
   const { t, num, time } = useT();
+  const tasks = latestTasks(props.session?.transcript ?? []);
   const tools = (props.session?.transcript ?? []).filter((t): t is Extract<TranscriptItem, { kind: "tool" }> => t.kind === "tool");
   const counts = {
     ok: tools.filter((t) => t.status === "ok").length,
@@ -983,6 +1029,18 @@ export function ActivityPanel(props: {
           </div>
         </div>
         {props.agents}
+        {tasks.length > 0 && (
+          <div className="section">
+            <h4 className="m-0 mb-6">{t("activity.tasks")}</h4>
+            <ul className="task-list">
+              {tasks.map((task, i) => (
+                <li key={i} className={task.status} dir="auto">
+                  <span aria-hidden="true">{task.status === "done" ? "✓" : task.status === "in_progress" ? "▸" : "○"}</span> {task.text}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="section">
           <div className="row mb-6">
             <h4 className="m-0">{t("activity.changedFiles")}</h4>

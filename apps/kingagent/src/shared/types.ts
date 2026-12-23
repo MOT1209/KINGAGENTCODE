@@ -195,6 +195,8 @@ export interface Settings {
   recentProjects: string[];
   /** Search service for web_search; its key is stored as the secret "web-search:<provider>". */
   webSearch?: { provider: "none" | "brave" | "tavily" | "searxng"; baseUrl?: string; hasKey?: boolean };
+  /** Notes the agent gets in every conversation; the user edits them in Settings. */
+  memory?: string;
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
   /** Phase 1 core; absent in 0.3.4 settings files. */

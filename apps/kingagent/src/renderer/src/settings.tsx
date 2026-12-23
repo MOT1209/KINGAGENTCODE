@@ -42,7 +42,7 @@ const TABS: TabDef[] = [
   {
     id: "agent",
     icon: "chat",
-    keywords: ["settings.webSearch", "settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
+    keywords: ["settings.memory", "settings.webSearch", "settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
     terms: "language reply arabic plan build web search brave tavily searxng بحث الويب",
   },
   {
@@ -314,6 +314,13 @@ export function SettingsDialog({
                     <option value="tavily">Tavily</option>
                     <option value="searxng">SearXNG</option>
                   </select>
+                </div>
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">{t("settings.memory")}</div>
+                    <div className="faint setting-hint">{t("settings.memory.hint")}</div>
+                  </div>
+                  <textarea rows={4} dir="auto" maxLength={8000} value={draft.memory ?? ""} onChange={(e) => setDraft({ ...draft, memory: e.target.value })} />
                 </div>
                 {draft.webSearch?.provider === "searxng" && (
                   <div className="setting-row">

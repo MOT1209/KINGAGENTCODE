@@ -42,6 +42,8 @@ export type Operation =
   | { kind: "mcp"; tool: string; permission: PermissionMode }
   /** Reading the web: `target` (address or search words) leaves this computer. */
   | { kind: "web"; tool: string; target: string }
+  /** A note that will be given to the model in every later conversation. */
+  | { kind: "memory"; tool: string }
   /** A desktop action of the Computer Agent (windows/policy.ts says which ones change the desktop). */
   | { kind: "computer"; action: string; consequential: boolean; /** windows/policy.ts lowRiskInput: cannot send, delete, pay or sign in. */ lowRisk?: boolean };
 
@@ -377,6 +379,10 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
       if (redactSecrets(op.target) !== op.target) return d("ask", "high", "web:secret-like", "The address or search contains something that looks like a key or password.", "main.policy.webSecret");
       return fromSetting(setting, setting === "allow" ? "low" : "medium", "web", "Web access");
     }
+    case "memory":
+      return mode === "plan"
+        ? d("deny", "medium", "memory:plan", "Plan mode is read-only.", "main.policy.planNoWrite")
+        : d("ask", "medium", "memory:always-ask", "Saved notes affect later conversations, so each one needs approval.", "main.policy.memoryAsk");
     case "mcp": {
       if (op.permission === "deny") return fromSetting("deny", "medium", "mcp", "This MCP tool");
       if (mode === "plan" && op.permission !== "allow") {

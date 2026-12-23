@@ -10,7 +10,7 @@ import type {
 } from "../../shared/types";
 import { capMode, capPermissions } from "../orchestrator/permissionCeiling";
 import type { ToolPermissions } from "../../shared/types";
-import { decide, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
+import { decide, isSecretPath, redactArgs, redactSecrets, sensitiveWriteReason, type Operation } from "./permissionPolicy";
 import { MCP_TOOL_BUDGET, REA_CORE_TOOLS, REA_SERVER_ID } from "../../rea/shared/reaConfig";
 import type { FreeLlmModel } from "../../shared/freellmapi";
 import type { CatalogModel } from "../../shared/modelCatalog";
@@ -37,6 +37,8 @@ import path from "node:path";
 import { tm } from "../i18n";
 
 const MAX_TURNS = 80;
+/** Built-in reads that may run at the same time. */
+const PARALLEL_TOOLS = new Set(["list_directory", "read_file", "search_files", "project_overview", "inspect_file", "read_document", "list_archive"]);
 /** While a task runs, its session is saved this long after the last change, so a crash loses little. */
 export const SAVE_DEBOUNCE_MS = 2_000;
 
@@ -87,6 +89,10 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** Appends a note the user approved (the remember tool). */
+  addMemory?: (note: string) => void;
+  /** Tests only: sees each system prompt. */
+  onSystemPrompt?: (system: string) => void;
   /** PDF printing with the app's browser engine. */
   renderPdf?: (html: string) => Promise<Uint8Array>;
   /** Saves files before the agent changes them; without it turns cannot be undone. */
@@ -528,6 +534,7 @@ export class AgentManager {
         }
         const prefs = this.deps.getSettings();
         const system = buildSystemPrompt({
+          memory: prefs.memory,
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
           instructions,
@@ -538,6 +545,7 @@ export class AgentManager {
           ...(l.child?.brief ? { agentBrief: l.child.brief } : {}),
           ...(delegation?.guidance ? { extraGuidance: delegation.guidance } : {}),
         });
+        this.deps.onSystemPrompt?.(system);
         const tools = provider.runsOwnTools ? [] : toolSpecsFor(this.effective(l).mode, mcpTools, delegation?.specs ?? [], l.child?.allowedTools);
         let trimmed = 0;
         if (historyBudget > 0 && provider.trimHistory) {
@@ -679,48 +687,60 @@ export class AgentManager {
         }
         if (result.stop === "end") break;
 
-        // tool_use: run sequentially so approvals arrive one at a time and in order.
+        // Tools run one after another, so approvals arrive one at a time and in order. Reads that
+        // need no approval run together.
         const results: ToolResult[] = [];
-        for (const call of result.toolCalls) {
+        const toolContext = () => {
+          const eff = this.effective(l);
+          return {
+            root: l.record.projectPath,
+            mode: eff.mode,
+            sessionId: l.record.id,
+            permissions: eff.permissions,
+            approvals: this.deps.approvals,
+            log: this.deps.log,
+            mcp: this.deps.mcp,
+            signal,
+            ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
+            ...(delegation ? { delegation } : {}),
+            vision: this.visionFor(l),
+            web: this.webAccess(),
+            background,
+          ...(this.deps.addMemory ? { addMemory: this.deps.addMemory } : {}),
+            ...(this.deps.renderPdf ? { renderPdf: this.deps.renderPdf } : {}),
+            ...(recorder ? { recordWrite: recorder.record } : {}),
+          };
+        };
+        const parallel = (c: ToolCall) => {
+          if (!PARALLEL_TOOLS.has(c.name) || this.effective(l).permissions.readFiles !== "allow") return false;
+          const target = (c.input as { path?: unknown } | null)?.path;
+          return typeof target !== "string" || !isSecretPath(target);
+        };
+        for (let next = 0; next < result.toolCalls.length; ) {
+          const batch = [result.toolCalls[next]!];
+          while (parallel(batch[0]!) && result.toolCalls[next + batch.length] && parallel(result.toolCalls[next + batch.length]!)) batch.push(result.toolCalls[next + batch.length]!);
+          next += batch.length;
           if (signal.aborted) {
-            results.push({ id: call.id, content: "Task was cancelled.", isError: true });
+            for (const call of batch) results.push({ id: call.id, content: "Task was cancelled.", isError: true });
             continue;
           }
-          const idx = this.push(l, { kind: "tool", id: call.id, name: call.name, input: call.input, status: "running", at: now() });
           this.status(l, "running-tool");
-          const eff = this.effective(l);
-          const outcome = await executeTool(
-            call,
-            {
-              root: l.record.projectPath,
-              mode: eff.mode,
-              sessionId: l.record.id,
-              permissions: eff.permissions,
-              approvals: this.deps.approvals,
-              log: this.deps.log,
-              mcp: this.deps.mcp,
-              signal,
-              ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
-              ...(delegation ? { delegation } : {}),
-              vision: this.visionFor(l),
-              web: this.webAccess(),
-              background,
-              ...(this.deps.renderPdf ? { renderPdf: this.deps.renderPdf } : {}),
-              ...(recorder ? { recordWrite: recorder.record } : {}),
-            },
-            mcpTools,
-          );
-          this.update(l, idx, {
-            kind: "tool",
-            id: call.id,
-            name: call.name,
-            input: call.input,
-            status: outcome.status,
-            output: outcome.content,
-            at: now(),
-            permission: outcome.permission,
+          const running = batch.map((call) => ({ call, idx: this.push(l, { kind: "tool", id: call.id, name: call.name, input: call.input, status: "running", at: now() }) }));
+          const outcomes = await Promise.all(running.map(({ call }) => executeTool(call, toolContext(), mcpTools)));
+          running.forEach(({ call, idx }, n) => {
+            const outcome = outcomes[n]!;
+            this.update(l, idx, {
+              kind: "tool",
+              id: call.id,
+              name: call.name,
+              input: call.input,
+              status: outcome.status,
+              output: outcome.content,
+              at: now(),
+              permission: outcome.permission,
+            });
+            results.push({ id: call.id, content: outcome.content, isError: outcome.isError });
           });
-          results.push({ id: call.id, content: outcome.content, isError: outcome.isError });
         }
         provider.addToolResults(results);
         if (signal.aborted) break;

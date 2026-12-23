@@ -42,8 +42,8 @@ const TABS: TabDef[] = [
   {
     id: "agent",
     icon: "chat",
-    keywords: ["settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
-    terms: "language reply arabic plan build",
+    keywords: ["settings.webSearch", "settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
+    terms: "language reply arabic plan build web search brave tavily searxng بحث الويب",
   },
   {
     id: "agents",
@@ -54,7 +54,7 @@ const TABS: TabDef[] = [
   {
     id: "permissions",
     icon: "shield",
-    keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.computerUse", "perm.ask"],
+    keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.web", "perm.computerUse", "perm.ask"],
     terms: "approval approve",
   },
   {
@@ -83,7 +83,7 @@ const TABS: TabDef[] = [
   },
 ];
 
-const PERMISSION_KEYS: Array<keyof ToolPermissions> = ["readFiles", "writeFiles", "runCommands", "mcpTools", "git", "computerUse"];
+const PERMISSION_KEYS: Array<keyof ToolPermissions> = ["readFiles", "writeFiles", "runCommands", "mcpTools", "git", "web", "computerUse"];
 const FONT_SCALES: Array<[number, MessageKey]> = [
   [0.9, "settings.fontScale.small"],
   [1, "settings.fontScale.normal"],
@@ -297,6 +297,43 @@ export function SettingsDialog({
                     <option value="auto">{t("settings.defaultMode.auto")}</option>
                   </select>
                 </div>
+                <div className="setting-row">
+                  <div>
+                    <div className="setting-label">{t("settings.webSearch")}</div>
+                    <div className="faint setting-hint">{t("settings.webSearch.hint")}</div>
+                  </div>
+                  <select
+                    value={draft.webSearch?.provider ?? "none"}
+                    onChange={(e) => {
+                      setPendingKey(null);
+                      setDraft({ ...draft, webSearch: { provider: e.target.value as NonNullable<Settings["webSearch"]>["provider"] } });
+                    }}
+                  >
+                    <option value="none">{t("settings.webSearch.none")}</option>
+                    <option value="brave">Brave Search</option>
+                    <option value="tavily">Tavily</option>
+                    <option value="searxng">SearXNG</option>
+                  </select>
+                </div>
+                {draft.webSearch?.provider === "searxng" && (
+                  <div className="setting-row">
+                    <div className="setting-label">{t("settings.webSearch.url")}</div>
+                    <input type="url" dir="ltr" placeholder="http://localhost:8080" value={draft.webSearch.baseUrl ?? ""} onChange={(e) => setDraft({ ...draft, webSearch: { provider: "searxng", baseUrl: e.target.value } })} />
+                  </div>
+                )}
+                {(draft.webSearch?.provider === "brave" || draft.webSearch?.provider === "tavily") && (
+                  <div className="setting-row">
+                    <div className="setting-label">{t("providers.apiKey")}</div>
+                    <input
+                      type="password"
+                      dir="ltr"
+                      key={draft.webSearch.provider}
+                      disabled={!encryptionAvailable}
+                      placeholder={settings.webSearch?.provider === draft.webSearch.provider && settings.webSearch.hasKey ? "••••••••" : ""}
+                      onChange={(e) => setPendingKey(e.target.value ? { id: `web-search:${draft.webSearch!.provider}`, value: e.target.value } : null)}
+                    />
+                  </div>
+                )}
               </>
             )}
 

@@ -10,7 +10,7 @@ import { useFocusTrap } from "./layout";
 
 /* ---------- approval ---------- */
 
-const KIND_ICON: Record<ApprovalRequest["kind"], string> = { read: "search", write: "file", command: "terminal", mcp: "plug", git: "git", computer: "cpu" };
+const KIND_ICON: Record<ApprovalRequest["kind"], string> = { web: "globe", read: "search", write: "file", command: "terminal", mcp: "plug", git: "git", computer: "cpu" };
 
 /**
  * One pending approval. The main process waits for the answer; nothing runs before it.

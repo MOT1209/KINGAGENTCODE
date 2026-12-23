@@ -32,6 +32,7 @@ export function capPermissions(requested: ToolPermissions, ceiling: ToolPermissi
     runCommands: stricterPerm(requested.runCommands, ceiling.runCommands),
     mcpTools: stricterPerm(requested.mcpTools, ceiling.mcpTools),
     git: stricterPerm(requested.git, ceiling.git),
+    web: stricterPerm(requested.web ?? "ask", ceiling.web ?? "ask"),
     computerUse: stricterPerm(requested.computerUse ?? "ask", ceiling.computerUse ?? "ask"),
   };
 }

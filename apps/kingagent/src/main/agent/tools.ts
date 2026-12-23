@@ -12,6 +12,9 @@ import { WORKSPACE_TOOLS } from "./builtins/workspaceTools";
 import { FILE_TOOLS } from "./builtins/fileTools";
 import { DATA_TOOLS } from "./builtins/dataTools";
 import { COMPUTER_TOOLS } from "./builtins/computerTools";
+import { WEB_TOOLS } from "./builtins/webTools";
+import type { SearchConfig } from "../web/search";
+import type { FetchOptions } from "../web/fetch";
 import type { VisionFn } from "../windows/vision";
 
 export { applyEdit, numberLines, CHANGED_DURING_APPROVAL } from "./builtins/workspaceTools";
@@ -37,6 +40,8 @@ export interface ToolContext {
   delegation?: DelegationHost;
   /** Saves a file's current state right before a write tool changes it, for "Undo". */
   recordWrite?: (abs: string, content: string | Uint8Array) => Promise<void>;
+  /** Search service from the settings; absent: the web tools are unavailable. */
+  web?: { search: SearchConfig; fetchOptions?: FetchOptions };
   /** Screenshot understanding with the session's own provider (absent: vision unavailable). */
   vision?: VisionFn;
 }
@@ -60,7 +65,7 @@ export interface ToolOutcome {
 }
 
 /** Every built-in tool KingAgent offers. New tool families register here. */
-export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...DATA_TOOLS, ...COMPUTER_TOOLS]);
+export const BUILTIN_TOOLS = new ToolRegistry([...WORKSPACE_TOOLS, ...FILE_TOOLS, ...DATA_TOOLS, ...WEB_TOOLS, ...COMPUTER_TOOLS]);
 
 /** Tools offered to the model. Plan mode is read-only: no edits, inspection commands only. */
 export function toolSpecsFor(mode: SessionMode, mcpTools: AgentMcpTool[], extra: ToolSpec[] = [], allowed?: readonly string[]): ToolSpec[] {

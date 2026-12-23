@@ -40,6 +40,8 @@ export type Operation =
       astClass?: CommandClass;
     }
   | { kind: "mcp"; tool: string; permission: PermissionMode }
+  /** Reading the web: `target` (address or search words) leaves this computer. */
+  | { kind: "web"; tool: string; target: string }
   /** A desktop action of the Computer Agent (windows/policy.ts says which ones change the desktop). */
   | { kind: "computer"; action: string; consequential: boolean; /** windows/policy.ts lowRiskInput: cannot send, delete, pay or sign in. */ lowRisk?: boolean };
 
@@ -367,6 +369,13 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
           : d("ask", "medium", "command:auto-normal", "Not a recognised read-only command, so it needs approval.", "main.policy.notReadOnly");
       }
       return fromSetting(perms.runCommands, a.cls === "normal" ? "medium" : "low", "command", "Running commands");
+    }
+    case "web": {
+      const setting = perms.web ?? "ask";
+      if (setting === "deny") return fromSetting("deny", "medium", "web", "Web access");
+      // A page or file can ask the agent to send data away inside an address.
+      if (redactSecrets(op.target) !== op.target) return d("ask", "high", "web:secret-like", "The address or search contains something that looks like a key or password.", "main.policy.webSecret");
+      return fromSetting(setting, setting === "allow" ? "low" : "medium", "web", "Web access");
     }
     case "mcp": {
       if (op.permission === "deny") return fromSetting("deny", "medium", "mcp", "This MCP tool");

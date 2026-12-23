@@ -27,6 +27,7 @@ import { ProviderError, type ExternalApproval, type ProviderSession, type ToolRe
 import type { TranscriptAttachment } from "../../shared/attachments";
 import { MAX_RETRY_WAIT_MS, RETRY_DELAYS_MS, pause } from "./providers/retry";
 import { COMPACT_AT, COMPACT_MIN_TURNS, compact } from "./compaction";
+import type { SearchConfig } from "../web/search";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -698,6 +699,7 @@ export class AgentManager {
               ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
               ...(delegation ? { delegation } : {}),
               vision: this.visionFor(l),
+              web: this.webAccess(),
               ...(recorder ? { recordWrite: recorder.record } : {}),
             },
             mcpTools,
@@ -744,6 +746,13 @@ export class AgentManager {
       this.deps.emit({ type: "done", sessionId: id, reason });
     }
     if (this.deps.autoTitles && reason === "completed" && l.autoTitle && l.autoTitle === l.record.title) void this.writeTitle(l, text);
+  }
+
+  /** The search service and its key; each service has its own key, so none is sent to another. */
+  private webAccess(): { search: SearchConfig } {
+    const ws = this.deps.getSettings().webSearch;
+    const provider = ws?.provider ?? "none";
+    return { search: { provider, ...(ws?.baseUrl ? { baseUrl: ws.baseUrl } : {}), apiKey: provider === "none" ? undefined : this.deps.getSecret(`web-search:${provider}`) } };
   }
 
   /** Vision side requests use the session's own provider (the user's choice, or the ModelRouter's for a delegated agent). */

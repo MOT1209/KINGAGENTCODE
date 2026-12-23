@@ -88,6 +88,7 @@ function permissions(raw: unknown, base: ToolPermissions): ToolPermissions {
     runCommands: permission(r.runCommands, base.runCommands),
     mcpTools: permission(r.mcpTools, base.mcpTools),
     git: permission(r.git, base.git),
+    web: permission(r.web, base.web ?? "ask"),
     computerUse: permission(r.computerUse, base.computerUse ?? "ask"),
   };
 }
@@ -190,10 +191,12 @@ export function defaultSettings(): Settings {
       mcpTools: "ask",
       git: "ask",
       computerUse: "ask",
+      web: "ask",
     },
     mcpServers: [defaultReaServer()],
     recentProjects: [],
     agents: { ...DEFAULT_AGENT_SETTINGS },
+    webSearch: { provider: "none" },
     remote: { ...DEFAULT_REMOTE },
     core: { ...DEFAULT_CORE_SETTINGS },
   };
@@ -211,6 +214,13 @@ export function normalizeRemote(raw: unknown): RemoteSettings {
     port,
     hostNames: stringList(r.hostNames, 8).filter((h) => HOST_NAME.test(h)).map((h) => h.toLowerCase()),
   };
+}
+
+export function normalizeWebSearch(raw: unknown): NonNullable<Settings["webSearch"]> {
+  const r = (raw && typeof raw === "object" ? raw : {}) as { provider?: unknown; baseUrl?: unknown };
+  const provider = r.provider === "brave" || r.provider === "tavily" || r.provider === "searxng" ? r.provider : "none";
+  const baseUrl = provider === "searxng" && typeof r.baseUrl === "string" && /^https?:\/\//i.test(r.baseUrl.trim()) ? r.baseUrl.trim().slice(0, 500) : undefined;
+  return { provider, ...(baseUrl ? { baseUrl } : {}) };
 }
 
 export const FONT_SCALE_MIN = 0.9;
@@ -256,6 +266,7 @@ export function normalizeSettings(raw: unknown): Settings {
     ...(typeof r.mcpRegistryUrl === "string" && r.mcpRegistryUrl.trim() ? { mcpRegistryUrl: r.mcpRegistryUrl.trim().slice(0, 500) } : {}),
     recentProjects: stringList(r.recentProjects, 12),
     agents: normalizeAgentSettings(r.agents),
+    webSearch: normalizeWebSearch(r.webSearch),
     remote: normalizeRemote(r.remote),
     core: normalizeCoreSettings(r.core),
   };
@@ -380,6 +391,7 @@ export class SettingsStore {
       ...this.settings,
       providers: this.settings.providers.map((p) => ({ ...p, hasSecret: Boolean(this.secrets[p.id]) })),
       mcpEnvEncrypted: this.cipher.available(),
+      webSearch: { ...normalizeWebSearch(this.settings.webSearch), hasKey: Boolean(this.secrets[`web-search:${this.settings.webSearch?.provider}`]) },
     };
   }
 

@@ -73,6 +73,8 @@ export interface ToolPermissions {
   runCommands: PermissionMode;
   mcpTools: PermissionMode;
   git: PermissionMode;
+  /** Web search and page reading. Missing in older settings: treated as "ask". */
+  web?: PermissionMode;
   /** Computer Agent (desktop control). Missing in older settings: treated as "ask". */
   computerUse?: PermissionMode;
 }
@@ -191,6 +193,8 @@ export interface Settings {
   /** Filled in by the main process: MCP environment values are stored encrypted (OS encryption available). */
   mcpEnvEncrypted?: boolean;
   recentProjects: string[];
+  /** Search service for web_search; its key is stored as the secret "web-search:<provider>". */
+  webSearch?: { provider: "none" | "brave" | "tavily" | "searxng"; baseUrl?: string; hasKey?: boolean };
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
   /** Phase 1 core; absent in 0.3.4 settings files. */
@@ -256,7 +260,7 @@ export interface GitCommit {
   subject: string;
 }
 
-export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git" | "computer";
+export type ApprovalKind = "read" | "write" | "command" | "mcp" | "git" | "computer" | "web";
 
 export interface ApprovalRequest {
   id: string;

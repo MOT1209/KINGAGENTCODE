@@ -4,16 +4,23 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+## [0.3.6] — 2026-12-23
+
 ### Added
-- **Data analysis in the conversation.** The agent can now describe CSV, Excel and SQLite files (`inspect_data`), calculate on them exactly (`query_data`: filter, sort, group, join, remove duplicates, calculated columns, or one read-only `SELECT`) and save a result as a new CSV, Excel or SVG chart file (`export_data`). Exports ask like any other file change, never replace a file, and are not available in Plan mode. Arabic files in Windows-1256 are recognised; ids such as `0501234567` keep their zeros. The work runs in a separate process with a time and memory limit.
+- **Data analysis in the conversation.** The agent can now describe CSV, Excel and SQLite files (`inspect_data`), calculate on them exactly (`query_data`: filter, sort, group, join, remove duplicates, calculated columns, or one read-only `SELECT`) and save a result as a new CSV, Excel or SVG chart file (`export_data`). Exports ask like any other file change, never replace a file, and are not available in Plan mode. Arabic files in Windows-1256 are recognised; ids such as `0501234567` keep their zeros. The work runs in a separate process with a time and memory limit. So far tested with a scripted model, not yet with a real one.
+- Data files: numbers in Arabic or Persian digits (`١٢٣`, `١٬٢٣٤٫٥٠`) and with thousands separators (`1,234.50`) are read as numbers, so they can be added up; ids with leading zeros stay text. Where `1,234` could also be a decimal comma, the result says how it was read, and in semicolon files it stays text.
 
 ### Fixed
 - **High-risk commands that did not ask.** With *Run commands* set to Allow, spellings such as `git -C . push --force`, `& 'Remove-Item' x` and `[IO.File]::Delete('x')` ran without the approval that deleting and publishing always need. They ask now.
 - A task that reached the limit of 80 agent turns while the model was still pausing ended as if it were complete; it now says that it stopped at the limit.
 - `read_document` showed wrong dates for Excel workbooks that use the 1904 date system.
 
+### Security
+- Closed the CodeQL findings in how files are read (a file is checked and read through the same handle) and how tags are removed from web page text and update notes.
+- `minimatch` 11 everywhere a 7.x–11.0.7 version was used (two moderate advisories) and `hono` 4.13.28. Remaining: `plist` 3.1.0 inside `electron-builder` (high), used only for building macOS apps, not shipped and not run for the Windows installer.
+
 ### Corrected
-- **The 0.3.5 notes overstated what the app does** (found in the Phase 6 audit, `reports/PHASE_6_PRE_IMPLEMENTATION_AUDIT.md`). In 0.3.5 the task classification is a badge only: it does not change the model or the tools. The research/browser, document-writing, data and productivity agents are built and unit-tested but are **not connected to the app**: the agent cannot search the web, write Word/Excel/PowerPoint/PDF files, analyse data sets (possible since the next version, see above) or draft mail with them. Reading documents (PDF, Word, Excel, PowerPoint, archives) and the Computer Agent do work. Mail and calendar are available only through an MCP server you add. The capability registry now reports the unconnected document capabilities as `foundation_only` instead of `available`.
+- **The 0.3.5 notes overstated what the app does** (found in the Phase 6 audit, `reports/PHASE_6_PRE_IMPLEMENTATION_AUDIT.md`). In 0.3.5 the task classification is a badge only: it does not change the model or the tools. The research/browser, document-writing, data and productivity agents are built and unit-tested but are **not connected to the app**: the agent cannot search the web, write Word/Excel/PowerPoint/PDF files, analyse data sets (possible since 0.3.6, see above) or draft mail with them. Reading documents (PDF, Word, Excel, PowerPoint, archives) and the Computer Agent do work. Mail and calendar are available only through an MCP server you add. The capability registry now reports the unconnected document capabilities as `foundation_only` instead of `available`.
 
 ## [0.3.5] — 2026-12-16
 

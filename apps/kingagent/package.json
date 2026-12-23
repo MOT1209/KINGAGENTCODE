@@ -1,7 +1,7 @@
 {
   "name": "kingagent",
   "productName": "KingAgent",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "description": "KINGAGENT — General-Purpose AI Agent by Alking.ai (coding, document reading, data analysis and supervised desktop control), with REA reverse-engineering built in.",
   "author": "Rashid (Alking.ai)",
   "license": "UNLICENSED",
@@ -58,6 +58,7 @@
     "frida@17.23.2": true
   },
   "overrides": {
+    "minimatch@>=7.0.0 <11.0.8": "^11.0.8",
     "semver@>=7.0.0 <7.8.6": "7.8.6",
     "tar": "^8.1.9"
   }

@@ -3138,6 +3138,12 @@ html[dir="rtl"] .picker-item-model {
   font: inherit;
   font-size: var(--fs-sm);
 }
+.undo-ask {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
 .attach-chip.conversation {
   border-color: var(--info);
 }

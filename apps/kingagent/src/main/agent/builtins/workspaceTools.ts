@@ -214,6 +214,7 @@ const writeFile = defineTool({
     const g = await h.proposeWrite(abs, before, after, tm(before === null ? "main.approval.createFile" : "main.approval.overwriteFile"));
     if (!g.ok) return h.deny(g.reason);
     if (await changedSince(abs, before)) return h.fail(CHANGED_DURING_APPROVAL);
+    await ctx.recordWrite?.(abs, after);
     await writeTextAtomic(abs, after);
     return h.ok(`${before === null ? "Created" : "Wrote"} ${g.relPath} (${Buffer.byteLength(after)} bytes).`);
   },
@@ -254,6 +255,7 @@ const editFile = defineTool({
     const g = await h.proposeWrite(abs, before, edit.content, tm("main.approval.editFile"));
     if (!g.ok) return h.deny(g.reason);
     if (await changedSince(abs, before)) return h.fail(CHANGED_DURING_APPROVAL);
+    await ctx.recordWrite?.(abs, edit.content);
     await writeTextAtomic(abs, edit.content);
     return h.ok(`Edited ${g.relPath} (${edit.count} replacement(s)).`);
   },

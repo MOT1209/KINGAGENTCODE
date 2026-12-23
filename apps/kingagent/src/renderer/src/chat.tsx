@@ -117,7 +117,7 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> })
   );
 }
 
-function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () => void; files: string[]; onOpenDiff?: (path?: string) => void }) {
+function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () => void; files: string[]; onOpenDiff?: (path?: string) => void; undone?: boolean; onUndo?: (skipChanged: boolean) => Promise<string[]> }) {
   const { t } = useT();
   const label = t("chat.worked", { time: formatDuration(p.ms) });
   return (
@@ -147,13 +147,49 @@ function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () 
               </span>
             ),
           )}
+          {p.undone ? <span className="faint fs-sm">{t("chat.undone")}</span> : p.onUndo ? <UndoButton files={p.files.length} onUndo={p.onUndo} /> : null}
         </div>
       )}
     </div>
   );
 }
 
-function TranscriptView({ items, onOpenDiff }: { items: TranscriptItem[]; onOpenDiff?: (path?: string) => void }) {
+/** Undo a turn's file changes: asks once, and again when files were changed since. */
+function UndoButton({ files, onUndo }: { files: number; onUndo: (skipChanged: boolean) => Promise<string[]> }) {
+  const { t } = useT();
+  const [step, setStep] = useState<"idle" | "ask" | "busy">("idle");
+  const [changed, setChanged] = useState<string[]>([]);
+  if (step === "idle") {
+    return (
+      <button className="btn ghost sm" title={t("chat.undoHint")} onClick={() => setStep("ask")}>
+        <Icon name="undo" size={12} /> {t("chat.undo")}
+      </button>
+    );
+  }
+  const run = async () => {
+    setStep("busy");
+    const left = await onUndo(changed.length > 0);
+    setChanged(left);
+    setStep(left.length ? "ask" : "idle");
+  };
+  return (
+    <span className="undo-ask fs-sm" role="group" aria-label={t("chat.undo")}>
+      <span dir="auto">{changed.length ? t("chat.undoChanged", { files: `\u2068${changed.join(", ")}\u2069` }) : t("chat.undoAsk")}</span>
+      {changed.length < files && (
+        <button className="btn danger sm" disabled={step === "busy"} onClick={() => void run()}>
+          {t(changed.length ? "chat.undoRest" : "chat.undo")}
+        </button>
+      )}
+      <button className="btn sm" disabled={step === "busy"} onClick={() => { setStep("idle"); setChanged([]); }}>
+        {t("chat.undoKeep")}
+      </button>
+    </span>
+  );
+}
+
+type OnUndo = (checkpoint: string, skipChanged: boolean) => Promise<string[]>;
+
+function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]; onOpenDiff?: (path?: string) => void; onUndo?: OnUndo }) {
   const { t } = useT();
   const { lineAt, folded } = useMemo(() => foldTurns(items), [items]);
   const [open, setOpen] = useState<Set<number>>(new Set());
@@ -168,11 +204,15 @@ function TranscriptView({ items, onOpenDiff }: { items: TranscriptItem[]; onOpen
     <>
       {items.map((item, i) => {
         const w = lineAt.get(i);
+        const done = w === undefined ? undefined : (items[w] as Extract<TranscriptItem, { kind: "worked" }>);
+        const checkpoint = done?.checkpoint;
         const line =
-          w === undefined ? null : (
+          w === undefined || !done ? null : (
             <WorkedLine
               key={`w${w}`}
-              ms={(items[w] as Extract<TranscriptItem, { kind: "worked" }>).ms}
+              ms={done.ms}
+              undone={done.undone}
+              onUndo={checkpoint && onUndo ? (skip) => onUndo(checkpoint, skip) : undefined}
               steps={[...folded.values()].filter((x) => x === w).length}
               open={open.has(w)}
               onToggle={() => toggle(w)}
@@ -286,6 +326,8 @@ export interface ChatPanelProps {
   contextUsed: number;
   /** Opens the diff of a file (the "Worked for" line lists the files a turn changed). */
   onOpenDiff?: (path?: string) => void;
+  /** Undoes a turn's file changes; resolves to files changed since, when nothing was undone because of them. */
+  onUndo?: (checkpoint: string, skipChanged: boolean) => Promise<string[]>;
   /** Toast for composer problems (an image that could not be read, a limit reached). */
   onNotify: (text: string, error?: boolean) => void;
   attachments: DraftAttachments;
@@ -417,7 +459,7 @@ export function ChatPanel(p: ChatPanelProps) {
               </ol>
             </div>
           )}
-          <TranscriptView items={items} onOpenDiff={p.onOpenDiff} />
+          <TranscriptView items={items} onOpenDiff={p.onOpenDiff} onUndo={p.running ? undefined : p.onUndo} />
         </div>
       </div>
       <div className="composer">

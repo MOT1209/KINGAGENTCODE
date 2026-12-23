@@ -198,6 +198,7 @@ const exportData = defineTool({
     const title = tm("main.approval.createFile");
     const g = await h.gate({ kind: "write", tool: "export_data", path: target }, { kind: "write", title, detail: `${tm("main.approval.createPath", { path: target })} — \u2068${l.source.label}: ${res.summary}\u2069` }); // isolated: keeps its order in Arabic
     if (!g.ok) return h.deny(g.reason);
+    await ctx.recordWrite?.(abs, res.file);
     await fs.mkdir(path.dirname(abs), { recursive: true });
     let fh;
     try {

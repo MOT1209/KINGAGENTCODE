@@ -35,6 +35,8 @@ export interface ToolContext {
   allowedTools?: readonly string[];
   /** Delegation tools (spawn_agent …) of the multi-agent system; absent when it is off. */
   delegation?: DelegationHost;
+  /** Saves a file's current state right before a write tool changes it, for "Undo". */
+  recordWrite?: (abs: string, content: string | Uint8Array) => Promise<void>;
   /** Screenshot understanding with the session's own provider (absent: vision unavailable). */
   vision?: VisionFn;
 }

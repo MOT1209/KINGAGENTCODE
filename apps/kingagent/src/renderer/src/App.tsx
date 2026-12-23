@@ -844,6 +844,18 @@ export function App() {
                 onSend={(payload) => void send(payload)}
                 onNotify={notify}
                 onOpenDiff={(path) => void openDiff(path)}
+                onUndo={async (checkpoint, skipChanged) => {
+                  if (!session) return [];
+                  try {
+                    const r = await king.sessions.undo(session.id, checkpoint, skipChanged);
+                    if (r.changed.length && !skipChanged) return r.changed;
+                    notify(t("chat.undoneToast", { n: r.restored.length }));
+                    void refreshGit();
+                  } catch (err) {
+                    notify(errorText(err), true);
+                  }
+                  return [];
+                }}
                 attachments={attachments}
                 setAttachments={setAttachments}
                 onCancel={() => session && void king.sessions.cancel(session.id)}

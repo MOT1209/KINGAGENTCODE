@@ -319,7 +319,7 @@ export type TranscriptItem =
     }
   | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string }
   /** End of a turn: how long it took. The chat folds the turn's tool calls behind it. */
-  | { kind: "worked"; ms: number; at: string };
+  | { kind: "worked"; ms: number; at: string; /** Set when files were changed: undoes them. */ checkpoint?: string; undone?: boolean };
 
 export interface SessionMeta {
   id: string;
@@ -337,6 +337,8 @@ export interface SessionRecord extends SessionMeta {
   transcript: TranscriptItem[];
   /** Token usage accumulated over the whole session. */
   usage?: { input: number; output: number };
+  /** Files the user put back since the last message; the model is told with the next one. */
+  undoneFiles?: string[];
   /** Provider-native conversation state, opaque to the renderer. */
   native: { kind: ProviderKind; state: unknown } | null;
 }

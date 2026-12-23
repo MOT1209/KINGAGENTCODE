@@ -17,6 +17,7 @@ import type { CatalogModel } from "../../shared/modelCatalog";
 import type { ApprovalBroker } from "../approvals";
 import type { McpManager } from "../mcp/manager";
 import type { SessionStore } from "../sessions";
+import type { CheckpointStore, UndoResult } from "../checkpoints";
 import type { ToolLog } from "../toolLog";
 import { readProjectInstructions, summarizeProject } from "../workspace";
 import { createProviderSession } from "./providers";
@@ -59,6 +60,8 @@ interface Live {
   provider: ProviderSession | null;
   providerFingerprint: string;
   abort: AbortController | null;
+  /** An undo is writing files; no task may start meanwhile. */
+  undoing?: boolean;
   /** Pending debounced save of a running session. */
   saveTimer?: NodeJS.Timeout;
   /** The title taken from the first message; replaced by a model-written title once. */
@@ -81,6 +84,8 @@ export interface AgentDeps {
   /** OpenCode Zen / Go: catalog entry of the provider's selected model (cache, else fetched). */
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
+  /** Saves files before the agent changes them; without it turns cannot be undone. */
+  checkpoints?: CheckpointStore;
   /** Waits before each repeated model request after a temporary failure (tests shorten them). */
   retryDelaysMs?: number[];
   /** Multi-agent: delegation tools for a session (absent or undefined = none). */
@@ -236,12 +241,35 @@ export class AgentManager {
     return l.record;
   }
 
+  /** The user undoes the file changes of one finished turn. Only an explicit user action (IPC) calls this. */
+  async undoTurn(id: string, checkpoint: string, skipChanged = false): Promise<UndoResult> {
+    const l = this.get(id);
+    if (l.abort || l.undoing) throw new Error(tm("main.agent.busy"));
+    const index = l.record.transcript.findIndex((t) => t.kind === "worked" && t.checkpoint === checkpoint && !t.undone);
+    const item = l.record.transcript[index];
+    if (!this.deps.checkpoints || item?.kind !== "worked") throw new Error(tm("main.undo.gone"));
+    l.undoing = true;
+    try {
+      const result = await this.deps.checkpoints.undo(id, checkpoint, l.record.projectPath, skipChanged).catch((err: NodeJS.ErrnoException) => {
+        throw err.code === "ENOENT" ? new Error(tm("main.undo.gone"), { cause: err }) : err;
+      });
+      if (result.changed.length && !skipChanged) return result;
+      this.update(l, index, { ...item, undone: true });
+      l.record.undoneFiles = [...new Set([...(l.record.undoneFiles ?? []), ...result.restored])];
+      this.deps.sessions.save(l.record);
+      return result;
+    } finally {
+      l.undoing = false;
+    }
+  }
+
   delete(id: string): void {
     this.cancel(id);
     this.cancelSave(this.live.get(id));
     this.live.get(id)?.provider?.dispose?.();
     this.live.delete(id);
     this.deps.sessions.delete(id);
+    this.deps.checkpoints?.deleteSession(id);
     this.deps.onSessionDeleted?.(id);
   }
 
@@ -424,7 +452,7 @@ export class AgentManager {
    */
   async send(id: string, text: string, extra: { images?: UserImage[]; attachments?: TranscriptAttachment[]; display?: string } = {}): Promise<void> {
     const l = this.get(id);
-    if (l.abort) throw new Error(tm("main.agent.busy"));
+    if (l.abort || l.undoing) throw new Error(tm("main.agent.busy"));
     const abort = new AbortController();
     l.abort = abort;
     const signal = abort.signal;
@@ -438,10 +466,15 @@ export class AgentManager {
     this.push(l, { kind: "user", text: shown, at: now(), ...(extra.attachments?.length ? { attachments: extra.attachments } : {}) });
     this.status(l, "thinking");
     let reason = "completed";
+    // Delegated agents work in their own worktree, which is reviewed and merged as a whole.
+    const recorder = l.child ? undefined : this.deps.checkpoints?.turn(id, l.record.projectPath);
     try {
       const provider = this.ensureProvider(l);
       if (extra.images?.length && !provider.imageInput) throw new ProviderError(tm("main.attach.noImages"));
-      provider.addUserMessage(text, extra.images ?? []);
+      const undone = l.record.undoneFiles;
+      l.record.undoneFiles = undefined;
+      const note = undone?.length ? `[KingAgent: the user undid earlier changes of yours. These files are back to their previous state; read them again before you rely on them: ${undone.join(", ")}]\n\n` : "";
+      provider.addUserMessage(note + text, extra.images ?? []);
       const summary = await summarizeProject(l.record.projectPath);
       const instructions = await readProjectInstructions(l.record.projectPath);
 
@@ -621,6 +654,7 @@ export class AgentManager {
               ...(l.child ? { agent: l.child.agent, ...(l.child.allowedTools ? { allowedTools: l.child.allowedTools } : {}) } : {}),
               ...(delegation ? { delegation } : {}),
               vision: this.visionFor(l),
+              ...(recorder ? { recordWrite: recorder.record } : {}),
             },
             mcpTools,
           );
@@ -655,7 +689,7 @@ export class AgentManager {
     } finally {
       this.settleRunningTools(l, reason);
       // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
-      this.push(l, { kind: "worked", ms: Date.now() - started, at: now() });
+      this.push(l, { kind: "worked", ms: Date.now() - started, at: now(), ...(recorder?.id ? { checkpoint: recorder.id } : {}) });
       l.abort = null;
       this.cancelSave(l);
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };

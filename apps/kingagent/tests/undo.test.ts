@@ -13,7 +13,7 @@ import { ToolLog } from "../src/main/toolLog";
 import { resolveLaunch } from "../src/rea/main/reaLauncher";
 import type { TranscriptItem } from "../src/shared/types";
 
-let dir: string, project: string, calls: Array<{ name: string; input: unknown }>, store: CheckpointStore, agent: AgentManager;
+let settings: ReturnType<typeof defaultSettings>, dir: string, project: string, calls: Array<{ name: string; input: unknown }>, store: CheckpointStore, agent: AgentManager;
 const at = (f: string) => path.join(project, f);
 const read = (f: string) => fs.readFileSync(at(f), "utf8");
 
@@ -23,7 +23,7 @@ beforeEach(() => {
   fs.mkdirSync(project);
   calls = [];
   store = new CheckpointStore(path.join(dir, "checkpoints"));
-  const settings = defaultSettings();
+  settings = defaultSettings();
   settings.activeProviderId = "ollama";
   // Each task runs the scripted calls once, then ends.
   const gate = (async () => {
@@ -146,6 +146,18 @@ describe("undo a turn", () => {
     fs.symlinkSync(outside, at("sub"));
     expect(await agent.undoTurn(s.id, cp)).toEqual({ restored: [], changed: ["sub/a.txt"] });
     expect(fs.existsSync(path.join(outside, "a.txt"))).toBe(true);
+  });
+
+  it("undoes what a command changed, deleted and created", async () => {
+    fs.writeFileSync(at("keep.txt"), "old");
+    fs.writeFileSync(at("gone.txt"), "bye");
+    fs.writeFileSync(at("make.js"), 'const fs=require("fs");fs.writeFileSync("keep.txt","new");fs.unlinkSync("gone.txt");fs.writeFileSync("made.txt","x");');
+    const s = agent.create(project, "acceptEdits");
+    settings.permissions.runCommands = "allow";
+    const cp = (await task(s.id, { name: "run_command", input: { command: "node make.js" } }))!;
+    expect(worked(s.id).at(-1)!.files!.sort()).toEqual(["gone.txt", "keep.txt", "made.txt"]);
+    expect((await agent.undoTurn(s.id, cp)).changed).toEqual([]);
+    expect([read("keep.txt"), read("gone.txt"), fs.existsSync(at("made.txt"))]).toEqual(["old", "bye", false]);
   });
 
   it("keeps a limited number per session and deletes them with it", async () => {

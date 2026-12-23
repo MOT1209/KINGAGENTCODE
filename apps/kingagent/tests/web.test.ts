@@ -32,6 +32,7 @@ beforeAll(async () => {
       if (u.pathname === "/big") return void res.writeHead(200, { "content-type": "text/plain" }).end("a".repeat(5_000_000));
       if (u.pathname === "/gzip") return void res.writeHead(200, { "content-type": "text/plain; charset=utf-8", "content-encoding": "gzip" }).end(zlib.gzipSync("مضغوط"));
       if (u.pathname === "/arabic-1256") return void res.writeHead(200, { "content-type": "text/plain; charset=windows-1256" }).end(Buffer.from([0xc7, 0xe1, 0xd3, 0xe1, 0xc7, 0xe3]));
+      if (u.pathname === "/w/api.php") return void res.writeHead(200).end(JSON.stringify({ query: { search: [{ title: "الرياض", snippet: '<span class="searchmatch">مدينة</span>' }] } }));
       if (u.pathname === "/search" || u.pathname === "/res/v1/web/search") {
         const hit = { title: "Result", url: "https://example.com/a", content: "About it", description: "About <strong>it</strong>" };
         return void res.writeHead(200).end(JSON.stringify(u.pathname === "/search" ? { results: [hit] } : { web: { results: [hit] } }));
@@ -110,8 +111,13 @@ describe("search", () => {
     expect(seen[0]!.headers["x-subscription-token"]).toBe("KEY");
     expect(seen[0]!.url).not.toContain("KEY");
   });
+  it("uses Wikipedia when no service is set up, in the language of the question", async () => {
+    seen.length = 0;
+    const hits = await searchWeb({ provider: "none", baseUrl: url("") }, "تاريخ الرياض");
+    expect(seen[0]!.url).toContain("list=search");
+    expect(hits).toEqual([{ title: "الرياض", url: `https://ar.wikipedia.org/wiki/${encodeURIComponent("الرياض")}`, snippet: "مدينة" }]);
+  });
   it("says what is missing", async () => {
-    await expect(searchWeb({ provider: "none" }, "q")).rejects.toThrow(/Settings/);
     await expect(searchWeb({ provider: "tavily" }, "q")).rejects.toThrow(/key/);
     await expect(searchWeb({ provider: "searxng" }, "q")).rejects.toThrow(/address/);
   });

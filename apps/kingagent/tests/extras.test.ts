@@ -45,7 +45,10 @@ async function run(batches: Array<Array<{ name: string; input: unknown }>>, opts
     mcp: new McpManager(() => {}, "test", resolveLaunch),
     getSettings: () => settings,
     getSecret: () => undefined,
-    addMemory: (note) => (settings.memory = [settings.memory, `- ${note}`].filter(Boolean).join("\n")),
+    addMemory: (note, project) => {
+      if (project) settings.projectMemory = { [project]: `- ${note}` };
+      else settings.memory = [settings.memory, `- ${note}`].filter(Boolean).join("\n");
+    },
     emit: (e) => {
       if (e.type === "transcript" && e.item.kind === "tool") order.push(`${e.item.name}:${e.item.status}`);
     },
@@ -76,12 +79,17 @@ describe("parallel reads", () => {
 
 describe("saved notes and tasks", () => {
   it("saves a note only after approval, and gives saved notes to the model", async () => {
-    const ok = await run([[{ name: "remember", input: { note: "answers in Arabic" } }]]);
+    const ok = await run([[{ name: "remember", input: { note: "answers in Arabic", scope: "all" } }]]);
     expect(ok.asked.map((a) => a.detail)).toEqual(["answers in Arabic"]);
     expect(ok.settings.memory).toBe("- answers in Arabic");
     const no = await run([[{ name: "remember", input: { note: "x" } }]], { approve: false, memory: "- prefers tables" });
     expect(no.settings.memory).toBe("- prefers tables");
     expect(no.systems[0]).toContain("prefers tables");
+  });
+  it("keeps a note with its project unless it is meant for all", async () => {
+    const r = await run([[{ name: "remember", input: { note: "uses tabs" } }]]);
+    expect(r.settings.projectMemory).toEqual({ [dir]: "- uses tabs" });
+    expect(r.settings.memory).toBeUndefined();
   });
   it("limits the size of the saved notes", () => {
     expect(normalizeSettings({ ...defaultSettings(), memory: "x".repeat(20_000) }).memory!.length).toBe(8_000);

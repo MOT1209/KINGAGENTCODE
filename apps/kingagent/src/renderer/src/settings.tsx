@@ -322,6 +322,15 @@ export function SettingsDialog({
                   </div>
                   <textarea rows={4} dir="auto" maxLength={8000} value={draft.memory ?? ""} onChange={(e) => setDraft({ ...draft, memory: e.target.value })} />
                 </div>
+                {Object.entries(draft.projectMemory ?? {}).map(([root, note]) => (
+                  <div className="setting-row" key={root}>
+                    <div>
+                      <div className="setting-label">{t("settings.memoryProject")}</div>
+                      <div className="faint setting-hint" dir="ltr">{root}</div>
+                    </div>
+                    <textarea rows={3} dir="auto" maxLength={8000} value={note} onChange={(e) => setDraft({ ...draft, projectMemory: { ...draft.projectMemory, [root]: e.target.value } })} />
+                  </div>
+                ))}
                 {draft.webSearch?.provider === "searxng" && (
                   <div className="setting-row">
                     <div className="setting-label">{t("settings.webSearch.url")}</div>

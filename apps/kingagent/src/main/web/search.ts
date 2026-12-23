@@ -21,8 +21,30 @@ export interface SearchHit {
 /** Plain text: highlight tags removed, and no angle bracket is left that could form one. */
 const clean = (s: unknown, max: number) => decodeEntities(String(s ?? "").replace(/<\/?(?:strong|em|b|i)>/gi, "")).replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
+/** Works without any setup: the encyclopedia's own search, in Arabic or English. */
+async function searchWikipedia(cfg: SearchConfig, query: string, signal: AbortSignal | undefined, count: number): Promise<SearchHit[]> {
+  const lang = /[\u0600-\u06ff]/.test(query) ? "ar" : "en";
+  const root = (cfg.baseUrl || `https://${lang}.wikipedia.org`).replace(/\/+$/, "");
+  const timeout = AbortSignal.timeout(20_000);
+  const res = await fetch(`${root}/w/api.php?${new URLSearchParams({ action: "query", list: "search", format: "json", srlimit: String(count), srsearch: query })}`, {
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+    headers: { "user-agent": "KingAgent/1.0", accept: "application/json" },
+    redirect: "manual",
+  });
+  if (!res.ok) {
+    await res.body?.cancel().catch(() => {});
+    throw new Error(`Wikipedia answered HTTP ${res.status}. A full web search can be set up in Settings → Agent.`);
+  }
+  const data = (await res.json()) as { query?: { search?: Array<{ title?: unknown; snippet?: unknown }> } };
+  return (data.query?.search ?? []).slice(0, count).map((r) => ({
+    title: clean(r.title, 200),
+    url: `https://${lang}.wikipedia.org/wiki/${encodeURIComponent(String(r.title).replace(/ /g, "_"))}`,
+    snippet: clean(String(r.snippet ?? "").replace(/<\/?span[^>]*>/g, ""), 500),
+  }));
+}
+
 export async function searchWeb(cfg: SearchConfig, query: string, signal?: AbortSignal, count = 8): Promise<SearchHit[]> {
-  if (cfg.provider === "none") throw new Error("Web search is not set up. The user chooses a search service in Settings → Agent. Reading a known address with web_fetch works without it.");
+  if (cfg.provider === "none") return searchWikipedia(cfg, query, signal, count);
   if (cfg.provider !== "searxng" && !cfg.apiKey) throw new Error(`No API key is saved for ${cfg.provider}. The user adds it in Settings → Agent.`);
   if (cfg.provider === "searxng" && !cfg.baseUrl) throw new Error("No SearXNG server address is set in Settings → Agent.");
   const timeout = AbortSignal.timeout(20_000);

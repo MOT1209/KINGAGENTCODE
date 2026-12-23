@@ -90,7 +90,7 @@ export interface AgentDeps {
   openCodeModel?: (cfg: ProviderConfig, signal: AbortSignal) => Promise<CatalogModel | undefined>;
   emit: (event: AgentEvent) => void;
   /** Appends a note the user approved (the remember tool). */
-  addMemory?: (note: string) => void;
+  addMemory?: (note: string, project?: string) => void;
   /** Tests only: sees each system prompt. */
   onSystemPrompt?: (system: string) => void;
   /** PDF printing with the app's browser engine. */
@@ -536,7 +536,7 @@ export class AgentManager {
         }
         const prefs = this.deps.getSettings();
         const system = buildSystemPrompt({
-          memory: prefs.memory,
+          memory: [prefs.memory, prefs.projectMemory?.[l.record.projectPath]].filter(Boolean).join("\n"),
           replyLanguage: resolveAgentLang(prefs.agentLanguage, resolveLang(prefs.language, this.deps.systemLocale?.())),
           summary,
           instructions,
@@ -710,7 +710,7 @@ export class AgentManager {
             background,
           ...(this.deps.addMemory ? { addMemory: this.deps.addMemory } : {}),
             ...(this.deps.renderPdf ? { renderPdf: this.deps.renderPdf } : {}),
-            ...(recorder ? { recordWrite: recorder.record } : {}),
+            ...(recorder ? { recordWrite: recorder.record, watchFiles: recorder.watch } : {}),
           };
         };
         const parallel = (c: ToolCall) => {
@@ -765,7 +765,7 @@ export class AgentManager {
       if (left) this.notice(l, "info", tm("main.agent.backgroundStopped", { count: left }));
       this.settleRunningTools(l, reason);
       // "Worked for 7.4s": the renderer folds this turn's tool calls behind it.
-      this.push(l, { kind: "worked", ms: Date.now() - started, at: now(), ...(recorder?.id ? { checkpoint: recorder.id } : {}) });
+      this.push(l, { kind: "worked", ms: Date.now() - started, at: now(), ...(recorder?.id ? { checkpoint: recorder.id, files: recorder.files.slice(0, 100) } : {}) });
       l.abort = null;
       this.cancelSave(l);
       if (l.provider) l.record.native = { kind: l.provider.kind, state: l.provider.serialize() };

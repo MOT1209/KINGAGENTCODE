@@ -8,7 +8,7 @@ import { gitDiff, gitStatus } from "../../git";
 import { tm } from "../../i18n";
 import { assertWritable, resolveInWorkspace, toWorkspaceRelative } from "../../pathGuard";
 import { listDir, readTextForEdit, readTextIfExists, readWorkspaceFile, searchText, summarizeProject, writeTextAtomic } from "../../workspace";
-import { isSecretPath } from "../permissionPolicy";
+import { analyzeCommand, isSecretPath } from "../permissionPolicy";
 import { classifyPsAst, sharedPowerShellAnalyzer } from "../psAst";
 import { defineTool, type BuiltinTool } from "../toolRegistry";
 
@@ -324,7 +324,10 @@ const runCommand = defineTool({
       const id = ctx.background.start(command, ctx.root);
       return h.ok(`Started in the background as ${id}. Read its output with command_output (wait_for can wait until it is ready). It is stopped when this task ends.`);
     }
+    const changesFiles = analyzeCommand(command).cls !== "read-only";
+    const done = changesFiles ? await ctx.watchFiles?.() : undefined;
     const res = await runShellCommand(command, ctx.root, { timeoutMs: input.timeout_ms, signal: ctx.signal });
+    await done?.();
     const header = res.cancelled ? "Command cancelled." : res.timedOut ? "Command timed out and was stopped." : `Exit code: ${res.exitCode}`;
     const body = res.output.trim() || "(no output)";
     const failed = res.cancelled || res.timedOut || res.exitCode !== 0;

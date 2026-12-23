@@ -50,7 +50,9 @@ export interface ToolContext {
   /** Prints HTML to PDF (needs the app; absent in tests and tools run elsewhere). */
   renderPdf?: (html: string) => Promise<Uint8Array>;
   /** Keeps a note for later conversations. */
-  addMemory?: (note: string) => void;
+  addMemory?: (note: string, project?: string) => void;
+  /** Copies the project before a command so its changes can be undone; null when too large. */
+  watchFiles?: () => Promise<(() => Promise<void>) | null>;
   /** Screenshot understanding with the session's own provider (absent: vision unavailable). */
   vision?: VisionFn;
 }

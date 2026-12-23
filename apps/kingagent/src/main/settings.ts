@@ -218,6 +218,14 @@ export function normalizeRemote(raw: unknown): RemoteSettings {
 
 export const MAX_MEMORY = 8_000;
 
+function projectMemory(raw: unknown): { projectMemory?: Record<string, string> } {
+  const entries = Object.entries(stringMap(raw))
+    .filter(([, note]) => note.trim())
+    .slice(-50)
+    .map(([root, note]) => [root, note.slice(0, MAX_MEMORY)] as const);
+  return entries.length ? { projectMemory: Object.fromEntries(entries) } : {};
+}
+
 export function normalizeWebSearch(raw: unknown): NonNullable<Settings["webSearch"]> {
   const r = (raw && typeof raw === "object" ? raw : {}) as { provider?: unknown; baseUrl?: unknown };
   const provider = r.provider === "brave" || r.provider === "tavily" || r.provider === "searxng" ? r.provider : "none";
@@ -270,6 +278,7 @@ export function normalizeSettings(raw: unknown): Settings {
     agents: normalizeAgentSettings(r.agents),
     webSearch: normalizeWebSearch(r.webSearch),
     ...(typeof r.memory === "string" && r.memory.trim() ? { memory: r.memory.slice(0, MAX_MEMORY) } : {}),
+    ...projectMemory(r.projectMemory),
     remote: normalizeRemote(r.remote),
     core: normalizeCoreSettings(r.core),
   };

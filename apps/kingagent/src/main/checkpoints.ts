@@ -1,7 +1,7 @@
 /**
  * What a turn's files looked like before the agent changed them, so the user can undo the turn.
- * Only KingAgent's own write tools are covered; a command the agent ran can change files too,
- * and those changes are not recorded here.
+ * Covered: KingAgent's write tools, and the commands it runs in projects small enough to copy
+ * first (ignored folders such as node_modules are left out; background commands too).
  *
  * userData/checkpoints/<session>/<checkpoint>/manifest.json, plus one file per saved original.
  */
@@ -10,18 +10,21 @@ import fs from "node:fs";
 import path from "node:path";
 import { canonicalize, resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
 import { writeJsonAtomic } from "./settings";
-import { writeTextAtomic } from "./workspace";
+import { walkFiles, writeTextAtomic } from "./workspace";
 
 /** Older checkpoints of a session are deleted. */
 export const KEEP_CHECKPOINTS = 50;
+/** A larger project is not copied before a command, so its changes cannot be undone. */
+export const SNAPSHOT_MAX_FILES = 3_000;
+export const SNAPSHOT_MAX_BYTES = 30 * 1024 * 1024;
 
 interface SavedFile {
   /** Workspace-relative path. */
   path: string;
   /** File name of the saved original; null when the turn created the file. */
   original: string | null;
-  /** SHA-256 of what the agent wrote last. */
-  written: string;
+  /** SHA-256 of what the agent wrote last; null when a command deleted the file. */
+  written: string | null;
   /** Someone else changed the file between two writes of this turn: undoing would lose that. */
   mixed?: true;
 }
@@ -39,6 +42,10 @@ export interface TurnRecorder {
   readonly id: string | undefined;
   /** Call right before writing `content` to `abs`. If saving the original fails, do not write. */
   record(abs: string, content: string | Uint8Array): Promise<void>;
+  /** Call before a command that may change files; call the result after it. Null: the project is too large. */
+  watch(): Promise<(() => Promise<void>) | null>;
+  /** Workspace-relative paths recorded so far. */
+  readonly files: string[];
 }
 
 const SESSION_ID = /^[0-9a-f-]{36}$/;
@@ -52,6 +59,20 @@ async function readBytes(abs: string): Promise<Buffer | null> {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return null;
     throw err;
   }
+}
+
+/** Contents of the project's files (without dependency and build folders), or null when too large. */
+async function snapshot(root: string): Promise<Map<string, Buffer> | null> {
+  const out = new Map<string, Buffer>();
+  let bytes = 0;
+  for await (const abs of walkFiles(root, SNAPSHOT_MAX_FILES + 1)) {
+    const data = await readBytes(abs).catch(() => null);
+    if (!data) continue;
+    bytes += data.length;
+    if (out.size >= SNAPSHOT_MAX_FILES || bytes > SNAPSHOT_MAX_BYTES) return null;
+    out.set(toWorkspaceRelative(root, abs), data);
+  }
+  return out;
 }
 
 export class CheckpointStore {
@@ -73,27 +94,45 @@ export class CheckpointStore {
   turn(sessionId: string, root: string): TurnRecorder {
     const manifest: Manifest = { files: [] };
     let id: string | undefined;
+    /** `before` is the file as it was, `after` what it is now or is about to become. */
+    const add = async (rel: string, before: Buffer | null, after: string | Uint8Array | null) => {
+      const known = manifest.files.find((f) => f.path === rel);
+      const written = after === null ? null : sha(after);
+      if (known) {
+        if ((before === null ? null : sha(before)) !== known.written) known.mixed = true;
+        known.written = written;
+      } else {
+        id ??= this.newId();
+        const folder = this.folder(sessionId, id);
+        await fs.promises.mkdir(folder, { recursive: true });
+        const original = before === null ? null : `${manifest.files.length}.bin`;
+        if (original) await fs.promises.writeFile(path.join(folder, original), before!);
+        manifest.files.push({ path: rel, original, written });
+      }
+      writeJsonAtomic(path.join(this.folder(sessionId, id!), "manifest.json"), manifest);
+      if (manifest.files.length === 1 && !known) this.prune(sessionId);
+    };
     return {
       get id() {
         return id;
       },
-      record: async (abs, content) => {
-        const current = await readBytes(abs);
-        const rel = toWorkspaceRelative(root, canonicalize(abs));
-        const known = manifest.files.find((f) => f.path === rel);
-        if (known) {
-          if (current === null || sha(current) !== known.written) known.mixed = true;
-          known.written = sha(content);
-        } else {
-          id ??= this.newId();
-          const folder = this.folder(sessionId, id);
-          await fs.promises.mkdir(folder, { recursive: true });
-          const original = current === null ? null : `${manifest.files.length}.bin`;
-          if (original) await fs.promises.writeFile(path.join(folder, original), current!);
-          manifest.files.push({ path: rel, original, written: sha(content) });
-        }
-        writeJsonAtomic(path.join(this.folder(sessionId, id!), "manifest.json"), manifest);
-        if (manifest.files.length === 1 && !known) this.prune(sessionId);
+      get files() {
+        return manifest.files.map((f) => f.path);
+      },
+      record: async (abs, content) => add(toWorkspaceRelative(root, canonicalize(abs)), await readBytes(abs), content),
+      watch: async () => {
+        const before = await snapshot(root);
+        if (!before) return null;
+        return async () => {
+          const after = await snapshot(root);
+          if (!after) return;
+          for (const rel of new Set([...before.keys(), ...after.keys()])) {
+            const was = before.get(rel) ?? null;
+            const is = after.get(rel) ?? null;
+            if (was && is ? was.equals(is) : was === is) continue;
+            await add(rel, was, is);
+          }
+        };
       },
     };
   }
@@ -118,7 +157,8 @@ export class CheckpointStore {
       }
       const current = toWorkspaceRelative(root, abs) === f.path ? await readBytes(abs) : undefined;
       const back = current === null ? original === null : current !== undefined && original !== null && current.equals(original);
-      if (current === undefined || (!back && (f.mixed || current === null || sha(current) !== f.written))) changed.push(f.path);
+      const untouched = current !== undefined && (current === null ? f.written === null : sha(current) === f.written);
+      if (current === undefined || (!back && (f.mixed || !untouched))) changed.push(f.path);
       else todo.push({ rel: f.path, abs, original });
     }
     if (changed.length && !skipChanged) return { restored: [], changed };

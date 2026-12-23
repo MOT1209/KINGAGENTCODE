@@ -21,7 +21,7 @@ const webSearch = defineTool({
   schema: z.object({ query: z.string().min(1).max(400) }),
   spec: {
     name: "web_search",
-    description: "Search the web for current information. Returns titles, addresses and short excerpts. Open the useful results with web_fetch before relying on them, and name your sources.",
+    description: "Search the web for current information (only Wikipedia when the user has set up no search service). Returns titles, addresses and short excerpts. Open the useful results with web_fetch before relying on them, and name your sources.",
     inputSchema: { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
   },
   async run(input, ctx, h) {
@@ -30,7 +30,8 @@ const webSearch = defineTool({
     if (!g.ok) return h.deny(g.reason);
     const hits = await searchWeb(ctx.web.search, input.query, ctx.signal);
     if (!hits.length) return h.ok("No results.");
-    return h.ok(fenced(`Search results for: ${input.query}`, hits.map((r, i) => `${i + 1}. ${r.title}\n${r.url}\n${r.snippet}`).join("\n\n")));
+    const where = ctx.web.search.provider === "none" ? "Wikipedia results (no web search service is set up)" : "Search results";
+    return h.ok(fenced(`${where} for: ${input.query}`, hits.map((r, i) => `${i + 1}. ${r.title}\n${r.url}\n${r.snippet}`).join("\n\n")));
   },
 });
 

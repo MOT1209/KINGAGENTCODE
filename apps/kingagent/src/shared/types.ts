@@ -197,6 +197,8 @@ export interface Settings {
   webSearch?: { provider: "none" | "brave" | "tavily" | "searxng"; baseUrl?: string; hasKey?: boolean };
   /** Notes the agent gets in every conversation; the user edits them in Settings. */
   memory?: string;
+  /** Notes for one project, by its folder. */
+  projectMemory?: Record<string, string>;
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
   /** Phase 1 core; absent in 0.3.4 settings files. */
@@ -325,7 +327,7 @@ export type TranscriptItem =
     }
   | { kind: "notice"; level: "info" | "warn" | "error"; text: string; at: string }
   /** End of a turn: how long it took. The chat folds the turn's tool calls behind it. */
-  | { kind: "worked"; ms: number; at: string; /** Set when files were changed: undoes them. */ checkpoint?: string; undone?: boolean };
+  | { kind: "worked"; ms: number; at: string; /** Set when files were changed: undoes them. */ checkpoint?: string; /** What the checkpoint holds, commands' changes too. */ files?: string[]; undone?: boolean };
 
 export interface SessionMeta {
   id: string;

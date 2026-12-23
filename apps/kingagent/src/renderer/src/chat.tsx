@@ -216,7 +216,7 @@ function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]
               steps={[...folded.values()].filter((x) => x === w).length}
               open={open.has(w)}
               onToggle={() => toggle(w)}
-              files={turnFiles(items, w)}
+              files={[...new Set([...turnFiles(items, w), ...(done.files ?? [])])]}
               onOpenDiff={onOpenDiff}
             />
           );

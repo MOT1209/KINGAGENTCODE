@@ -66,6 +66,7 @@ Run on Windows 11 with the installer built from `main`, then record the evidence
 Releases are built and published by GitHub Actions (`.github/workflows/release.yml`). Do not upload installers by hand.
 
 1. Set `"version"` in `apps/kingagent/package.json` (and `package-lock.json` with `npm version <x.y.z> --no-git-tag-version`), add the version to `CHANGELOG.md`, and merge to `main`.
+   To try it first without building on your computer: GitHub → Actions → **Test installer** → *Run workflow*, then download `KingAgent-test-installer` from the finished run. Nothing is published.
 2. Tag the commit on `main` and push the tag: `git fetch origin && git tag v<x.y.z> origin/main` then `git push origin v<x.y.z>`. The workflow refuses a tag that does not match `package.json`. Check with `git ls-remote --tags origin v<x.y.z>` that the tag reached GitHub.
 3. The workflow runs typecheck and tests, creates **one** GitHub release for the tag (notes generated from merged pull requests), builds `KingAgent-Setup-<x.y.z>.exe`, and uploads it with `latest.yml` and the `.blockmap` as a **normal (non-draft, non-pre-release) release**. Do not create the release by hand first: the workflow's create step would fail. Edit the release notes on GitHub afterwards if needed; the app shows them as plain text.
 4. Check the release page: one release for the tag, three assets, and `latest.yml` naming the new version.

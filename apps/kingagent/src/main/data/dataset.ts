@@ -13,12 +13,27 @@ export function extent(nums: readonly number[]): { min: number; max: number } {
   return { min, max };
 }
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/i;
+const GROUPED = /^[+-]?[1-9]\d{0,2}(,\d{3})+(\.\d+)?$/;
+/** Arabic and Persian digits and separators as ASCII, without direction marks. */
+const asciiNumber = (text: string): string =>
+  text.replace(/[\u200e\u200f\u061c]/g, "").trim()
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (d) => String(d.charCodeAt(0) & 0xf))
+    .replace(/\u066b/g, ".").replace(/\u066c/g, ",").replace(/^\u2212/, "-");
+/** The number a text spells, in the form Number() reads; null when it is not a number. */
+function numberText(text: string): string | null {
+  const t = asciiNumber(text);
+  if (GROUPED.test(t)) return t.replace(/,/g, "");
+  return NUMERIC.test(t) ? t : null;
+}
+/** "1,234" is 1234 or, with a decimal comma, 1.234. A second group, a decimal point or the Arabic separator settles it. */
+const hasOpenComma = (v: CellValue) => typeof v === "string" && /^[+-]?\d+,\d{3}$/.test(asciiNumber(v)) && !v.includes("\u066c");
+const settlesComma = (v: CellValue) => typeof v === "string" && GROUPED.test(asciiNumber(v)) && !hasOpenComma(v);
 /** Digits that name something rather than count it: a number would lose zeros, a + or digits. */
 function isIdentifier(text: string): boolean {
-  const t = text.trim();
+  const t = numberText(text) ?? "";
   return /^\+/.test(t) || /^-?0\d/.test(t) || (/^-?\d+$/.test(t) && !Number.isSafeInteger(Number(t)));
 }
-const isNumeric = (v: CellValue) => typeof v === "number" || (typeof v === "string" && NUMERIC.test(v.trim()));
+export const isNumeric = (v: CellValue) => typeof v === "number" || (typeof v === "string" && numberText(v) !== null);
 
 export function inferType(values: CellValue[]): ColumnType {
   const present = values.filter((v) => v !== null && v !== "");
@@ -30,12 +45,16 @@ export function inferType(values: CellValue[]): ColumnType {
 }
 export function coerce(v: CellValue, type: ColumnType): CellValue {
   if (v === null || v === "") return null;
-  if (type === "number") { const n = Number(v); return Number.isFinite(n) ? n : null; }
+  if (type === "number") {
+    const n = typeof v === "string" ? Number(numberText(v) ?? NaN) : Number(v);
+    return Number.isFinite(n) ? n : null;
+  }
   if (type === "boolean") return typeof v === "boolean" ? v : /^true$/i.test(String(v));
   return String(v);
 }
+/** decimalComma: the source usually writes decimals with a comma, so an unclear "1,234" stays text. */
 export function makeDataset(name: string, source: string, headers: string[],
-  rawRows: CellValue[][], warnings: string[] = []): Dataset {
+  rawRows: CellValue[][], warnings: string[] = [], decimalComma = false): Dataset {
   if (headers.length > MAX_COLUMNS) throw new Error(`Too many columns (${headers.length} > ${MAX_COLUMNS}).`);
   if (rawRows.length > MAX_ROWS) throw new Error(`Too many rows (${rawRows.length} > ${MAX_ROWS}).`);
   const seen = new Map<string, number>();
@@ -45,8 +64,21 @@ export function makeDataset(name: string, source: string, headers: string[],
     if (c > 1) { warnings.push(`Duplicate header "${n}" renamed.`); n = `${n}_${c}`; }
     return n;
   });
-  const columns = names.map((n, i) => ({ name: n, type: inferType(rawRows.map((r) => r[i] ?? null)) }));
-  const ids = columns.filter((c, i) => c.type === "string" && rawRows.every((r) => (r[i] ?? "") === "" || isNumeric(r[i] ?? null)));
+  const unclear = new Set<string>();
+  const columns = names.map((n, i) => {
+    const values = rawRows.map((r) => r[i] ?? null);
+    const type = inferType(values);
+    if (type !== "number" || !values.some(hasOpenComma) || values.some(settlesComma)) return { name: n, type };
+    unclear.add(n);
+    return { name: n, type: decimalComma ? "string" as const : type };
+  });
+  if (unclear.size) {
+    const list = [...unclear].join(", ");
+    warnings.push(decimalComma
+      ? `Kept as text because 1,234 can mean 1234 or 1.234 in this file; ask which is meant: ${list}. Converting to number reads 1234.`
+      : `Commas were read as thousands separators: ${list}. If the file uses decimal commas, these numbers are wrong.`);
+  }
+  const ids = columns.filter((c, i) => c.type === "string" && !unclear.has(c.name) && rawRows.every((r) => (r[i] ?? "") === "" || isNumeric(r[i] ?? null)));
   if (ids.length) warnings.push(`Kept as text because numbers would lose digits (leading zeros, + or more than 15 digits): ${ids.map((c) => c.name).join(", ")}.`);
   const rows = rawRows.map((r) => Object.fromEntries(columns.map((c, i) => [c.name, coerce(r[i] ?? null, c.type)])));
   return { name, columns, rows, source, history: [`loaded ${rows.length} rows from ${source}`], warnings };

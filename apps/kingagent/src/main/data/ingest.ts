@@ -1,7 +1,7 @@
 /** Phase 4 ingestion: CSV, XLSX (reusing zip/xml readers), SQLite read-only. */
 import { createRequire } from "node:module";
 import type { CellValue, Dataset } from "../../shared/data";
-import { MAX_BYTES, MAX_COLUMNS, MAX_ROWS, makeDataset } from "./dataset";
+import { MAX_BYTES, MAX_COLUMNS, MAX_ROWS, isNumeric, makeDataset } from "./dataset";
 import { readZipText, listZip, relsPathOf } from "../files/zip";
 import { dateStyleIndexes, parseRels, serialToIso } from "../files/office";
 import { createXlsx } from "../documents/writers";
@@ -63,8 +63,8 @@ export function parseCsvText(text: string, delimiter = detectDelimiter(text)): s
   return rows;
 }
 const looksHeader = (row: string[], next?: string[]): boolean =>
-  row.every((c) => c.trim() !== "" && Number.isNaN(Number(c))) &&
-  (!next || next.some((c) => !Number.isNaN(Number(c)) && c.trim() !== "") ||
+  row.every((c) => c.trim() !== "" && !isNumeric(c)) &&
+  (!next || next.some(isNumeric) ||
     new Set(row.map((c) => c.toLowerCase())).size === row.length);
 export function datasetFromCsv(name: string, data: Uint8Array, encodingName?: string): Dataset {
   const { text, encoding, assumed } = decodeBytes(data, encodingName);
@@ -81,7 +81,7 @@ export function datasetFromCsv(name: string, data: Uint8Array, encodingName?: st
   const body = (header ? table.slice(1) : table).map((r) =>
     Array.from({ length: width }, (_, i) => (r[i] === undefined || r[i] === "" ? null : r[i])));
   return makeDataset(name, `csv (${encoding}, delimiter ${JSON.stringify(delimiter)}${header ? ", header row" : ", no header"})`,
-    headers, body, warnings);
+    headers, body, warnings, delimiter === ";");
 }
 
 /** XLSX table extraction: cached values; dates by cell style; error cells are missing values. */

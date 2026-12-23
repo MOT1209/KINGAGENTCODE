@@ -3136,6 +3136,8 @@ html[dir="rtl"] .picker-item-model {
 .worked-file {
   cursor: pointer;
   font: inherit;
+  color: inherit;
+  background: transparent;
   font-size: var(--fs-sm);
 }
 .undo-ask {

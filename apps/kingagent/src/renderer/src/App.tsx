@@ -160,7 +160,7 @@ export function App() {
         if (ev.type === "status" && ev.sessionId === sessionRef.current?.id) setStatus(ev.status);
         if (ev.type === "usage" && ev.sessionId === sessionRef.current?.id) {
           setUsage((u) => ({ input: u.input + ev.inputTokens, output: u.output + ev.outputTokens }));
-          if (ev.inputTokens > 0) setContextUsed(ev.inputTokens);
+          if (ev.contextTokens) setContextUsed(ev.contextTokens);
         }
         if (ev.type === "transcript" || ev.type === "delta") {
           setSession((s) => (s && s.id === ev.sessionId ? applyEvent(s, ev) : s));

@@ -4,6 +4,15 @@ All notable changes to KingAgent. Versions are published on the [releases page](
 
 ## [Unreleased]
 
+### Added
+- **Undo an answer's file changes.** Under each finished answer that changed files, *Undo changes* puts them back exactly as they were, without Git. Files changed since are never overwritten: they are named, and you decide about the others. Changes made by commands and by delegated agents are not covered; the last 50 changing answers of a conversation can be undone.
+- **Long conversations go on.** When a conversation reaches 75 % of the model's context window, the model writes a summary and continues from it, also with Anthropic models that think, where nothing could be shortened before. You still see the whole conversation.
+
+### Fixed
+- **A short network failure no longer ends a task.** Dropped connections, "too many requests" and server errors are repeated after 2, 5, 15 and 30 seconds, or as long as the server asks (at most 2 minutes). Used-up credit, a rejected key or a wrong address still stop at once.
+- An answer cut off in the middle by the connection was taken for a finished one with OpenAI-compatible providers.
+- With Anthropic, the context ring left out cached input and showed a nearly full conversation as almost empty.
+
 ## [0.3.6] — 2026-12-23
 
 ### Added

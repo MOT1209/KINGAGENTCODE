@@ -172,6 +172,20 @@ export class OpenAICompatibleSession implements ProviderSession {
     return trimOutputs(outputs, () => estimateTokens(this.messages), maxTokens);
   }
 
+  historyTokens(): number {
+    return estimateTokens(this.messages);
+  }
+
+  checkpoint(): () => void {
+    const length = this.messages.length;
+    return () => void this.messages.splice(length);
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    this.messages = [];
+    this.addUserMessage(text, images);
+  }
+
   addToolResults(results: ToolResult[]): void {
     for (const r of results) {
       this.messages.push({ role: "tool", tool_call_id: r.id, content: r.isError ? `ERROR: ${r.content}` : r.content });

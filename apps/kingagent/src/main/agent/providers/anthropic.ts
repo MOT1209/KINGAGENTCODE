@@ -101,6 +101,20 @@ export class AnthropicSession implements ProviderSession {
     return trimOutputs(outputs, () => estimateTokens(this.messages), maxTokens);
   }
 
+  historyTokens(): number {
+    return estimateTokens(this.messages);
+  }
+
+  checkpoint(): () => void {
+    const length = this.messages.length;
+    return () => void this.messages.splice(length);
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    this.messages = [];
+    this.addUserMessage(text, images);
+  }
+
   addToolResults(results: ToolResult[]): void {
     this.messages.push({
       role: "user",
@@ -181,7 +195,8 @@ export class AnthropicSession implements ProviderSession {
       }
     }
 
-    cb.onUsage(message.usage.input_tokens, message.usage.output_tokens);
+    const u = message.usage;
+    cb.onUsage(u.input_tokens, u.output_tokens, u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
 
     if (message.stop_reason === "refusal") {
       const details = message.stop_details;

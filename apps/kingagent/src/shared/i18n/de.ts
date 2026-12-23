@@ -792,6 +792,7 @@ export const de: Record<keyof typeof en, string> = {
   "main.agent.busy": "Der Agent arbeitet in dieser Sitzung bereits.",
   "main.agent.mcpSubset": "Dieser Anbieter erhält {count} MCP-Tools (REA-Kernsatz), damit die Anfragen klein bleiben.",
   "main.agent.trimmed": "{count} ältere Tool-Ausgabe(n) gekürzt, um im Kontextfenster des Modells zu bleiben.",
+  "main.agent.compacted": "Das Gespräch wurde lang; das Modell arbeitet mit einer Zusammenfassung weiter. Hier siehst du weiterhin alles.",
   "main.agent.refused": "Das Modell hat diese Anfrage abgelehnt.",
   "main.agent.refusedWithDetail": "Das Modell hat diese Anfrage abgelehnt ({detail}).",
   "main.agent.maxTokens": "Die Antwort hat das Ausgabe-Token-Limit erreicht. Bitte den Agenten fortzufahren oder erhöhe die Max. Tokens in den Einstellungen.",

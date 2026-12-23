@@ -71,6 +71,24 @@ export class OpenCodeSession implements ProviderSession {
     return this.inner?.trimHistory?.(maxTokens) ?? 0;
   }
 
+  historyTokens(): number {
+    return this.inner?.historyTokens?.() ?? 0;
+  }
+
+  checkpoint(): () => void {
+    // Before the first turn there is no history yet, only the pending message.
+    const length = this.pending.length;
+    return this.inner?.checkpoint?.() ?? (() => void this.pending.splice(length));
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    if (this.inner) this.inner.replaceHistory?.(text, images);
+    else {
+      this.restored = null;
+      this.pending.splice(0, this.pending.length, { text, images });
+    }
+  }
+
   /** Headers OpenCode asks clients to send: their own User-Agent; for Go a stable session id. */
   private headers(): Record<string, string> {
     return {

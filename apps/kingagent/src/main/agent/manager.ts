@@ -26,6 +26,7 @@ import { analyzeScreenshot, type VisionFn } from "../windows/vision";
 import { ProviderError, type ExternalApproval, type ProviderSession, type ToolResult, type TurnResult, type UserImage } from "./providers/types";
 import type { TranscriptAttachment } from "../../shared/attachments";
 import { MAX_RETRY_WAIT_MS, RETRY_DELAYS_MS, pause } from "./providers/retry";
+import { COMPACT_AT, COMPACT_MIN_TURNS, compact } from "./compaction";
 import { buildSystemPrompt } from "./systemPrompt";
 import { resolveAgentLang, resolveLang } from "../../shared/i18n";
 import { executeTool, toolSpecsFor, type DelegationHost, type ToolOutcome } from "./tools";
@@ -415,6 +416,7 @@ export class AgentManager {
       l.provider.dispose?.();
     }
     if (l.record.native && l.record.native.kind !== cfg.kind && l.record.transcript.length) {
+      l.record.contextTokens = undefined; // the other provider's history is not sent
       this.notice(
         l,
         "warn",
@@ -482,6 +484,30 @@ export class AgentManager {
       let budgetNoticeShown = false;
       let trimNoticeShown = false;
       let reached = false;
+      let nextCompaction = 0;
+      const gated = (run: () => Promise<TurnResult>) =>
+        this.deps.turnGate ? this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, run, signal) : run();
+      /** One model request; a temporary failure is repeated after a wait. */
+      const request = async (run: () => Promise<TurnResult>, onRetry: () => void): Promise<TurnResult> => {
+        const delays = this.deps.retryDelaysMs ?? RETRY_DELAYS_MS;
+        for (let attempt = 0; ; attempt++) {
+          try {
+            const result = await gated(run);
+            reached = true;
+            return result;
+          } catch (err) {
+            // Agents that run their own tools may already have changed something: never repeat those.
+            const again = err instanceof ProviderError && !provider.runsOwnTools && (err.retry === "yes" || (err.retry === "if-reached" && reached));
+            if (!again || signal.aborted || attempt >= delays.length) throw err;
+            const wait = Math.max(delays[attempt]!, err.retryAfterMs ?? 0);
+            if (wait > MAX_RETRY_WAIT_MS) throw err;
+            this.notice(l, "warn", tm("main.agent.retrying", { error: err.message, seconds: Math.ceil(wait / 1000), attempt: attempt + 1, count: delays.length }));
+            onRetry();
+            await pause(wait, signal);
+            if (signal.aborted) throw err;
+          }
+        }
+      };
       const providerCfg = this.deps.getSettings().providers.find((p) => p.id === l.record.providerId);
       // Keep the history within ~70% of the context window; the rest is for the system prompt, tools and output.
       const historyBudget = Math.floor((providerCfg?.contextLimit ?? 0) * 0.7);
@@ -508,11 +534,47 @@ export class AgentManager {
           ...(delegation?.guidance ? { extraGuidance: delegation.guidance } : {}),
         });
         const tools = provider.runsOwnTools ? [] : toolSpecsFor(this.effective(l).mode, mcpTools, delegation?.specs ?? [], l.child?.allowedTools);
+        let trimmed = 0;
         if (historyBudget > 0 && provider.trimHistory) {
-          const trimmed = provider.trimHistory(historyBudget);
+          trimmed = provider.trimHistory(historyBudget);
           if (trimmed > 0 && !trimNoticeShown) {
             trimNoticeShown = true;
             this.notice(l, "info", tm("main.agent.trimmed", { count: trimmed }));
+          }
+        }
+        const compactAt = (providerCfg?.contextLimit ?? 0) * COMPACT_AT;
+        // The count of the last request is exact but older than a trim; the estimate is rough (low for Arabic).
+        const size = Math.max(trimmed ? 0 : (l.record.contextTokens ?? 0), provider.historyTokens?.() ?? 0);
+        if (compactAt > 0 && size > compactAt && turn >= nextCompaction && !provider.runsOwnTools) {
+          this.status(l, "thinking");
+          const done = await compact(provider, { text, images: extra.images ?? [] }, (cb, onRetry) =>
+            request(
+              () =>
+                provider.runTurn({
+                  system,
+                  tools,
+                  signal,
+                  cwd: l.record.projectPath,
+                  cb: {
+                    onText: cb.onText,
+                    onThinking: () => {},
+                    onNotice: () => {},
+                    onUsage: (input, output) => {
+                      const u = l.record.usage ?? { input: 0, output: 0 };
+                      l.record.usage = { input: u.input + input, output: u.output + output };
+                      this.deps.emit({ type: "usage", sessionId: id, inputTokens: input, outputTokens: output });
+                    },
+                  },
+                }),
+              onRetry,
+            ),
+          );
+          if (signal.aborted) break;
+          // After a failure the full history stays, and the same request would fail again in this task.
+          nextCompaction = done ? turn + COMPACT_MIN_TURNS : MAX_TURNS;
+          if (done) {
+            l.record.contextTokens = undefined;
+            this.notice(l, "info", tm("main.agent.compacted"));
           }
         }
         let textIndex = -1;
@@ -542,12 +604,12 @@ export class AgentManager {
               this.deps.emit({ type: "delta", sessionId: id, index: thinkingIndex, text: delta });
               this.saveSoon(l);
             },
-            onUsage: (inputTokens, outputTokens) => {
+            onUsage: (inputTokens, outputTokens, contextTokens = inputTokens) => {
               const u = l.record.usage ?? { input: 0, output: 0 };
               l.record.usage = { input: u.input + inputTokens, output: u.output + outputTokens };
               // The latest request's input is how full the context is (the ring under the message box).
-              if (inputTokens > 0) l.record.contextTokens = inputTokens;
-              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens });
+              if (contextTokens > 0) l.record.contextTokens = contextTokens;
+              this.deps.emit({ type: "usage", sessionId: id, inputTokens, outputTokens, contextTokens });
             },
             onNotice: (level, noticeText) => this.notice(l, level, noticeText),
             onExternalTool: (ev) => {
@@ -585,29 +647,11 @@ export class AgentManager {
           },
         });
 
-        let result: TurnResult;
-        const delays = this.deps.retryDelaysMs ?? RETRY_DELAYS_MS;
-        for (let attempt = 0; ; attempt++) {
-          try {
-            result = this.deps.turnGate
-              ? await this.deps.turnGate({ sessionId: id, providerId: l.record.providerId, agentId: l.child?.agent.id }, () => runTurnNow(), signal)
-              : await runTurnNow();
-            reached = true;
-            break;
-          } catch (err) {
-            // Agents that run their own tools may already have changed something: never repeat those.
-            const again = err instanceof ProviderError && !provider.runsOwnTools && (err.retry === "yes" || (err.retry === "if-reached" && reached));
-            if (!again || signal.aborted || attempt >= delays.length) throw err;
-            const wait = Math.max(delays[attempt]!, err.retryAfterMs ?? 0);
-            if (wait > MAX_RETRY_WAIT_MS) throw err;
-            this.notice(l, "warn", tm("main.agent.retrying", { error: err.message, seconds: Math.ceil(wait / 1000), attempt: attempt + 1, count: delays.length }));
-            // The partial answer stays visible above the notice; the new one gets its own item.
-            textIndex = -1;
-            thinkingIndex = -1;
-            await pause(wait, signal);
-            if (signal.aborted) throw err;
-          }
-        }
+        const result = await request(runTurnNow, () => {
+          // The partial answer stays visible above the notice; the new one gets its own item.
+          textIndex = -1;
+          thinkingIndex = -1;
+        });
 
         const lastTurn = turn === MAX_TURNS - 1;
         const stopAtLimit = () => {

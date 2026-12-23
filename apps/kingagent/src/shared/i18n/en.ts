@@ -860,6 +860,7 @@ export const en = {
   "main.agent.busy": "The agent is already working in this session.",
   "main.agent.mcpSubset": "This provider gets {count} MCP tools (REA core set) to keep requests small.",
   "main.agent.trimmed": "Shortened {count} older tool output(s) to stay within the model's context window.",
+  "main.agent.compacted": "The conversation got long, so the model continues from a summary of it. You still see everything here.",
   "main.agent.refused": "The model declined this request.",
   "main.agent.refusedWithDetail": "The model declined this request ({detail}).",
   "main.agent.maxTokens": "The response hit the output token limit. Ask the agent to continue, or raise Max tokens in Settings.",

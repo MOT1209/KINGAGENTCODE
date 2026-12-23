@@ -862,6 +862,7 @@ export const ar: Record<keyof typeof en, string> = {
   "main.agent.busy": "الوكيل يعمل بالفعل في هذه الجلسة.",
   "main.agent.mcpSubset": "يحصل هذا المزوّد على {count} من أدوات MCP (المجموعة الأساسية لـ REA) لإبقاء الطلبات صغيرة.",
   "main.agent.trimmed": "اختُصرت {count} من مخرجات الأدوات القديمة لتبقى ضمن نافذة سياق النموذج.",
+  "main.agent.compacted": "طالت المحادثة، فلخّصها النموذج ليُكمل العمل من الملخص. ما زلت ترى المحادثة كاملة هنا.",
   "main.agent.refused": "رفض النموذج هذا الطلب.",
   "main.agent.refusedWithDetail": "رفض النموذج هذا الطلب ({detail}).",
   "main.agent.maxTokens": "بلغ الرد حدّ رموز الإخراج. اطلب من الوكيل المتابعة، أو ارفع «أقصى عدد للرموز» في الإعدادات.",

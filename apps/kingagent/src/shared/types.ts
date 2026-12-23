@@ -349,7 +349,7 @@ export type AgentEvent =
   | { type: "status"; sessionId: string; status: AgentStatus }
   | { type: "transcript"; sessionId: string; item: TranscriptItem; index: number }
   | { type: "delta"; sessionId: string; index: number; text: string }
-  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number }
+  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number; contextTokens?: number }
   | { type: "done"; sessionId: string; reason: string }
   | { type: "title"; sessionId: string; title: string };
 

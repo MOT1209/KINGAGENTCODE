@@ -44,7 +44,8 @@ export interface ExternalToolEvent {
 export interface TurnCallbacks {
   onText(delta: string): void;
   onThinking(delta: string): void;
-  onUsage(inputTokens: number, outputTokens: number): void;
+  /** contextTokens: the whole input including cached parts, when inputTokens leaves them out. */
+  onUsage(inputTokens: number, outputTokens: number, contextTokens?: number): void;
   onNotice(level: "info" | "warn", text: string): void;
   onExternalTool?(event: ExternalToolEvent): void;
 }
@@ -104,6 +105,12 @@ export interface ProviderSession {
    * Returns how many outputs were shortened. Not implemented where editing history is unsafe.
    */
   trimHistory?(maxTokens: number): number;
+  /** Rough size of the history in tokens. */
+  historyTokens?(): number;
+  /** Remembers the current history; the returned function drops everything added since. */
+  checkpoint?(): () => void;
+  /** Start over with this one user message (a summary of what came before). */
+  replaceHistory?(text: string, images: UserImage[]): void;
 }
 
 export const TRIMMED_OUTPUT = "[Older tool output removed to keep the conversation within the model's context window. Re-run the tool if you need it again.]";

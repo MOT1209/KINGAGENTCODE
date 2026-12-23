@@ -114,6 +114,20 @@ export class OpenAIResponsesSession implements ProviderSession {
     return trimOutputs(outputs, () => estimateTokens(this.input), maxTokens);
   }
 
+  historyTokens(): number {
+    return estimateTokens(this.input);
+  }
+
+  checkpoint(): () => void {
+    const length = this.input.length;
+    return () => void this.input.splice(length);
+  }
+
+  replaceHistory(text: string, images: UserImage[]): void {
+    this.input = [];
+    this.addUserMessage(text, images);
+  }
+
   addToolResults(results: ToolResult[]): void {
     for (const r of results) {
       this.input.push({ type: "function_call_output", call_id: r.id, output: r.isError ? `ERROR: ${r.content}` : r.content });

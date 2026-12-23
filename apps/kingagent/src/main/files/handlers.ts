@@ -303,7 +303,7 @@ const HANDLERS: FileHandler[] = [
       convert: yes("export_data writes the data or a result as a new CSV, XLSX or SVG chart"),
       validate: yes("inspect_data reports rows wider than the header, missing values and duplicate rows"),
     },
-    limitations: ["At most 200,000 rows and 500 columns.", "Numbers with thousands separators or a decimal comma are read as text."],
+    limitations: ["At most 200,000 rows and 500 columns.", "Numbers with a decimal comma are read as text."],
     inspect: (s) => textFacts(s),
   },
   {

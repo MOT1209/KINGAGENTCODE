@@ -42,6 +42,12 @@ export const POWERSHELL_UTF8_PREFIX =
   "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;";
 
 /** Run one shell command in `cwd`, capturing combined output. Approval happens before this is called. */
+/**
+ * `powershell -Command` ends with 1 for any failure. This passes on the exit code of the
+ * program that failed. It runs after the command and changes nothing when it succeeded.
+ */
+export const POWERSHELL_EXIT_SUFFIX = "\nif (-not $?) { if ($LASTEXITCODE) { exit $LASTEXITCODE } else { exit 1 } }";
+
 export function runShellCommand(
   command: string,
   cwd: string,
@@ -53,7 +59,7 @@ export function runShellCommand(
   const env = scrubbedEnv();
   const child = isWin
     ? // Full path: a bare "powershell.exe" would be looked up in the project folder first.
-      spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command], {
+      spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command + POWERSHELL_EXIT_SUFFIX], {
         cwd,
         windowsHide: true,
         env,

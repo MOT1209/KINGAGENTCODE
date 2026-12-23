@@ -488,6 +488,8 @@ export class AgentManager {
       l.record.undoneFiles = undefined;
       const note = undone?.length ? `[KingAgent: the user undid earlier changes of yours. These files are back to their previous state; read them again before you rely on them: ${undone.join(", ")}]\n\n` : "";
       provider.addUserMessage(note + text, extra.images ?? []);
+      // The CLI decides about its own tools; say so once per conversation.
+      if (provider.kind === "claude-cli" && !l.record.transcript.some((t) => t.kind === "notice" && t.text === tm("main.agent.cliOwnRules"))) this.notice(l, "warn", tm("main.agent.cliOwnRules"));
       const summary = await summarizeProject(l.record.projectPath);
       const instructions = await readProjectInstructions(l.record.projectPath);
 

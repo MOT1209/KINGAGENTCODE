@@ -868,6 +868,7 @@ export const en = {
   "main.agent.cancelled": "Task cancelled.",
   "main.agent.streamRetry": "The response stream was interrupted; retrying the turn.",
   "main.agent.retrying": "{error} · Trying again in {seconds} s ({attempt}/{count}).",
+  "main.agent.cliOwnRules": "Claude Code CLI applies its own permissions: KingAgent's approval dialogs and Undo do not cover what it does.",
   "main.approval.remember": "Save a note for future conversations",
   "main.policy.memoryAsk": "Saved notes affect later conversations, so each one needs approval.",
   "settings.memory": "Saved notes",

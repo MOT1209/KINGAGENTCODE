@@ -800,6 +800,7 @@ export const de: Record<keyof typeof en, string> = {
   "main.agent.cancelled": "Aufgabe abgebrochen.",
   "main.agent.streamRetry": "Der Antwort-Stream wurde unterbrochen; die Runde wird wiederholt.",
   "main.agent.retrying": "{error} · Neuer Versuch in {seconds} s ({attempt}/{count}).",
+  "main.agent.cliOwnRules": "Claude Code CLI wendet eigene Berechtigungen an: Freigabedialoge und Rückgängig von KingAgent gelten dafür nicht.",
   "main.approval.remember": "Notiz für künftige Gespräche speichern",
   "main.policy.memoryAsk": "Gespeicherte Notizen wirken auf spätere Gespräche, daher braucht jede eine Zustimmung.",
   "settings.memory": "Gespeicherte Notizen",

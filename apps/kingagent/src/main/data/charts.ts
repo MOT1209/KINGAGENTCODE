@@ -8,7 +8,7 @@ const MAX_POINTS = { bar: 100, pie: 20, line: 2000 } as const;
 export function buildChart(d: Dataset, type: ChartType, xColumn: string, yColumn?: string,
   opts: { title?: string; units?: string; bins?: number } = {}): ChartSpec {
   const base = {
-    type, title: opts.title ?? `${type} of ${yColumn ?? xColumn} by ${xColumn}`,
+    type, title: opts.title ?? (yColumn && yColumn !== xColumn ? `${yColumn} / ${xColumn}` : xColumn),
     dataset: d.name, xColumn, yColumn, filters: d.history.slice(1),
     units: opts.units, limitations: [] as string[],
   };

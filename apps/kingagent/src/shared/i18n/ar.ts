@@ -870,6 +870,7 @@ export const ar: Record<keyof typeof en, string> = {
   "main.agent.cancelled": "أُلغيت المهمة.",
   "main.agent.streamRetry": "انقطع بثّ الرد؛ تُعاد الدورة.",
   "main.agent.retrying": "{error} · محاولة جديدة بعد {seconds} ث ({attempt}/{count}).",
+  "main.agent.cliOwnRules": "يطبّق Claude Code CLI أذوناته الخاصة: نوافذ موافقة KingAgent وزر التراجع لا تشمل ما يفعله.",
   "main.approval.remember": "حفظ ملاحظة للمحادثات القادمة",
   "main.policy.memoryAsk": "الملاحظات المحفوظة تؤثر في المحادثات القادمة، لذلك تحتاج كل واحدة موافقة.",
   "settings.memory": "ملاحظات محفوظة",

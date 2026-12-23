@@ -7,7 +7,7 @@
 import type { TaskKind } from "../../shared/agents";
 
 export const READ_TOOL_NAMES = ["list_directory", "read_file", "search_files", "project_overview", "git_status", "git_diff", "command_output", "inspect_file", "read_document", "list_archive", "inspect_data", "query_data", "web_search", "web_fetch", "update_tasks"] as const;
-export const WRITE_TOOL_NAMES = ["write_file", "edit_file", "run_command", "export_data", "create_document", "remember"] as const;
+export const WRITE_TOOL_NAMES = ["write_file", "edit_file", "run_command", "export_data", "create_document", "edit_document", "remember"] as const;
 
 export interface RoleProfile {
   id: string;

@@ -5,6 +5,7 @@
 import { zipSync, strToU8 } from "fflate";
 import type { DocumentFormat, DocumentModel, ValidationResult } from "../../shared/documents";
 import { readDocx, readPptx, readXlsx } from "../files/office";
+import { fit, readPicture } from "./images";
 import { readPdf } from "../files/pdf";
 
 export const esc = (s: string) =>
@@ -21,7 +22,7 @@ const rels = (items: Array<[string, string, string]>) => XML +
 const contentTypes = (overrides: Array<[string, string]>) => XML +
   `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
   `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
-  `<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/>` +
+  `<Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpeg" ContentType="image/jpeg"/>` +
   overrides.map(([p, c]) => `<Override PartName="${p}" ContentType="${c}"/>`).join("") + `</Types>`;
 const zip = (files: Record<string, string | Uint8Array>) =>
   zipSync(Object.fromEntries(Object.entries(files).map(([k, v]) => [k, typeof v === "string" ? strToU8(v) : v])));
@@ -57,9 +58,12 @@ export function createDocx(m: DocumentModel): Uint8Array {
     else if (b.kind === "image" && b.pngBase64) {
       imageCount++;
       const rid = `rIdImg${imageCount}`;
-      media[`word/media/image${imageCount}.png`] = Uint8Array.from(Buffer.from(b.pngBase64, "base64"));
-      imageRels.push([rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/image${imageCount}.png`]);
-      body.push(`<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="2743200" cy="2057400"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="${esc(b.alt)}"/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:ext cx="2743200" cy="2057400"/></a:xfrm></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`);
+      const picture = readPicture(Buffer.from(b.pngBase64, "base64"));
+      // EMU: at most the text width of the page (6 in), 9525 per pixel.
+      const { cx, cy } = fit(picture, 5486400, 7315200, 9525);
+      media[`word/media/image${imageCount}.${picture.ext}`] = picture.data;
+      imageRels.push([rid, "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image", `media/image${imageCount}.${picture.ext}`]);
+      body.push(`<w:p><w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${imageCount}" name="Picture ${imageCount}" descr="${esc(b.alt)}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${imageCount}" name="Picture ${imageCount}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${rid}" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>`);
     } else if (b.kind === "image") body.push(para(`[Image: ${b.alt}]`));
   }
   const sectPr = `<w:sectPr>${m.header ? `<w:headerReference w:type="default" r:id="rIdHeader" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}${m.footer || m.pageNumbers ? `<w:footerReference w:type="default" r:id="rIdFooter" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/>` : ""}<w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="708" w:footer="708" w:gutter="0"/></w:sectPr>`;

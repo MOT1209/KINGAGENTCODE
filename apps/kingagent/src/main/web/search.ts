@@ -18,7 +18,8 @@ export interface SearchHit {
   snippet: string;
 }
 
-const clean = (s: unknown, max: number) => decodeEntities(String(s ?? "").replace(/<[^>]*>/g, "")).replace(/\s+/g, " ").trim().slice(0, max);
+/** Plain text: highlight tags removed, and no angle bracket is left that could form one. */
+const clean = (s: unknown, max: number) => decodeEntities(String(s ?? "").replace(/<\/?(?:strong|em|b|i)>/gi, "")).replace(/[<>]/g, " ").replace(/\s+/g, " ").trim().slice(0, max);
 
 export async function searchWeb(cfg: SearchConfig, query: string, signal?: AbortSignal, count = 8): Promise<SearchHit[]> {
   if (cfg.provider === "none") throw new Error("Web search is not set up. The user chooses a search service in Settings → Agent. Reading a known address with web_fetch works without it.");

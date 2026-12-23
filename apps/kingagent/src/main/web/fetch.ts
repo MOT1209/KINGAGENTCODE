@@ -117,7 +117,7 @@ export async function fetchPage(raw: string, opts: FetchOptions = {}): Promise<F
       }
       if (status < 200 || status >= 300) throw new Error(`The server answered HTTP ${status}.`);
       const contentType = String(res.headers["content-type"] ?? "text/plain").toLowerCase();
-      if (!/^text\/|json|xml|javascript|yaml/.test(contentType)) throw new Error(`Not a text page (${contentType.split(";")[0]}).`);
+      if (!/^(?:text\/|application\/(?:[\w.+-]*\+)?(?:json|xml)|application\/(?:x-)?(?:javascript|yaml))/.test(contentType)) throw new Error(`Not a text page (${contentType.split(";")[0]}).`);
       const { data, truncated } = await readBody(res);
       const charset = /charset=["']?([\w-]+)/.exec(contentType)?.[1] ?? /<meta[^>]+charset=["']?([\w-]+)/i.exec(data.subarray(0, 4000).toString("latin1"))?.[1];
       let decoder: InstanceType<typeof TextDecoder>;

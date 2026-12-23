@@ -94,6 +94,17 @@ describe("undo a turn", () => {
     expect(await store.undo("11111111-1111-4111-8111-111111111111", turn.id!, project)).toEqual({ restored: [], changed: ["a.txt"] });
   });
 
+  // Windows gives temp folders short names (RUNNER~1); a link to the folder is the same case.
+  it("records the path inside the project when it is reached by another name", async () => {
+    const alias = path.join(dir, "alias");
+    fs.symlinkSync(project, alias, "junction");
+    fs.writeFileSync(at("a.txt"), "a");
+    const turn = store.turn("22222222-2222-4222-8222-222222222222", alias);
+    await turn.record(path.join(alias, "a.txt"), "A");
+    fs.writeFileSync(at("a.txt"), "A");
+    expect(await store.undo("22222222-2222-4222-8222-222222222222", turn.id!, alias)).toEqual({ restored: ["a.txt"], changed: [] });
+  });
+
   it("undoes the newest turn first when two turns changed one file", async () => {
     fs.writeFileSync(at("a.txt"), "0");
     const s = agent.create(project, "acceptEdits");

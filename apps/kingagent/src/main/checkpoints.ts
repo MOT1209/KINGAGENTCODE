@@ -8,7 +8,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
+import { canonicalize, resolveInWorkspace, toWorkspaceRelative } from "./pathGuard";
 import { writeJsonAtomic } from "./settings";
 import { writeTextAtomic } from "./workspace";
 
@@ -79,7 +79,7 @@ export class CheckpointStore {
       },
       record: async (abs, content) => {
         const current = await readBytes(abs);
-        const rel = toWorkspaceRelative(root, abs);
+        const rel = toWorkspaceRelative(root, canonicalize(abs));
         const known = manifest.files.find((f) => f.path === rel);
         if (known) {
           if (current === null || sha(current) !== known.written) known.mixed = true;

@@ -23,7 +23,7 @@
     "@lydell/node-pty": "1.1.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "cross-spawn": "7.1.2",
-    "diff": "^9.0.0",
+    "diff": "^10.0.1",
     "electron-updater": "6.8.11",
     "fflate": "0.8.4",
     "pdfjs-dist": "6.5.438",

@@ -182,15 +182,31 @@ export function SessionsPanel({
   onOpen,
   onNew,
   onDelete,
+  onSearch,
+  onExport,
 }: {
   sessions: SessionMeta[];
   activeId: string | null;
   onOpen: (id: string) => void;
   onNew: () => void;
   onDelete: (id: string) => void;
+  onSearch: (query: string) => Promise<Array<SessionMeta & { snippet?: string }>>;
+  onExport: (id: string) => void;
 }) {
   const { t, ago } = useT();
   const [confirmId, setConfirmId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [found, setFound] = useState<Array<SessionMeta & { snippet?: string }> | null>(null);
+  useEffect(() => {
+    if (!query.trim()) return setFound(null);
+    let stale = false;
+    // A short pause, so typing does not read every conversation at each letter.
+    const timer = setTimeout(() => {
+      void onSearch(query).then((hits) => { if (!stale) setFound(hits); }, () => {});
+    }, 200);
+    return () => { stale = true; clearTimeout(timer); };
+  }, [query, sessions, onSearch]);
+  const shown: Array<SessionMeta & { snippet?: string }> = found ?? sessions;
   return (
     <div className="sidepanel">
       <div className="panel-head">
@@ -201,8 +217,12 @@ export function SessionsPanel({
         </button>
       </div>
       <div className="panel-body">
+        {sessions.length > 0 && (
+          <input type="search" className="session-search" dir="auto" maxLength={200} placeholder={t("sessions.search")} aria-label={t("sessions.search")} value={query} onChange={(e) => setQuery(e.target.value)} />
+        )}
         {sessions.length === 0 && <div className="empty">{t("sessions.empty")}</div>}
-        {sessions.map((s) => (
+        {found && found.length === 0 && <div className="empty">{t("sessions.noMatch")}</div>}
+        {shown.map((s) => (
           <div key={s.id} className={`list-item ${s.id === activeId ? "active" : ""}`} {...pressable(() => onOpen(s.id))}>
             <Icon name="chat" size={14} className="faint" />
             <div className="grow">
@@ -210,7 +230,19 @@ export function SessionsPanel({
               <div className="faint fs-xs">
                 {t(`chat.mode.${s.mode}`)} · {s.providerId} · {ago(s.updatedAt)}
               </div>
+              {s.snippet && <div className="faint fs-xs" dir="auto">…{s.snippet}…</div>}
             </div>
+            <button
+              className="icon-btn"
+              title={t("sessions.export")}
+              aria-label={t("sessions.export")}
+              onClick={(e) => {
+                e.stopPropagation();
+                onExport(s.id);
+              }}
+            >
+              <Icon name="download" size={14} />
+            </button>
             {confirmId === s.id ? (
               <button
                 className="btn danger sm"

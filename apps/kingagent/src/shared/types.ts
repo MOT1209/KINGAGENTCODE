@@ -199,6 +199,18 @@ export interface Settings {
   memory?: string;
   /** Notes for one project, by its folder. */
   projectMemory?: Record<string, string>;
+  /** Project folder → command that checks the agent's edits (tests, lint). */
+  projectChecks?: Record<string, string>;
+  /** The user's model prices, by `providerId/model`. */
+  prices?: Record<string, { input: number; output: number }>;
+  /** A task stops once its estimated cost reaches this many US dollars. */
+  costLimit?: number;
+  /** The user's own commands around the agent's tool calls. */
+  hooks?: ToolHook[];
+  /** Desktop notifications while the window is in the background; on unless false. */
+  notifications?: boolean;
+  /** Project folder → commands that run without asking, matched letter for letter. */
+  allowedCommands?: Record<string, string[]>;
   /** Multi-agent orchestration (off by default). */
   agents: AgentSettings;
   /** Phase 1 core; absent in 0.3.4 settings files. */
@@ -275,6 +287,8 @@ export interface ApprovalRequest {
   diff?: string;
   command?: string;
   cwd?: string;
+  /** The user may allow exactly this command in this project from now on. */
+  canAlwaysAllow?: boolean;
   tool?: string;
   args?: unknown;
   /** Why this needs approval, in the interface language. */
@@ -308,6 +322,14 @@ export interface PermissionRecord {
   reason: string;
   /** For "ask": whether the user approved. */
   approved?: boolean;
+}
+
+export interface ToolHook {
+  /** Before: a non-zero exit blocks the call. After: what it prints is added to the result. */
+  event: "before" | "after";
+  /** A tool name, or "*" for every tool. */
+  tool: string;
+  command: string;
 }
 
 export type TranscriptItem =
@@ -345,6 +367,8 @@ export interface SessionRecord extends SessionMeta {
   transcript: TranscriptItem[];
   /** Token usage accumulated over the whole session. */
   usage?: { input: number; output: number };
+  /** Estimated US dollars so far, at the prices set when each request ran. */
+  cost?: number;
   /** Files the user put back since the last message; the model is told with the next one. */
   undoneFiles?: string[];
   /** Provider-native conversation state, opaque to the renderer. */
@@ -357,7 +381,7 @@ export type AgentEvent =
   | { type: "status"; sessionId: string; status: AgentStatus }
   | { type: "transcript"; sessionId: string; item: TranscriptItem; index: number }
   | { type: "delta"; sessionId: string; index: number; text: string }
-  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number; contextTokens?: number }
+  | { type: "usage"; sessionId: string; inputTokens: number; outputTokens: number; contextTokens?: number; cost?: number }
   | { type: "done"; sessionId: string; reason: string }
   | { type: "title"; sessionId: string; title: string };
 

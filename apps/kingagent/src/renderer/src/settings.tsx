@@ -13,6 +13,7 @@ import { ProvidersPane } from "./providers";
 import { useFocusTrap } from "./layout";
 import { McpSettingsPane } from "./mcpSettings";
 import { AgentsSettingsPane } from "./agents";
+import { priceKey } from "../../shared/cost";
 
 export type SettingsTab = "general" | "providers" | "agent" | "agents" | "permissions" | "mcp" | "remote" | "shortcuts" | "about";
 type Tab = SettingsTab;
@@ -30,7 +31,7 @@ const TABS: TabDef[] = [
   {
     id: "general",
     icon: "globe",
-    keywords: ["settings.language", "settings.direction", "settings.theme", "settings.theme.dark", "settings.theme.light", "settings.fontScale"],
+    keywords: ["settings.notifications", "settings.language", "settings.direction", "settings.theme", "settings.theme.dark", "settings.theme.light", "settings.fontScale"],
     terms: "rtl ltr arabic english german deutsch عربي إنجليزي ألماني dark light font zoom",
   },
   {
@@ -42,7 +43,7 @@ const TABS: TabDef[] = [
   {
     id: "agent",
     icon: "chat",
-    keywords: ["settings.memory", "settings.webSearch", "settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
+    keywords: ["settings.costLimit", "settings.price", "settings.check", "settings.memory", "settings.webSearch", "settings.agentLanguage", "settings.defaultMode", "chat.mode.plan", "chat.mode.manual", "chat.mode.auto", "chat.mode.acceptEdits"],
     terms: "language reply arabic plan build web search brave tavily searxng بحث الويب",
   },
   {
@@ -54,7 +55,7 @@ const TABS: TabDef[] = [
   {
     id: "permissions",
     icon: "shield",
-    keywords: ["perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.web", "perm.computerUse", "perm.ask"],
+    keywords: ["settings.allowed", "settings.hooks", "perm.readFiles", "perm.writeFiles", "perm.runCommands", "perm.mcpTools", "perm.git", "perm.web", "perm.computerUse", "perm.ask"],
     terms: "approval approve",
   },
   {
@@ -111,8 +112,11 @@ export function SettingsDialog({
   initialTab,
   onClose,
   onSaved,
+  projectRoot,
 }: {
   settings: Settings;
+  /** The open project, for its own settings. */
+  projectRoot?: string;
   info: AppInfo | null;
   update: UpdateStatus;
   onUpdate: (s: UpdateStatus) => void;
@@ -226,6 +230,13 @@ export function SettingsDialog({
                 </div>
                 <div className="setting-row">
                   <div>
+                    <div className="setting-label">{t("settings.notifications")}</div>
+                    <div className="faint setting-hint">{t("settings.notifications.hint")}</div>
+                  </div>
+                  <input type="checkbox" checked={draft.notifications !== false} onChange={(e) => setDraft({ ...draft, notifications: e.target.checked })} />
+                </div>
+                <div className="setting-row">
+                  <div>
                     <div className="setting-label">{t("settings.direction")}</div>
                   </div>
                   <span className="chip">{t(uiLang === "ar" ? "settings.direction.value.rtl" : "settings.direction.value.ltr")}</span>
@@ -322,6 +333,54 @@ export function SettingsDialog({
                   </div>
                   <textarea rows={4} dir="auto" maxLength={8000} value={draft.memory ?? ""} onChange={(e) => setDraft({ ...draft, memory: e.target.value })} />
                 </div>
+                {[...new Set([...(projectRoot ? [projectRoot] : []), ...Object.keys(draft.projectChecks ?? {})])].map((root) => (
+                  <div className="setting-row" key={`check:${root}`}>
+                    <div>
+                      <div className="setting-label">{t("settings.check")}</div>
+                      <div className="faint setting-hint">{t("settings.check.hint")}</div>
+                      <div className="faint setting-hint" dir="ltr">{root}</div>
+                    </div>
+                    <input type="text" dir="ltr" maxLength={1000} placeholder="npm test" value={draft.projectChecks?.[root] ?? ""} onChange={(e) => setDraft({ ...draft, projectChecks: { ...draft.projectChecks, [root]: e.target.value } })} />
+                  </div>
+                ))}
+                {(() => {
+                  const cfg = draft.providers.find((p) => p.id === draft.activeProviderId);
+                  const key = cfg ? priceKey(cfg.id, cfg.model) : "";
+                  const price = draft.prices?.[key];
+                  // Both fields empty removes the price; one alone counts the other as zero.
+                  const setPrice = (field: "input" | "output", value: string) => {
+                    const next = { input: price?.input ?? 0, output: price?.output ?? 0, [field]: Math.max(0, Number(value) || 0) };
+                    const prices = { ...draft.prices };
+                    if (next.input || next.output) prices[key] = next;
+                    else delete prices[key];
+                    setDraft({ ...draft, prices });
+                  };
+                  return (
+                    <>
+                      {cfg && (
+                        <div className="setting-row">
+                          <div>
+                            <div className="setting-label">{t("settings.price")}</div>
+                            <div className="faint setting-hint">{t("settings.price.hint")}</div>
+                            <div className="faint setting-hint" dir="ltr">{cfg.model}</div>
+                          </div>
+                          <div className="row" style={{ gap: 8 }}>
+                            {(["input", "output"] as const).map((field) => (
+                              <input key={field} type="number" min={0} step="any" dir="ltr" style={{ width: 90 }} aria-label={t(`settings.price.${field}`)} placeholder={t(`settings.price.${field}`)} value={price?.[field] || ""} onChange={(e) => setPrice(field, e.target.value)} />
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="setting-row">
+                        <div>
+                          <div className="setting-label">{t("settings.costLimit")}</div>
+                          <div className="faint setting-hint">{t("settings.costLimit.hint")}</div>
+                        </div>
+                        <input type="number" min={0} step="any" dir="ltr" style={{ width: 90 }} aria-label={t("settings.costLimit")} value={draft.costLimit ?? ""} onChange={(e) => setDraft({ ...draft, costLimit: Number(e.target.value) > 0 ? Number(e.target.value) : undefined })} />
+                      </div>
+                    </>
+                  );
+                })()}
                 {Object.entries(draft.projectMemory ?? {}).map(([root, note]) => (
                   <div className="setting-row" key={root}>
                     <div>
@@ -378,6 +437,46 @@ export function SettingsDialog({
                     </select>
                   </div>
                 ))}
+                <div className="setting-label">{t("settings.hooks")}</div>
+                <p className="muted mt-0">{t("settings.hooks.hint")}</p>
+                {(draft.hooks ?? []).map((hook, n) => {
+                  const change = (next: Partial<typeof hook>) => setDraft({ ...draft, hooks: draft.hooks!.map((h, j) => (j === n ? { ...h, ...next } : h)) });
+                  return (
+                    <div key={n} className="perm-row">
+                      <select aria-label={t("settings.hooks")} value={hook.event} onChange={(e) => change({ event: e.target.value as "before" | "after" })}>
+                        <option value="before">{t("settings.hooks.before")}</option>
+                        <option value="after">{t("settings.hooks.after")}</option>
+                      </select>
+                      <input type="text" dir="ltr" style={{ width: 120 }} maxLength={200} aria-label={t("settings.hooks.tool")} placeholder={t("settings.hooks.tool")} value={hook.tool} onChange={(e) => change({ tool: e.target.value })} />
+                      <input type="text" dir="ltr" style={{ flex: 1 }} maxLength={1000} aria-label={t("settings.hooks.command")} placeholder={t("settings.hooks.command")} value={hook.command} onChange={(e) => change({ command: e.target.value })} />
+                      <button className="btn sm" onClick={() => setDraft({ ...draft, hooks: draft.hooks!.filter((_, j) => j !== n) })}>
+                        {t("settings.hooks.remove")}
+                      </button>
+                    </div>
+                  );
+                })}
+                <button className="btn sm" onClick={() => setDraft({ ...draft, hooks: [...(draft.hooks ?? []), { event: "after", tool: "write_file", command: "" }] })}>
+                  {t("settings.hooks.add")}
+                </button>
+                {Object.entries(draft.allowedCommands ?? {}).some(([, list]) => list.length > 0) && (
+                  <>
+                    <div className="setting-label">{t("settings.allowed")}</div>
+                    <p className="muted mt-0">{t("settings.allowed.hint")}</p>
+                    {Object.entries(draft.allowedCommands ?? {}).flatMap(([root, list]) =>
+                      list.map((command) => (
+                        <div key={`${root}:${command}`} className="perm-row">
+                          <div>
+                            <div className="mono" dir="ltr">{command}</div>
+                            <div className="faint fs-sm" dir="ltr">{root}</div>
+                          </div>
+                          <button className="btn sm" onClick={() => setDraft({ ...draft, allowedCommands: { ...draft.allowedCommands, [root]: list.filter((c) => c !== command) } })}>
+                            {t("settings.allowed.remove")}
+                          </button>
+                        </div>
+                      )),
+                    )}
+                  </>
+                )}
               </>
             )}
 

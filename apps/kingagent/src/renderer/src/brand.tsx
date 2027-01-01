@@ -78,6 +78,7 @@ const paths: Record<string, ReactNode> = {
   refresh: <path d="M20 11a8 8 0 0 0-14-4.5L4 9M4 4v5h5M4 13a8 8 0 0 0 14 4.5l2-2.5M20 20v-5h-5" />,
   check: <path d="M5 12l5 5 9-10" />,
   plus: <path d="M12 5v14M5 12h14" />,
+  download: <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />,
   trash: <path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13" />,
   chevron: <path d="M9 6l6 6-6 6" />,
   search: (

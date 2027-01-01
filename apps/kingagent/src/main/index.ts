@@ -1,7 +1,7 @@
 import path from "node:path";
 import { autoUpdater } from "electron-updater";
 import { UpdateController } from "./updater";
-import { app, BrowserWindow, globalShortcut, Menu, powerMonitor, safeStorage, session, shell } from "electron";
+import { Notification, app, BrowserWindow, globalShortcut, Menu, powerMonitor, safeStorage, session, shell } from "electron";
 import { STOP_SHORTCUT } from "../shared/computer";
 import { debuggingSwitches, shouldRefuseDebugging } from "./debugGuard";
 import { disposeSharedPowerShellAnalyzer } from "./agent/psAst";
@@ -15,6 +15,7 @@ import { disposeUia } from "./windows/uia";
 import type { AppInfo, Settings } from "../shared/types";
 import { resolveLang, translate, type MessageKey } from "../shared/i18n";
 import { setMainLanguage } from "./i18n";
+import { createNotifier } from "./notify";
 import { resolveLaunch } from "../rea/main/reaLauncher";
 import { AgentManager } from "./agent/manager";
 import { Orchestrator } from "./orchestrator/orchestrator";
@@ -28,6 +29,8 @@ import { McpManager } from "./mcp/manager";
 import { SessionStore } from "./sessions";
 import { CheckpointStore } from "./checkpoints";
 import { renderPdf } from "./documents/renderPdf";
+import { BrowserControl } from "./browser/control";
+import { ElectronPageDriver } from "./browser/pageDriver";
 import { SettingsStore } from "./settings";
 import { TerminalManager } from "./terminal";
 import { ToolLog } from "./toolLog";
@@ -206,10 +209,29 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     const catalogs = new ModelCatalogCache(path.join(userData, "model-catalog.json"));
     setClientVersion(app.getVersion());
     const log = new ToolLog(path.join(userData, "logs"), (entry) => send("log:entry", entry));
+    // Held until closed, or the click handler is lost when the object is collected.
+    const open = new Set<Notification>();
+    const notifier = createNotifier({
+      enabled: () => settings.get().notifications !== false && Notification.isSupported(),
+      focused: () => mainWindow?.isFocused() ?? false,
+      show: (body) => {
+        const n = new Notification({ title: BRAND.name, body });
+        open.add(n);
+        n.on("click", () => {
+          if (!mainWindow) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+        });
+        n.on("close", () => open.delete(n));
+        n.show();
+      },
+    });
     const approvals = new ApprovalBroker(
       (req) => {
         send("approval:request", req);
         if (mainWindow && !mainWindow.isFocused()) mainWindow.flashFrame(true);
+        notifier.approval();
       },
       (id) => send("approval:resolved", id),
     );
@@ -236,13 +258,20 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
       if (s.status === "running" || s.status === "awaiting_approval" || s.ownerSessionId !== null) computer.stop();
     });
     if (!stopRegistered) console.warn(`[computer] global Stop shortcut ${STOP_SHORTCUT} is taken by another app; use the Stop button.`);
+    const browser = new BrowserControl(new ElectronPageDriver());
     const agent = new AgentManager({
       autoTitles: true,
       renderPdf,
+      skillDirs: { user: path.join(app.getPath("userData"), "skills") },
+      browser,
       addMemory: (note, project) => {
         const s = settings.get();
         const add = (old?: string) => [old, `- ${note}`].filter(Boolean).join("\n");
         settings.update(project ? { ...s, projectMemory: { ...s.projectMemory, [project]: add(s.projectMemory?.[project]) } } : { ...s, memory: add(s.memory) });
+      },
+      allowCommand: (command, project) => {
+        const s = settings.get();
+        settings.update({ ...s, allowedCommands: { ...s.allowedCommands, [project]: [...(s.allowedCommands?.[project] ?? []), command] } });
       },
       checkpoints: new CheckpointStore(path.join(userData, "checkpoints")),
       systemLocale: () => app.getLocale(),
@@ -258,7 +287,10 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
         send("agent:event", event);
         orch.current?.onSessionEvent(event);
         // A task that ends (completed, failed or cancelled) releases the desktop lock.
-        if (event.type === "done") computer.release(event.sessionId);
+        if (event.type === "done") {
+          computer.release(event.sessionId);
+          notifier.done(event.reason, agent.isDelegated(event.sessionId));
+        }
       },
       delegation: (id) => orch.current?.delegation(id),
       turnGate: (info, run, signal) => (orch.current ? orch.current.turnGate(info, run, signal) : run(signal)),
@@ -346,6 +378,8 @@ if (shouldRefuseDebugging(process.argv, app.isPackaged, process.env)) {
     createSplash();
     mainWindow = createMainWindow();
     mainWindow.on("closed", () => {
+      // The agent's browser windows must not keep the app running on their own.
+      void browser.closeAll().catch(() => undefined);
       mainWindow = null;
     });
 

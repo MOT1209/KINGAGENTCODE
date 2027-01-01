@@ -15,6 +15,9 @@ import { COMPUTER_TOOLS } from "./builtins/computerTools";
 import { DOCUMENT_TOOLS } from "./builtins/documentTools";
 import { NOTE_TOOLS } from "./builtins/noteTools";
 import { WEB_TOOLS } from "./builtins/webTools";
+import { EXTRA_TOOLS } from "./builtins/extraTools";
+import type { BrowserControl } from "../browser/control";
+import type { LoadedSkill } from "../../shared/attachments";
 import type { SearchConfig } from "../web/search";
 import type { FetchOptions } from "../web/fetch";
 import type { BackgroundCommands } from "../backgroundCommands";
@@ -49,6 +52,13 @@ export interface ToolContext {
   background?: BackgroundCommands;
   /** Prints HTML to PDF (needs the app; absent in tests and tools run elsewhere). */
   renderPdf?: (html: string) => Promise<Uint8Array>;
+  /** Commands the user always allows in this project, and how to add one. */
+  allowedCommands?: readonly string[];
+  rememberCommand?: (command: string) => void;
+  /** Skills the agent may load itself. */
+  skills?: { load(name: string): LoadedSkill | undefined };
+  /** The agent's browser (absent in delegated agents). */
+  browser?: BrowserControl;
   /** Keeps a note for later conversations. */
   addMemory?: (note: string, project?: string) => void;
   /** Copies the project before a command so its changes can be undone; null when too large. */
@@ -116,6 +126,11 @@ async function gate(op: Operation, req: Omit<ApprovalRequest, "id">, ctx: ToolCo
   const dec = decide(op, ctx.mode, ctx.permissions);
   if (dec.action === "allow") return { ok: true, approved: null, permission: record(ctx, dec) };
   if (dec.action === "deny") return { ok: false, reason: dec.reason, approved: null, permission: record(ctx, dec) };
+  // Never for high-risk commands, nor for one carrying a secret, which would be saved in plain text.
+  const remember =
+    op.kind === "command" && ctx.rememberCommand && ctx.mode !== "plan" && !dec.rule.startsWith("command:high") && redactSecrets(op.command) === op.command
+      ? () => ctx.rememberCommand!(op.command.trim())
+      : undefined;
   const res = await ctx.approvals.request(
     {
       ...req,
@@ -128,6 +143,7 @@ async function gate(op: Operation, req: Omit<ApprovalRequest, "id">, ctx: ToolCo
       ...(ctx.agent ? { agent: ctx.agent } : {}),
     },
     ctx.signal,
+    remember,
   );
   if (res.approved) return { ok: true, approved: true, permission: record(ctx, dec, true) };
   const note = res.feedback ? ` User feedback: ${res.feedback}` : "";
@@ -222,7 +238,7 @@ export async function executeTool(call: ToolCall, ctx: ToolContext, mcpTools: Ag
       return finish({ content: res.text || "(no output)", isError: res.isError, status: res.isError ? "error" : "ok" });
     }
 
-    const tool = BUILTIN_TOOLS.get(call.name);
+    const tool = BUILTIN_TOOLS.get(call.name) ?? EXTRA_TOOLS.get(call.name);
     if (!tool) return fail(`Unknown tool: ${call.name}`);
     const parsed = tool.schema.safeParse(call.input);
     if (!parsed.success) {

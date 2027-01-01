@@ -21,11 +21,13 @@ export function ApprovalDialog({
   request,
   queued,
   onRespond,
+  onAlwaysAllow,
   onStopTask,
 }: {
   request: ApprovalRequest;
   queued: number;
   onRespond: (approved: boolean, feedback?: string) => void;
+  onAlwaysAllow?: () => void;
   onStopTask?: () => void;
 }) {
   const [feedback, setFeedback] = useState("");
@@ -113,6 +115,11 @@ export function ApprovalDialog({
             {t("approval.nothingRuns")} {t("approval.onceNote")}
           </span>
           <span className="spacer" />
+          {request.canAlwaysAllow && onAlwaysAllow && !declining && (
+            <button className="btn ghost" title={t("approval.always.hint")} onClick={onAlwaysAllow}>
+              {t("approval.always")}
+            </button>
+          )}
           {onStopTask && (
             <button className="btn ghost" onClick={onStopTask}>
               <Icon name="stop" size={13} /> {t("approval.stopTask")}

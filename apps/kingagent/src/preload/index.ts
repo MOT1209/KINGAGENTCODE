@@ -121,6 +121,8 @@ const api = {
   },
   sessions: {
     list: () => invoke<SessionMeta[]>("sessions:list"),
+    search: (query: string) => invoke<Array<SessionMeta & { snippet?: string }>>("sessions:search", query),
+    export: (id: string) => invoke<boolean>("sessions:export", id),
     create: (mode: SessionMode) => invoke<SessionRecord>("sessions:create", mode),
     load: (id: string) => invoke<{ record: SessionRecord; running: boolean }>("sessions:load", id),
     delete: (id: string) => invoke<void>("sessions:delete", id),
@@ -128,7 +130,7 @@ const api = {
     send: (id: string, payload: SendPayload | string) => invoke<void>("sessions:send", id, payload),
     cancel: (id: string) => invoke<void>("sessions:cancel", id),
     /** Undo a turn's file changes. With files changed since, nothing happens unless skipChanged is set. */
-    undo: (id: string, checkpoint: string, skipChanged = false) => invoke<{ restored: string[]; changed: string[] }>("sessions:undo", id, checkpoint, skipChanged),
+    undo: (id: string, checkpoint: string, skipChanged = false, commands?: "restore" | "keep") => invoke<{ restored: string[]; changed: string[]; byCommand?: string[]; kept?: string[] }>("sessions:undo", id, checkpoint, skipChanged, commands),
     approvePlan: (id: string, mode: ExecutionMode, message: string) => invoke<void>("sessions:approvePlan", id, mode, message),
     rejectPlan: (id: string) => invoke<SessionRecord>("sessions:rejectPlan", id),
   },
@@ -140,6 +142,7 @@ const api = {
   },
   approvals: {
     respond: (res: ApprovalResponse) => invoke<boolean>("approval:respond", res),
+    allowAlways: (id: string) => invoke<boolean>("approval:allowAlways", id),
     pending: () => invoke<ApprovalRequest[]>("approval:pending"),
   },
   mcp: {

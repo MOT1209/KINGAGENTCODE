@@ -49,6 +49,7 @@ import {
   type MenuItem,
   type SlashCommand,
 } from "./composer";
+import { formatCost } from "../../shared/cost";
 
 export function toolSummary(name: string, input: unknown): string {
   const i = (input ?? {}) as Record<string, unknown>;
@@ -117,7 +118,7 @@ function ToolCard({ item }: { item: Extract<TranscriptItem, { kind: "tool" }> })
   );
 }
 
-function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () => void; files: string[]; onOpenDiff?: (path?: string) => void; undone?: boolean; onUndo?: (skipChanged: boolean) => Promise<string[]> }) {
+function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () => void; files: string[]; onOpenDiff?: (path?: string) => void; undone?: boolean; onUndo?: (skipChanged: boolean, commands?: "restore" | "keep") => Promise<UndoQuestion> }) {
   const { t } = useT();
   const label = t("chat.worked", { time: formatDuration(p.ms) });
   return (
@@ -154,11 +155,14 @@ function WorkedLine(p: { ms: number; steps: number; open: boolean; onToggle: () 
   );
 }
 
-/** Undo a turn's file changes: asks once, and again when files were changed since. */
-function UndoButton({ files, onUndo }: { files: number; onUndo: (skipChanged: boolean) => Promise<string[]> }) {
+/** What has to be asked before an undo can go on; both empty when it is done. */
+type UndoQuestion = { changed: string[]; byCommand: string[] };
+
+/** Undo a turn's file changes: asks once, and again about files changed since or by commands. */
+function UndoButton({ files, onUndo }: { files: number; onUndo: (skipChanged: boolean, commands?: "restore" | "keep") => Promise<UndoQuestion> }) {
   const { t } = useT();
   const [step, setStep] = useState<"idle" | "ask" | "busy">("idle");
-  const [changed, setChanged] = useState<string[]>([]);
+  const [{ changed, byCommand }, setQuestion] = useState<UndoQuestion>({ changed: [], byCommand: [] });
   if (step === "idle") {
     return (
       <button className="btn ghost sm" title={t("chat.undoHint")} onClick={() => setStep("ask")}>
@@ -166,28 +170,42 @@ function UndoButton({ files, onUndo }: { files: number; onUndo: (skipChanged: bo
       </button>
     );
   }
-  const run = async () => {
+  const run = async (commands?: "restore" | "keep") => {
     setStep("busy");
-    const left = await onUndo(changed.length > 0);
-    setChanged(left);
-    setStep(left.length ? "ask" : "idle");
+    const next = await onUndo(changed.length > 0, commands);
+    setQuestion(next);
+    setStep(next.changed.length || next.byCommand.length ? "ask" : "idle");
   };
+  const names = (list: string[]) => `\u2068${list.join(", ")}\u2069`;
+  const text = [
+    changed.length ? t("chat.undoChanged", { files: names(changed) }) : "",
+    byCommand.length ? t("chat.undoByCommand", { files: names(byCommand) }) : "",
+  ].filter(Boolean).join(" ");
   return (
     <span className="undo-ask fs-sm" role="group" aria-label={t("chat.undo")}>
-      <span dir="auto">{changed.length ? t("chat.undoChanged", { files: `\u2068${changed.join(", ")}\u2069` }) : t("chat.undoAsk")}</span>
-      {changed.length < files && (
+      <span dir="auto">{text || t("chat.undoAsk")}</span>
+      {byCommand.length ? (
+        <>
+          <button className="btn danger sm" disabled={step === "busy"} onClick={() => void run("restore")}>
+            {t("chat.undoAll")}
+          </button>
+          <button className="btn sm" disabled={step === "busy"} onClick={() => void run("keep")}>
+            {t("chat.undoSkipCommand")}
+          </button>
+        </>
+      ) : changed.length < files && (
         <button className="btn danger sm" disabled={step === "busy"} onClick={() => void run()}>
           {t(changed.length ? "chat.undoRest" : "chat.undo")}
         </button>
       )}
-      <button className="btn sm" disabled={step === "busy"} onClick={() => { setStep("idle"); setChanged([]); }}>
+      <button className="btn sm" disabled={step === "busy"} onClick={() => { setStep("idle"); setQuestion({ changed: [], byCommand: [] }); }}>
         {t("chat.undoKeep")}
       </button>
     </span>
   );
 }
 
-type OnUndo = (checkpoint: string, skipChanged: boolean) => Promise<string[]>;
+type OnUndo = (checkpoint: string, skipChanged: boolean, commands?: "restore" | "keep") => Promise<UndoQuestion>;
 
 function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]; onOpenDiff?: (path?: string) => void; onUndo?: OnUndo }) {
   const { t } = useT();
@@ -212,7 +230,7 @@ function TranscriptView({ items, onOpenDiff, onUndo }: { items: TranscriptItem[]
               key={`w${w}`}
               ms={done.ms}
               undone={done.undone}
-              onUndo={checkpoint && onUndo ? (skip) => onUndo(checkpoint, skip) : undefined}
+              onUndo={checkpoint && onUndo ? (skip, commands) => onUndo(checkpoint, skip, commands) : undefined}
               steps={[...folded.values()].filter((x) => x === w).length}
               open={open.has(w)}
               onToggle={() => toggle(w)}
@@ -371,8 +389,8 @@ export interface ChatPanelProps {
   contextUsed: number;
   /** Opens the diff of a file (the "Worked for" line lists the files a turn changed). */
   onOpenDiff?: (path?: string) => void;
-  /** Undoes a turn's file changes; resolves to files changed since, when nothing was undone because of them. */
-  onUndo?: (checkpoint: string, skipChanged: boolean) => Promise<string[]>;
+  /** Undoes a turn's file changes; resolves to what has to be asked, when nothing was undone yet. */
+  onUndo?: OnUndo;
   /** Toast for composer problems (an image that could not be read, a limit reached). */
   onNotify: (text: string, error?: boolean) => void;
   attachments: DraftAttachments;
@@ -955,7 +973,7 @@ export function ActivityPanel(props: {
   session: SessionRecord | null;
   status: AgentStatus;
   running: boolean;
-  usage: { input: number; output: number };
+  usage: { input: number; output: number; cost?: number };
   git: GitStatus | null;
   mcp: McpServerStatus[];
   onOpenDiff: (path?: string) => void;
@@ -1026,6 +1044,12 @@ export function ActivityPanel(props: {
               <b>{num(props.usage.output)}</b>
               <span>{t("activity.outputTokens")}</span>
             </div>
+            {props.usage.cost !== undefined && (
+              <div className="stat">
+                <b dir="ltr">{formatCost(props.usage.cost)}</b>
+                <span>{t("activity.cost")}</span>
+              </div>
+            )}
           </div>
         </div>
         {props.agents}

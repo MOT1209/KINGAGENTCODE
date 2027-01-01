@@ -156,8 +156,41 @@ describe("undo a turn", () => {
     settings.permissions.runCommands = "allow";
     const cp = (await task(s.id, { name: "run_command", input: { command: "node make.js" } }))!;
     expect(worked(s.id).at(-1)!.files!.sort()).toEqual(["gone.txt", "keep.txt", "made.txt"]);
-    expect((await agent.undoTurn(s.id, cp)).changed).toEqual([]);
+    // Nobody can tell what a command wrote apart from what the user wrote while it ran: ask first.
+    const asked = await agent.undoTurn(s.id, cp);
+    expect(asked.restored).toEqual([]);
+    expect(asked.byCommand?.sort()).toEqual(["gone.txt", "keep.txt", "made.txt"]);
+    expect([read("keep.txt"), fs.existsSync(at("made.txt"))]).toEqual(["new", true]);
+    await agent.undoTurn(s.id, cp, false, "restore");
     expect([read("keep.txt"), read("gone.txt"), fs.existsSync(at("made.txt"))]).toEqual(["old", "bye", false]);
+  });
+
+  it("can leave what commands changed and still undo it later", async () => {
+    fs.writeFileSync(at("a.txt"), "a");
+    fs.writeFileSync(at("keep.txt"), "old");
+    fs.writeFileSync(at("make.js"), 'require("fs").writeFileSync("keep.txt","typed while it ran");');
+    const s = agent.create(project, "acceptEdits");
+    settings.permissions.runCommands = "allow";
+    const cp = (await task(s.id, write("a.txt", "A"), { name: "run_command", input: { command: "node make.js" } }))!;
+    expect(await agent.undoTurn(s.id, cp, false, "keep")).toEqual({ restored: ["a.txt"], changed: [], kept: ["keep.txt"] });
+    expect([read("a.txt"), read("keep.txt")]).toEqual(["a", "typed while it ran"]);
+    expect(worked(s.id).at(-1)).toMatchObject({ files: ["keep.txt"] });
+    expect(worked(s.id).at(-1)!.undone).toBeUndefined();
+    await agent.undoTurn(s.id, cp, false, "restore");
+    expect(read("keep.txt")).toBe("old");
+    expect(worked(s.id).at(-1)!.undone).toBe(true);
+  });
+
+  it("keeps the saved original of a file it had to leave", async () => {
+    fs.writeFileSync(at("a.txt"), "a");
+    fs.writeFileSync(at("b.txt"), "b");
+    const s = agent.create(project, "acceptEdits");
+    const cp = (await task(s.id, write("a.txt", "A"), write("b.txt", "B")))!;
+    fs.writeFileSync(at("a.txt"), "mine");
+    await agent.undoTurn(s.id, cp, true);
+    fs.writeFileSync(at("a.txt"), "A");
+    expect(await agent.undoTurn(s.id, cp)).toEqual({ restored: ["a.txt"], changed: [] });
+    expect([read("a.txt"), read("b.txt")]).toEqual(["a", "b"]);
   });
 
   it("keeps a limited number per session and deletes them with it", async () => {

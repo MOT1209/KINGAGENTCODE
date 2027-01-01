@@ -97,6 +97,26 @@ export class SessionStore {
     }
   }
 
+  /** Conversations of a project whose title or messages contain `query`; tool output is not searched. */
+  search(projectPath: string, query: string, limit = 50): Array<SessionMeta & { snippet?: string }> {
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const out: Array<SessionMeta & { snippet?: string }> = [];
+    for (const meta of this.list(projectPath)) {
+      if (out.length >= limit) break;
+      let snippet: string | undefined;
+      for (const item of this.load(meta.id)?.transcript ?? []) {
+        if (item.kind !== "user" && item.kind !== "assistant") continue;
+        const at = item.text.toLowerCase().indexOf(needle);
+        if (at < 0) continue;
+        snippet = item.text.slice(Math.max(0, at - 40), at + needle.length + 60).replace(/\s+/g, " ").trim();
+        break;
+      }
+      if (snippet !== undefined || meta.title.toLowerCase().includes(needle)) out.push({ ...meta, ...(snippet === undefined ? {} : { snippet }) });
+    }
+    return out;
+  }
+
   delete(id: string): void {
     fs.rmSync(this.file(id), { force: true });
     fs.rmSync(this.metaFile(id), { force: true });

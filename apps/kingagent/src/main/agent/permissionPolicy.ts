@@ -38,10 +38,14 @@ export type Operation =
       isInsideWorkspace?: (arg: string) => boolean;
       /** Class from PowerShell's own parser (psAst.ts), when available; it can only make the result stricter. */
       astClass?: CommandClass;
+      /** The user chose "Always allow" for exactly this text in this project. */
+      userAllowed?: boolean;
     }
   | { kind: "mcp"; tool: string; permission: PermissionMode }
   /** Reading the web: `target` (address or search words) leaves this computer. */
   | { kind: "web"; tool: string; target: string }
+  /** A click or keystroke on a web page in the agent's browser. */
+  | { kind: "browser"; tool: string; target: string }
   /** A note that will be given to the model in every later conversation. */
   | { kind: "memory"; tool: string }
   /** A desktop action of the Computer Agent (windows/policy.ts says which ones change the desktop). */
@@ -364,6 +368,8 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
       if (a.cls === "high") {
         return d("ask", "high", `command:high:${a.flags.join("+")}`, `High-risk command (${a.flags.join(", ")}): always needs approval.`, "main.policy.highRisk", { flags: a.flags.join(", ") });
       }
+      // After Plan mode, the deny setting and the high-risk rules, which it cannot lift.
+      if (op.userAllowed) return d("allow", "low", "command:user-allowed", "The user always allows this command in this project.", "main.policy.userAllowed");
       if (mode === "auto" && a.cls === "read-only") return d("allow", "low", "command:auto-read-only", "Auto mode runs read-only inspection commands.", "main.policy.autoReadOnly");
       if (mode === "auto" && perms.runCommands === "ask") {
         return a.cls === "inspect"
@@ -378,6 +384,12 @@ export function decide(op: Operation, mode: SessionMode, perms: ToolPermissions)
       // A page or file can ask the agent to send data away inside an address.
       if (redactSecrets(op.target) !== op.target) return d("ask", "high", "web:secret-like", "The address or search contains something that looks like a key or password.", "main.policy.webSecret");
       return fromSetting(setting, setting === "allow" ? "low" : "medium", "web", "Web access");
+    }
+    case "browser": {
+      if ((perms.web ?? "ask") === "deny") return fromSetting("deny", "high", "browser", "Web access");
+      if (mode === "plan") return d("deny", "high", "browser:plan", "Plan mode is read-only: nothing can be clicked or typed.", "main.policy.planNoBrowser");
+      // A click can send, buy or delete, so no setting or mode lifts the question.
+      return d("ask", "high", "browser:always-ask", "Clicking and typing on web pages always need the user's approval.", "main.policy.browserAsk");
     }
     case "memory":
       return mode === "plan"

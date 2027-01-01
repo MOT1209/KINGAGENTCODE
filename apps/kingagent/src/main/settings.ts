@@ -226,6 +226,51 @@ function projectMemory(raw: unknown): { projectMemory?: Record<string, string> }
   return entries.length ? { projectMemory: Object.fromEntries(entries) } : {};
 }
 
+/** One command per project folder, typed by the user; never read from files of the project. */
+function projectChecks(raw: unknown): { projectChecks?: Record<string, string> } {
+  const entries = Object.entries(stringMap(raw))
+    .map(([root, command]) => [root, command.trim().slice(0, 1_000)] as const)
+    .filter(([, command]) => command)
+    .slice(-50);
+  return entries.length ? { projectChecks: Object.fromEntries(entries) } : {};
+}
+
+function allowedCommands(raw: unknown): { allowedCommands?: Record<string, string[]> } {
+  const entries = Object.entries(raw && typeof raw === "object" ? raw : {})
+    .map(([root, list]) => {
+      const commands = (Array.isArray(list) ? list : []).filter((c): c is string => typeof c === "string").map((c) => c.trim()).filter((c) => c && c.length <= 2_000);
+      return [root, [...new Set(commands)].slice(-100)] as const;
+    })
+    .filter(([, commands]) => commands.length)
+    .slice(-50);
+  return entries.length ? { allowedCommands: Object.fromEntries(entries) } : {};
+}
+
+function toolHooks(raw: unknown): { hooks?: import("../shared/types").ToolHook[] } {
+  const hooks = (Array.isArray(raw) ? raw : [])
+    .flatMap((h) => {
+      const { event, tool, command } = (h ?? {}) as { event?: unknown; tool?: unknown; command?: unknown };
+      if ((event !== "before" && event !== "after") || typeof tool !== "string" || typeof command !== "string") return [];
+      const t = tool.trim();
+      const c = command.trim();
+      return t && c && t.length <= 200 && c.length <= 1_000 ? [{ event: event as "before" | "after", tool: t, command: c }] : [];
+    })
+    .slice(0, 50);
+  return hooks.length ? { hooks } : {};
+}
+
+const amount = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1_000_000;
+
+function costSettings(rawPrices: unknown, rawLimit: unknown): { prices?: Record<string, { input: number; output: number }>; costLimit?: number } {
+  const prices = Object.entries(rawPrices && typeof rawPrices === "object" ? rawPrices : {})
+    .flatMap(([key, p]) => {
+      const { input, output } = (p ?? {}) as { input?: unknown; output?: unknown };
+      return amount(input) && amount(output) ? [[key, { input, output }] as const] : [];
+    })
+    .slice(-200);
+  return { ...(prices.length ? { prices: Object.fromEntries(prices) } : {}), ...(amount(rawLimit) && rawLimit > 0 ? { costLimit: rawLimit } : {}) };
+}
+
 export function normalizeWebSearch(raw: unknown): NonNullable<Settings["webSearch"]> {
   const r = (raw && typeof raw === "object" ? raw : {}) as { provider?: unknown; baseUrl?: unknown };
   const provider = r.provider === "brave" || r.provider === "tavily" || r.provider === "searxng" ? r.provider : "none";
@@ -279,6 +324,11 @@ export function normalizeSettings(raw: unknown): Settings {
     webSearch: normalizeWebSearch(r.webSearch),
     ...(typeof r.memory === "string" && r.memory.trim() ? { memory: r.memory.slice(0, MAX_MEMORY) } : {}),
     ...projectMemory(r.projectMemory),
+    ...projectChecks(r.projectChecks),
+    ...allowedCommands(r.allowedCommands),
+    ...costSettings(r.prices, r.costLimit),
+    ...toolHooks(r.hooks),
+    ...(r.notifications === false ? { notifications: false } : {}),
     remote: normalizeRemote(r.remote),
     core: normalizeCoreSettings(r.core),
   };

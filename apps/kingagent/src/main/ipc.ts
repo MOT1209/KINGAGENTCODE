@@ -34,6 +34,7 @@ import type { TerminalManager } from "./terminal";
 import type { TerminalProfileId } from "../shared/types";
 import { TERMINAL_PROFILE_IDS } from "./terminalProfiles";
 import type { ToolLog } from "./toolLog";
+import { transcriptMarkdown } from "../shared/transcriptExport";
 import { listDir, readWorkspaceFile, searchText, summarizeProject } from "./workspace";
 import { AttachmentError, findProjectFiles, listCustomCommands, listSkills, loadConversations, loadSkills, readMentionedFiles, validatePayload } from "./attachments";
 import { composeMessage, type MentionedFile, type SendPayload, type TranscriptAttachment } from "../shared/attachments";
@@ -372,6 +373,19 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
     const id = str(idRaw, "session id", 100);
     return { record: d.agent.load(id), running: d.agent.isRunning(id) };
   });
+  handle("sessions:search", (query: unknown) => (root ? d.sessions.search(root, str(query, "search", 200)) : []));
+  handle("sessions:export", async (idRaw: unknown) => {
+    const id = str(idRaw, "session id", 100);
+    const record = d.sessions.load(id);
+    if (!record || !root || path.resolve(record.projectPath).toLowerCase() !== path.resolve(root).toLowerCase()) return false;
+    const name = record.title.replace(/[<>:"/\\|?*\x00-\x1f]+/g, " ").trim().slice(0, 60) || "conversation";
+    const opts = { title: tm("main.export.title"), defaultPath: `${name}.md`, filters: [{ name: "Markdown", extensions: ["md"] }] };
+    const win = d.window();
+    const res = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts);
+    if (res.canceled || !res.filePath) return false;
+    fs.writeFileSync(res.filePath, transcriptMarkdown(record, { user: tm("main.export.you"), agent: "KingAgent" }), "utf8");
+    return true;
+  });
   handle("sessions:delete", (id: unknown) => d.agent.delete(str(id, "session id", 100)));
   handle("sessions:setMode", (id: unknown, mode: unknown) => d.agent.setMode(str(id, "session id", 100), oneOf(mode, "mode", MODES)));
   const skillsDir = () => path.join(app.getPath("userData"), "skills");
@@ -422,8 +436,8 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
     if (!(AGENT_CONTROLS as readonly string[]).includes(a)) throw new Error("Invalid action.");
     return d.orchestrator()?.control(str(id, "session id", 100), a as AgentControl, optStr(agentId, "agent id", 100)) ?? { ok: false, message: "Multi-agent mode is not available." };
   });
-  handle("sessions:undo", (id: unknown, checkpoint: unknown, skipChanged: unknown) =>
-    d.agent.undoTurn(str(id, "session id", 100), str(checkpoint, "checkpoint", 100), skipChanged === true),
+  handle("sessions:undo", (id: unknown, checkpoint: unknown, skipChanged: unknown, commands: unknown) =>
+    d.agent.undoTurn(str(id, "session id", 100), str(checkpoint, "checkpoint", 100), skipChanged === true, commands === "restore" || commands === "keep" ? commands : undefined),
   );
   handle("sessions:cancel", (id: unknown) => d.agent.cancel(str(id, "session id", 100)));
   // Plan approval is its own explicit request; the agent cannot leave plan mode by itself.
@@ -444,6 +458,8 @@ export function registerIpc(d: IpcDeps): IpcRegistry {
       feedback: optStr(res.feedback, "feedback", 4000),
     } satisfies ApprovalResponse);
   });
+  // Not in the remote method list: a paired phone can approve once, never for good.
+  handle("approval:allowAlways", (id: unknown) => d.approvals.respondAlways(str(id, "approval id", 100)));
   handle("approval:pending", () => d.approvals.pendingRequests());
 
   handle("mcp:status", () => d.mcp.status());

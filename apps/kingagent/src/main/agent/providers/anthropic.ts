@@ -196,7 +196,10 @@ export class AnthropicSession implements ProviderSession {
     }
 
     const u = message.usage;
-    cb.onUsage(u.input_tokens, u.output_tokens, u.input_tokens + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0));
+    const read = u.cache_read_input_tokens ?? 0;
+    const written = u.cache_creation_input_tokens ?? 0;
+    // Anthropic bills a cache write at 1.25x the input price and a cache read at 0.1x.
+    cb.onUsage(u.input_tokens, u.output_tokens, u.input_tokens + read + written, u.input_tokens + written * 1.25 + read * 0.1);
 
     if (message.stop_reason === "refusal") {
       const details = message.stop_details;

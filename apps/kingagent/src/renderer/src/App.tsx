@@ -99,7 +99,7 @@ export function App() {
   const agentRun = useAgentRun(session?.id ?? null);
   const [runningIds, setRunningIds] = useState<Set<string>>(new Set());
   const [status, setStatus] = useState<AgentStatus>("idle");
-  const [usage, setUsage] = useState({ input: 0, output: 0 });
+  const [usage, setUsage] = useState<{ input: number; output: number; cost?: number }>({ input: 0, output: 0 });
   const [contextUsed, setContextUsed] = useState(0);
   const [pairRequest, setPairRequest] = useState<RemotePairRequest | null>(null);
   const [git, setGit] = useState<GitStatus | null>(null);
@@ -159,7 +159,7 @@ export function App() {
       king.on("agent:event", (ev) => {
         if (ev.type === "status" && ev.sessionId === sessionRef.current?.id) setStatus(ev.status);
         if (ev.type === "usage" && ev.sessionId === sessionRef.current?.id) {
-          setUsage((u) => ({ input: u.input + ev.inputTokens, output: u.output + ev.outputTokens }));
+          setUsage((u) => ({ input: u.input + ev.inputTokens, output: u.output + ev.outputTokens, cost: ev.cost ?? u.cost }));
           if (ev.contextTokens) setContextUsed(ev.contextTokens);
         }
         if (ev.type === "transcript" || ev.type === "delta") {
@@ -236,7 +236,7 @@ export function App() {
   const openSession = async (id: string) => {
     const { record, running } = await king.sessions.load(id);
     setSession(record);
-    setUsage(record.usage ?? { input: 0, output: 0 });
+    setUsage({ ...(record.usage ?? { input: 0, output: 0 }), cost: record.cost });
     setContextUsed(record.contextTokens ?? 0);
     // A task may still be running (e.g. after a reload): keep the Stop button available.
     setRunningIds((r) => {
@@ -480,6 +480,14 @@ export function App() {
     if (approvals.length <= 1) setStatus("running-tool");
     await king.approvals.respond({ id: approval.id, approved, feedback });
   };
+  const allowAlways = async () => {
+    if (!approval) return;
+    setApprovals((q) => q.filter((r) => r.id !== approval.id));
+    if (approvals.length <= 1) setStatus("running-tool");
+    await king.approvals.allowAlways(approval.id);
+    // The saved list changed in the main process; a later save from Settings must not drop it.
+    setSettings(await king.settings.get());
+  };
 
   const dialogs = (
     <>
@@ -488,6 +496,7 @@ export function App() {
           request={approval}
           queued={approvals.length - 1}
           onRespond={(a, f) => void respond(a, f)}
+          onAlwaysAllow={() => void allowAlways()}
           onStopTask={
             approval.sessionId
               ? () => {
@@ -502,6 +511,7 @@ export function App() {
       {dialog === "settings" && (
         <Suspense fallback={null}>
           <SettingsDialog
+            projectRoot={project?.root}
             settings={settings}
             info={info}
             update={update}
@@ -707,6 +717,8 @@ export function App() {
             activeId={session?.id ?? null}
             onOpen={(id) => void openSession(id)}
             onNew={() => void newSession()}
+            onSearch={king.sessions.search}
+            onExport={(id) => void king.sessions.export(id).then((saved) => { if (saved) notify(t("sessions.exported")); }, (e) => notify(errorText(e), true))}
             onDelete={async (id) => {
               try {
                 await king.sessions.delete(id);
@@ -844,17 +856,18 @@ export function App() {
                 onSend={(payload) => void send(payload)}
                 onNotify={notify}
                 onOpenDiff={(path) => void openDiff(path)}
-                onUndo={async (checkpoint, skipChanged) => {
-                  if (!session) return [];
+                onUndo={async (checkpoint, skipChanged, commands) => {
+                  const nothing = { changed: [], byCommand: [] };
+                  if (!session) return nothing;
                   try {
-                    const r = await king.sessions.undo(session.id, checkpoint, skipChanged);
-                    if (r.changed.length && !skipChanged) return r.changed;
+                    const r = await king.sessions.undo(session.id, checkpoint, skipChanged, commands);
+                    if ((r.changed.length && !skipChanged) || r.byCommand) return { changed: r.changed, byCommand: r.byCommand ?? [] };
                     notify(t("chat.undoneToast", { n: r.restored.length }));
                     void refreshGit();
                   } catch (err) {
                     notify(errorText(err), true);
                   }
-                  return [];
+                  return nothing;
                 }}
                 attachments={attachments}
                 setAttachments={setAttachments}

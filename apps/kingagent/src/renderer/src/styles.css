@@ -3464,3 +3464,5 @@ html[dir="rtl"] .picker-item-model {
 .computer-error { margin: 6px 10px; color: var(--err); }
 .computer-warning { color: var(--warn); }
 .computer-history { margin: 0 10px 10px; padding-inline-start: 16px; }
+
+.session-search { display: block; width: calc(100% - 16px); margin: 4px 8px 8px; }

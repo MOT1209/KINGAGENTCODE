@@ -129,6 +129,8 @@ export interface SlashCommand {
   /** A prompt sent to the agent (with $ARGUMENTS). */
   prompt?: string;
   source: "builtin" | "project" | "user" | "script";
+  /** A ready-made task template: the user's own command with this name replaces it. */
+  template?: boolean;
 }
 
 const REVIEW_PROMPT =
@@ -136,12 +138,22 @@ const REVIEW_PROMPT =
 const INIT_PROMPT =
   "Read this project and write a KINGAGENT.md at its root for coding agents: what the project is, how to install, build, test and run it, the code layout, and the conventions to follow. Keep it short and factual. If the file already exists, show what you would change and ask before overwriting it.\n\n$ARGUMENTS";
 
+const EXPLAIN_PROMPT =
+  "Explain how this works, for someone new to the project: what it does, how the parts connect, and where to look, with file and line. Do not change any files. If nothing is named below, explain the project as a whole.\n\n$ARGUMENTS";
+const FIX_PROMPT =
+  "Fix this problem. First reproduce it or find the failing test, then find the cause, make the smallest change that fixes it, and run the project's tests. Say what the cause was. If nothing is named below, ask me what is wrong.\n\n$ARGUMENTS";
+const TESTS_PROMPT =
+  "Write tests for this, following the project's existing test setup. Cover the normal case, the edge cases and the errors, and run them. If a test shows a bug, report it instead of changing the code to hide it. If nothing is named below, test the uncommitted changes.\n\n$ARGUMENTS";
+
 export function builtinCommands(t: (k: MessageKey) => string): SlashCommand[] {
   const b = (name: string, key: MessageKey, rest: Partial<SlashCommand>): SlashCommand => ({ name, description: t(key), source: "builtin", ...rest });
   return [
     b("new", "composer.cmd.new", { action: { kind: "new" } }),
     b("review", "composer.cmd.review", { prompt: REVIEW_PROMPT }),
     b("init", "composer.cmd.init", { prompt: INIT_PROMPT }),
+    b("explain", "composer.cmd.explain", { prompt: EXPLAIN_PROMPT, template: true }),
+    b("fix", "composer.cmd.fix", { prompt: FIX_PROMPT, template: true }),
+    b("tests", "composer.cmd.tests", { prompt: TESTS_PROMPT, template: true }),
     b("model", "composer.cmd.model", { action: { kind: "model" } }),
     b("plan", "composer.cmd.plan", { action: { kind: "mode", mode: "plan" } }),
     b("manual", "composer.cmd.manual", { action: { kind: "mode", mode: "manual" } }),
@@ -152,10 +164,12 @@ export function builtinCommands(t: (k: MessageKey) => string): SlashCommand[] {
   ];
 }
 
-/** Built-ins first; a custom command cannot replace a built-in one. */
+/** Built-ins first; a custom command replaces a template, but no other built-in. */
 export function allCommands(builtins: SlashCommand[], custom: CustomCommand[]): SlashCommand[] {
-  const taken = new Set(builtins.map((c) => c.name));
-  return [...builtins, ...custom.filter((c) => !taken.has(c.name)).map((c) => ({ name: c.name, description: c.description, prompt: c.body, source: c.source }))];
+  const own = new Set(custom.map((c) => c.name));
+  const kept = builtins.filter((c) => !(c.template && own.has(c.name)));
+  const taken = new Set(kept.map((c) => c.name));
+  return [...kept, ...custom.filter((c) => !taken.has(c.name)).map((c) => ({ name: c.name, description: c.description, prompt: c.body, source: c.source }))];
 }
 
 export function matchCommands(commands: SlashCommand[], query: string): SlashCommand[] {

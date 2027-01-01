@@ -139,12 +139,40 @@ function setCell(xml: string, ref: string, value: CellEdit["value"]): string {
   return xml.slice(0, existing.start) + text.replace(/\sspans="[^"]*"/, "") + xml.slice(existing.start + existing.text.length);
 }
 
+/** Cells that share a formula whose source cell is gone; Excel cannot open such a sheet as is. */
+function orphans(xml: string): string[] {
+  const cells = [...xml.matchAll(/<c\b[^>]*?\br="([A-Z]+\d+)"[^>]*?(?<!\/)>([\s\S]*?)<\/c>/g)].flatMap((m) => {
+    const f = /<f\b[^>]*\bt="shared"[^>]*>/.exec(m[2]!)?.[0];
+    return f ? [{ ref: m[1]!, si: /\bsi="(\d+)"/.exec(f)?.[1], source: /\bref="/.test(f) }] : [];
+  });
+  const sources = new Set(cells.filter((c) => c.source).map((c) => c.si));
+  return cells.filter((c) => !sources.has(c.si)).map((c) => c.ref);
+}
+
+/** The list of formula cells; Excel rebuilds it, but complains when it names a cell without a formula. */
+function dropCalcChain(files: Record<string, Uint8Array>): void {
+  if (!files["xl/calcChain.xml"]) return;
+  delete files["xl/calcChain.xml"];
+  for (const [part, entry] of [["xl/_rels/workbook.xml.rels", "Relationship"], ["[Content_Types].xml", "Override"]] as const) {
+    const xml = files[part];
+    if (xml) files[part] = strToU8(strFromU8(xml).replace(new RegExp(`<${entry}\\b[^>]*calcChain[^>]*/>`, "g"), ""));
+  }
+}
+
 export function editXlsx(data: Uint8Array, edits: CellEdit[]): Uint8Array {
   const files = open(data);
+  const edited = new Set<string>();
   for (const e of edits) {
     const part = sheetPart(files, e.sheet);
     files[part] = strToU8(setCell(strFromU8(files[part]!), e.cell.toUpperCase(), e.value));
+    edited.add(part);
   }
+  // Checked after all edits, so the order they are given in does not matter.
+  for (const part of edited) {
+    const left = orphans(strFromU8(files[part]!));
+    if (left.length) throw new Error(`These cells share a formula with a cell you are overwriting: ${left.slice(0, 50).join(", ")}. Write them in the same call too (each with its own formula or value). Nothing was changed.`);
+  }
+  dropCalcChain(files);
   // Formulas that depend on changed cells are recalculated when the file is opened.
   const workbook = strFromU8(files["xl/workbook.xml"]!);
   files["xl/workbook.xml"] = strToU8(

@@ -45,7 +45,8 @@ export interface TurnCallbacks {
   onText(delta: string): void;
   onThinking(delta: string): void;
   /** contextTokens: the whole input including cached parts, when inputTokens leaves them out. */
-  onUsage(inputTokens: number, outputTokens: number, contextTokens?: number): void;
+  /** `billedInput` weighs cached tokens by what they cost, where that differs from `inputTokens`. */
+  onUsage(inputTokens: number, outputTokens: number, contextTokens?: number, billedInput?: number): void;
   onNotice(level: "info" | "warn", text: string): void;
   onExternalTool?(event: ExternalToolEvent): void;
 }

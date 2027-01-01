@@ -5,6 +5,8 @@ interface Pending {
   req: ApprovalRequest;
   resolve: (res: ApprovalResponse) => void;
   cleanup: () => void;
+  /** Saves the command as always allowed; present only where that is offered. */
+  remember?: () => void;
 }
 
 /**
@@ -21,16 +23,17 @@ export class ApprovalBroker {
     private readonly onResolved: (id: string) => void = () => {},
   ) {}
 
-  request(req: Omit<ApprovalRequest, "id">, signal?: AbortSignal): Promise<ApprovalResponse> {
+  request(req: Omit<ApprovalRequest, "id">, signal?: AbortSignal, remember?: () => void): Promise<ApprovalResponse> {
     const id = randomUUID();
     if (signal?.aborted) return Promise.resolve({ id, approved: false, feedback: "Task was cancelled." });
     return new Promise((resolve) => {
       const onAbort = () => this.respond({ id, approved: false, feedback: "Task was cancelled." });
       signal?.addEventListener("abort", onAbort, { once: true });
-      const full: ApprovalRequest = { ...req, id };
+      const full: ApprovalRequest = { ...req, id, ...(remember ? { canAlwaysAllow: true } : {}) };
       this.pending.set(id, {
         req: full,
         resolve,
+        remember,
         cleanup: () => signal?.removeEventListener("abort", onAbort),
       });
       this.send(full);
@@ -45,6 +48,14 @@ export class ApprovalBroker {
     entry.resolve({ id: res.id, approved: res.approved === true, feedback: res.feedback });
     this.onResolved(res.id);
     return true;
+  }
+
+  /** Approves and remembers. False when the request is gone or does not offer it. */
+  respondAlways(id: string): boolean {
+    const remember = this.pending.get(id)?.remember;
+    if (!remember) return false;
+    remember();
+    return this.respond({ id, approved: true });
   }
 
   pendingIds(): string[] {

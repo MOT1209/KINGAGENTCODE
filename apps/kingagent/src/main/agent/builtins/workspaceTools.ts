@@ -309,7 +309,7 @@ const runCommand = defineTool({
     const parsed = await sharedPowerShellAnalyzer()?.analyze(command);
     const astClass = parsed ? classifyPsAst(parsed, isInsideWorkspace) : undefined;
     const g = await h.gate(
-      { kind: "command", command, isInsideWorkspace, ...(astClass ? { astClass } : {}) },
+      { kind: "command", command, isInsideWorkspace, ...(astClass ? { astClass } : {}), ...(ctx.allowedCommands?.includes(command.trim()) ? { userAllowed: true } : {}) },
       {
         kind: "command",
         title: tm("main.approval.runCommand"),

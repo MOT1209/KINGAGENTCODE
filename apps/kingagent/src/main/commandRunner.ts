@@ -51,12 +51,12 @@ export const POWERSHELL_EXIT_SUFFIX = "\nif (-not $?) { if ($LASTEXITCODE) { exi
 export function runShellCommand(
   command: string,
   cwd: string,
-  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void; /** For background commands, which end with their task. */ noTimeout?: boolean } = {},
+  opts: { timeoutMs?: number; signal?: AbortSignal; onOutput?: (chunk: string) => void; /** For background commands, which end with their task. */ noTimeout?: boolean; /** Extra variables for this command. */ env?: Record<string, string> } = {},
 ): Promise<CommandResult> {
   const timeoutMs = Math.min(Math.max(opts.timeoutMs ?? DEFAULT_TIMEOUT_MS, 1_000), MAX_TIMEOUT_MS);
   const isWin = process.platform === "win32";
   // AI-provider credentials are not passed to agent commands (see childEnv.ts).
-  const env = scrubbedEnv();
+  const env = { ...scrubbedEnv(), ...opts.env };
   const child = isWin
     ? // Full path: a bare "powershell.exe" would be looked up in the project folder first.
       spawn(windowsPowerShell(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", POWERSHELL_UTF8_PREFIX + command + POWERSHELL_EXIT_SUFFIX], {

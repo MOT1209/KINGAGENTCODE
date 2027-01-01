@@ -27,6 +27,8 @@ interface SavedFile {
   written: string | null;
   /** Someone else changed the file between two writes of this turn: undoing would lose that. */
   mixed?: true;
+  /** A command changed it. What the user wrote while it ran looks the same, so ask first. */
+  command?: true;
 }
 interface Manifest {
   files: SavedFile[];
@@ -35,7 +37,13 @@ export interface UndoResult {
   restored: string[];
   /** Files changed since by someone else; left as they are. */
   changed: string[];
+  /** Files a command changed: nothing was done; the user says whether to put them back. */
+  byCommand?: string[];
+  /** Command changes left as they are, as the user chose. */
+  kept?: string[];
 }
+/** What to do with files a command changed. */
+export type CommandFiles = "restore" | "keep";
 
 /** Collects one turn's changes. `id` is set once there is something to undo. */
 export interface TurnRecorder {
@@ -95,19 +103,20 @@ export class CheckpointStore {
     const manifest: Manifest = { files: [] };
     let id: string | undefined;
     /** `before` is the file as it was, `after` what it is now or is about to become. */
-    const add = async (rel: string, before: Buffer | null, after: string | Uint8Array | null) => {
+    const add = async (rel: string, before: Buffer | null, after: string | Uint8Array | null, command = false) => {
       const known = manifest.files.find((f) => f.path === rel);
       const written = after === null ? null : sha(after);
       if (known) {
         if ((before === null ? null : sha(before)) !== known.written) known.mixed = true;
         known.written = written;
+        if (command) known.command = true;
       } else {
         id ??= this.newId();
         const folder = this.folder(sessionId, id);
         await fs.promises.mkdir(folder, { recursive: true });
         const original = before === null ? null : `${manifest.files.length}.bin`;
         if (original) await fs.promises.writeFile(path.join(folder, original), before!);
-        manifest.files.push({ path: rel, original, written });
+        manifest.files.push({ path: rel, original, written, ...(command ? { command } : {}) });
       }
       writeJsonAtomic(path.join(this.folder(sessionId, id!), "manifest.json"), manifest);
       if (manifest.files.length === 1 && !known) this.prune(sessionId);
@@ -130,7 +139,7 @@ export class CheckpointStore {
             const was = before.get(rel) ?? null;
             const is = after.get(rel) ?? null;
             if (was && is ? was.equals(is) : was === is) continue;
-            await add(rel, was, is);
+            await add(rel, was, is, true);
           }
         };
       },
@@ -139,12 +148,16 @@ export class CheckpointStore {
 
   /**
    * Put a turn's files back. If any was changed since, nothing happens and `changed` names
-   * them, unless `skipChanged` says to restore the others.
+   * them, unless `skipChanged` says to restore the others. Files a command changed are named
+   * in `byCommand` until `commands` says what to do with them. Files left as they are stay
+   * in the checkpoint, so they can still be undone.
    */
-  async undo(sessionId: string, id: string, root: string, skipChanged = false): Promise<UndoResult> {
+  async undo(sessionId: string, id: string, root: string, skipChanged = false, commands?: CommandFiles): Promise<UndoResult> {
     const folder = this.folder(sessionId, id);
     const { files } = JSON.parse(await fs.promises.readFile(path.join(folder, "manifest.json"), "utf8")) as Manifest;
     const changed: string[] = [];
+    const byCommand: string[] = [];
+    const kept: string[] = [];
     const todo: Array<{ rel: string; abs: string; original: Buffer | null }> = [];
     for (const f of files) {
       const original = f.original === null ? null : await fs.promises.readFile(path.join(folder, f.original));
@@ -159,15 +172,19 @@ export class CheckpointStore {
       const back = current === null ? original === null : current !== undefined && original !== null && current.equals(original);
       const untouched = current !== undefined && (current === null ? f.written === null : sha(current) === f.written);
       if (current === undefined || (!back && (f.mixed || !untouched))) changed.push(f.path);
+      else if (!back && f.command && commands === "keep") kept.push(f.path);
+      else if (!back && f.command && !commands) byCommand.push(f.path);
       else todo.push({ rel: f.path, abs, original });
     }
-    if (changed.length && !skipChanged) return { restored: [], changed };
+    if ((changed.length && !skipChanged) || byCommand.length) return { restored: [], changed, ...(byCommand.length ? { byCommand } : {}) };
     for (const t of todo) {
       if (t.original === null) await fs.promises.rm(t.abs, { force: true });
       else await writeTextAtomic(t.abs, t.original);
     }
-    await fs.promises.rm(folder, { recursive: true, force: true });
-    return { restored: todo.map((t) => t.rel), changed };
+    const left = new Set([...changed, ...kept]);
+    if (left.size) writeJsonAtomic(path.join(folder, "manifest.json"), { files: files.filter((f) => left.has(f.path)) });
+    else await fs.promises.rm(folder, { recursive: true, force: true });
+    return { restored: todo.map((t) => t.rel), changed, ...(kept.length ? { kept } : {}) };
   }
 
   private prune(sessionId: string): void {
